@@ -116,7 +116,16 @@ export async function processStoredEvent(db: DB, webhookEventId: string): Promis
       if (!ev.signatureVerified || ev.status === "rejected") return { outcome: "ignored", detail: "unverified" } as ProcessOutcome;
       const adapter = getProvider(ev.provider as WebhookProvider);
       const parsed = adapter.parseEvent(JSON.stringify(ev.payload));
-      const result = await applyEvent(tx, ev.provider as WebhookProvider, parsed.event, parsed.createdAt ?? ev.receivedAt);
+      let event = parsed.event;
+      if (adapter.enrichEvent) {
+        try {
+          event = await adapter.enrichEvent(event);
+        } catch (e) {
+          // The provider could not be asked right now: keep the event and try again later.
+          throw new DeferError(`could not complete the event from the provider: ${(e as Error).message}`);
+        }
+      }
+      const result = await applyEvent(tx, ev.provider as WebhookProvider, event, parsed.createdAt ?? ev.receivedAt);
       await tx
         .update(webhookEvents)
         .set({ status: result.outcome === "ignored" ? "ignored" : "processed", processedAt: new Date(), error: result.detail ?? null, attempts: ev.attempts + 1 })

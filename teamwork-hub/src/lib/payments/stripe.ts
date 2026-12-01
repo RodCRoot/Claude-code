@@ -218,7 +218,7 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
         providerInvoiceId: str(o.id) ?? "unknown",
         // `invoice.subscription` / `invoice.payment_intent` exist only on API versions before 2025-03-31.basil.
         providerSubscriptionId: idOf(subDetails.subscription) ?? idOf(o.subscription),
-        providerTxnId: idOf(o.payment_intent) ?? str(o.id),
+        providerTxnId: idOf(o.payment_intent),
         amountMinor: num(type === "invoice.paid" ? o.amount_paid : o.amount_due) ?? 0,
         currency: cur(o.currency) ?? "USD",
         periodStart: providerLocalYmd(period.start),
@@ -257,6 +257,9 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
       const micro = (next.verify_with_microdeposits ?? {}) as Obj;
       const err = (o.last_setup_error ?? {}) as Obj;
       if (type === "setup_intent.requires_action" && next.type !== "verify_with_microdeposits") {
+        // On the pinned version the PaymentIntent is not on the invoice at all: it is resolved from the
+        // invoice's payments before the event is applied (stripeAdapter.enrichEvent). Never the invoice id:
+        // refunds and dispute/refund events are keyed by the PaymentIntent.
         return { kind: "ignored", reason: `setup_intent.requires_action (${String(next.type ?? "unknown")}) is completed on the hosted page` };
       }
       return {
@@ -454,6 +457,24 @@ export function stripeCapabilities(): ProviderCapabilities {
 /** Kept for callers that predate stripe-http: one Stripe call with the pinned version, a timeout and classified errors. */
 export function stripeCall(method: "GET" | "POST", path: string, params: StripeParams, idempotencyKey?: string): Promise<Obj> {
   return stripeRequest(method, path, params, { idempotencyKey });
+  expectsLivemode: stripeExpectsLivemode,
+
+  /**
+   * Subscription invoices: find the PaymentIntent (or charge) that paid the invoice. The invoice event does
+   * not carry it on current API versions; `GET /v1/invoice_payments?invoice=…` does.
+   */
+  async enrichEvent(ev: NormalizedEvent): Promise<NormalizedEvent> {
+    if (ev.kind !== "subscription_invoice" || ev.status !== "paid" || ev.providerTxnId || ev.amountMinor <= 0) return ev;
+    const list = await stripeRequest("GET", "/v1/invoice_payments", { invoice: ev.providerInvoiceId, status: "paid", limit: 10 });
+    for (const p of (Array.isArray(list.data) ? list.data : []) as Obj[]) {
+      const pay = (p.payment ?? {}) as Obj;
+      const id = idOf(pay.payment_intent) ?? idOf(pay.charge);
+      if (id) return { ...ev, providerTxnId: id };
+    }
+    // Paid without a card or bank payment (customer balance, marked paid by hand): there is nothing to refund through the API.
+    return ev;
+  },
+
 }
 
 /**
