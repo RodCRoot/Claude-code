@@ -7,7 +7,8 @@ import { AuthzError, can, type Viewer } from "@/lib/authz/policy";
 import { enqueue } from "@/lib/jobs";
 import { formatMoney } from "@/lib/money";
 import { getSavedMethodProvider } from "@/lib/payments";
-import type { NormalizedEvent } from "@/lib/payments/provider";
+import type { NormalizedEvent, OffSessionChargeResult } from "@/lib/payments/provider";
+import { outcomeUnknown } from "@/lib/payments/stripe-http";
 import { addDaysYmd, fmtDate, localToUtc, todayLocal } from "@/lib/time";
 import { inScope, payablePayerIds } from "./access";
 import { autopaySettings } from "./autopay-settings";
@@ -22,6 +23,17 @@ export const FEE_JOB = "billing.record_fee";
 const SYSTEM = (orgId: string) => ({ orgId, actorUserId: null, actorRole: "system" });
 const RESUME_AFTER_MS = 10 * 60_000;
 const IN_FLIGHT = ["created", "requires_action", "processing", "pending"] as const;
+/**
+ * failure_code on an attempt that is still `created`: the charge request got no usable answer from Stripe
+ * (timeout, network error, 429, 5xx), so a charge may or may not exist. The attempt stays in flight and
+ * is asked again with the SAME idempotency key; nothing else may charge this bill meanwhile.
+ */
+export const OUTCOME_UNKNOWN = "outcome_unknown";
+/** Waits before each automatic re-ask (minutes). After the last one a person has to press "Check with Stripe". */
+const RESUME_BACKOFF_MIN = [5, 15, 30, 60, 120, 240, 480, 720];
+const autopayKey = (invoiceId: string, n: number) => `autopay:${invoiceId}:${n}`;
+const attemptNumberOf = (a: { idempotencyKey: string }) => Number(a.idempotencyKey.split(":").pop());
+const isUnknown = (a: { status: string; providerRef: string | null; failureCode: string | null }) => a.status === "created" && !a.providerRef && a.failureCode === OUTCOME_UNKNOWN;
 
 /**
  * Queue the automatic charge for a newly issued membership bill. Runs on the bill's due date
@@ -35,7 +47,7 @@ export async function scheduleAutopayCharge(tx: Tx, inv: { id: string; orgId: st
 
 export type AutopayOutcome =
   | { charged: true; attemptId: string; status: "submitted" | "declined" | "requires_action" }
-  | { charged: false; reason: "not_open" | "not_membership" | "autopay_off" | "nothing_due" | "pending_money" | "in_flight" | "no_method" | "not_configured" | "stale" | "error"; detail?: string };
+  | { charged: false; reason: "not_open" | "not_membership" | "autopay_off" | "nothing_due" | "pending_money" | "in_flight" | "no_method" | "not_configured" | "stale" | "error" | "unknown"; detail?: string };
 
 /**
  * Charge one open membership invoice with the saved autopay method, off-session.
@@ -44,10 +56,15 @@ export type AutopayOutcome =
  * new one, and attempt N has the unique idempotency key `autopay:<invoice>:<N>` (also sent to Stripe).
  * `attemptNumber` must be exactly "attempts so far + 1", so a duplicated or late job is a no-op.
  * The provider's answer never marks anything paid: only the verified webhook does.
+ *
+ * When Stripe does not answer (timeout, network error, 429, 5xx) nothing is known about the charge. The
+ * attempt then stays `created` (marked outcome_unknown) and blocks every other charge of this bill; it is
+ * asked again later, first by looking the payment up and then by repeating the request with the same
+ * idempotency key. Only a refusal Stripe actually sent (4xx) is recorded as "nothing was charged".
  */
-export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoiceId: string; attemptNumber: number }): Promise<AutopayOutcome> {
+export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoiceId: string; attemptNumber: number; resumeCount?: number }): Promise<AutopayOutcome> {
   const adapter = getSavedMethodProvider();
-  const prep = await db.transaction(async (tx): Promise<AutopayOutcome | { go: { attempt: typeof paymentAttempts.$inferSelect; number: string; customerId: string; methodId: string; methodType: "card" | "us_bank_account"; mandateRef: string | null } }> => {
+  const prep = await db.transaction(async (tx): Promise<AutopayOutcome | { go: { attempt: typeof paymentAttempts.$inferSelect; resumed: boolean; number: string; customerId: string; methodId: string; methodType: "card" | "us_bank_account"; mandateRef: string | null } }> => {
     const [inv] = await tx.select().from(invoices).where(and(eq(invoices.id, input.invoiceId), eq(invoices.orgId, input.orgId))).for("update");
     if (!inv || inv.status !== "open") return { charged: false, reason: "not_open" };
     if (!inv.membershipId) return { charged: false, reason: "not_membership" };
@@ -62,8 +79,10 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
     // A crash between writing the attempt and calling Stripe leaves `created` with no provider reference:
     // after 10 minutes resume it with the same idempotency key (Stripe then returns the original result
     // rather than charging twice). Younger ones are another worker mid-call.
+    // An attempt marked outcome_unknown has ended on our side (the call returned without an answer), so it
+    // can be asked again at once.
     const resume =
-      open && open.status === "created" && !open.providerRef && open.idempotencyKey === `autopay:${inv.id}:${input.attemptNumber}` && open.createdAt.getTime() < Date.now() - RESUME_AFTER_MS ? open : null;
+      open && open.status === "created" && !open.providerRef && open.idempotencyKey === autopayKey(inv.id, input.attemptNumber) && (isUnknown(open) || open.createdAt.getTime() < Date.now() - RESUME_AFTER_MS) ? open : null;
     if (open && !resume) return { charged: false, reason: "in_flight" };
     if (!resume && prior.length + 1 !== input.attemptNumber) return { charged: false, reason: "stale", detail: `attempt ${input.attemptNumber} requested, ${prior.length} already made` };
     const method = await resolveAutopayMethod(tx, m);
@@ -95,7 +114,7 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
       });
       return { charged: false, reason: "no_method", detail: "incomplete method" };
     }
-    if (resume) return { go: { attempt: resume, number: inv.number, customerId, methodId: method.providerMethodId, methodType: type, mandateRef: method.mandateRef } };
+    if (resume) return { go: { attempt: resume, resumed: true, number: inv.number, customerId, methodId: method.providerMethodId, methodType: type, mandateRef: method.mandateRef } };
     const id = randomUUID();
     const ins = await tx
       .insert(paymentAttempts)
@@ -108,7 +127,7 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
         currency: inv.currency,
         methodType: type,
         status: "created",
-        idempotencyKey: `autopay:${inv.id}:${input.attemptNumber}`,
+        idempotencyKey: autopayKey(inv.id, input.attemptNumber),
         origin: "autopay",
         paymentMethodId: method.id,
       })
@@ -116,12 +135,15 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
       .returning();
     if (!ins.length) return { charged: false, reason: "stale", detail: "attempt already exists" };
     await audit(tx, SYSTEM(inv.orgId), "billing.autopay.charge", "payment_attempt", id, { summary: `Autopay attempt ${input.attemptNumber} for ${inv.number}: ${formatMoney(money.balanceMinor, inv.currency)} on ${methodLabel(method)}` });
-    return { go: { attempt: ins[0], number: inv.number, customerId, methodId: method.providerMethodId, methodType: type, mandateRef: method.mandateRef } };
+    return { go: { attempt: ins[0], resumed: false, number: inv.number, customerId, methodId: method.providerMethodId, methodType: type, mandateRef: method.mandateRef } };
   });
   if (!("go" in prep)) return prep;
   const { attempt } = prep.go;
   try {
-    const res = await adapter.chargeSavedMethod({
+    // Asking again: first see whether the earlier request already created a payment (works even after
+    // Stripe has forgotten the idempotency key); only when it did not, repeat the request with the same key.
+    let res: OffSessionChargeResult | null = prep.go.resumed ? await adapter.findCharge({ providerCustomerId: prep.go.customerId, attemptId: attempt.id }) : null;
+    res ??= await adapter.chargeSavedMethod({
       attemptId: attempt.id,
       invoiceId: attempt.invoiceId,
       invoiceNumber: prep.go.number,
@@ -133,11 +155,15 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
       mandateRef: prep.go.mandateRef,
       idempotencyKey: attempt.idempotencyKey,
     });
+    const answered = res;
     await db.transaction(async (tx) => {
       const [a] = await tx.select().from(paymentAttempts).where(eq(paymentAttempts.id, attempt.id)).for("update");
+      const res = answered;
       if (res.status === "submitted") {
         // Stays `created` (with the provider reference) until the verified webhook reports processing / succeeded / failed.
-        if (!a.providerRef && res.providerRef) await tx.update(paymentAttempts).set({ providerRef: res.providerRef, updatedAt: new Date() }).where(eq(paymentAttempts.id, a.id));
+        if (a.status === "created" && (!a.providerRef || a.failureCode)) {
+          await tx.update(paymentAttempts).set({ providerRef: a.providerRef ?? res.providerRef, failureCode: null, failureMessage: null, updatedAt: new Date() }).where(eq(paymentAttempts.id, a.id));
+        }
         return;
       }
       if (a.status !== "created") return; // a webhook got here first
@@ -147,23 +173,64 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
         .where(eq(paymentAttempts.id, a.id));
       await afterAutopayFailure(tx, a.id);
     });
-    return { charged: true, attemptId: attempt.id, status: res.status };
+    return { charged: true, attemptId: attempt.id, status: answered.status };
   } catch (e) {
+    const message = (e as Error).message.slice(0, 500);
+    if (outcomeUnknown(e)) {
+      const n = input.resumeCount ?? 0;
+      const wait = RESUME_BACKOFF_MIN[n];
+      await db.transaction(async (tx) => {
+        await tx
+          .update(paymentAttempts)
+          .set({ failureCode: OUTCOME_UNKNOWN, failureMessage: message, updatedAt: new Date() })
+          .where(and(eq(paymentAttempts.id, attempt.id), eq(paymentAttempts.status, "created")));
+        if (wait != null) {
+          await enqueue(tx, {
+            type: AUTOPAY_JOB,
+            orgId: attempt.orgId,
+            payload: { orgId: attempt.orgId, invoiceId: attempt.invoiceId, attemptNumber: attemptNumberOf(attempt), resumeCount: n + 1 },
+            dedupeKey: `${AUTOPAY_JOB}:${attempt.invoiceId}:${attemptNumberOf(attempt)}:resume:${n + 1}`,
+            runAt: new Date(Date.now() + wait * 60_000),
+          });
+        }
+        await billingTask(tx, attempt.orgId, {
+          title: `Autopay for ${prep.go.number}: Stripe did not answer, so it is not known whether the charge went through`,
+          description:
+            "The request is asked again automatically with the same reference, so the family cannot be charged twice for it. Do not collect this bill another way until this clears. You can also open the bill and press Check with Stripe. If it still shows as unknown after a day, look for the payment in the Stripe dashboard.",
+          relatedType: "invoice",
+          relatedId: attempt.invoiceId,
+          dedupeKey: `autopay-unknown:${attempt.id}`,
+          priority: "high",
+        });
+        if (wait == null) {
+          await billingTask(tx, attempt.orgId, {
+            title: `Autopay for ${prep.go.number}: still no answer from Stripe after repeated checks`,
+            description: "Automatic checks have stopped. Open the bill and press Check with Stripe, or look for the payment in the Stripe dashboard. The bill stays blocked from other automatic charges until this is resolved.",
+            relatedType: "invoice",
+            relatedId: attempt.invoiceId,
+            dedupeKey: `autopay-unknown-stopped:${attempt.id}`,
+            priority: "high",
+          });
+        }
+      });
+      return { charged: false, reason: "unknown", detail: message };
+    }
+    // Stripe answered and refused the request (4xx): nothing was created or charged.
     await db
       .update(paymentAttempts)
-      .set({ status: "failed", failureCode: "charge_error", failureMessage: (e as Error).message.slice(0, 500), updatedAt: new Date() })
+      .set({ status: "failed", failureCode: "charge_error", failureMessage: message, updatedAt: new Date() })
       .where(and(eq(paymentAttempts.id, attempt.id), eq(paymentAttempts.status, "created")));
     await db.transaction((tx) =>
       billingTask(tx, attempt.orgId, {
-        title: `Autopay request for ${prep.go.number} was not accepted by Stripe`,
-        description: "Nothing was charged. Check the Stripe dashboard and collect this bill another way or try again.",
+        title: `Autopay request for ${prep.go.number} was refused by Stripe`,
+        description: "Stripe answered with an error, so nothing was charged. Check the Stripe dashboard and collect this bill another way or try again.",
         relatedType: "invoice",
         relatedId: attempt.invoiceId,
         dedupeKey: `autopay-error:${attempt.id}`,
         priority: "high",
       }),
     );
-    return { charged: false, reason: "error", detail: (e as Error).message };
+    return { charged: false, reason: "error", detail: message };
   }
 }
 
@@ -189,8 +256,10 @@ export type ChargeNowView = {
   currency: string;
   /** The attempt this would be: autopay attempts so far + 1. Sent back with the confirmation. */
   attemptNumber: number;
-  /** "Retry now" once an automatic attempt has failed, otherwise "Charge now". */
-  label: "Charge now" | "Retry now";
+  /** "Retry now" once an automatic attempt has failed, "Check with Stripe" while an attempt's outcome is unknown, otherwise "Charge now". */
+  label: "Charge now" | "Retry now" | "Check with Stripe";
+  /** An earlier request got no answer from Stripe: pressing the button asks about THAT request again, it does not start a new charge. */
+  outcomeUnknown: boolean;
   methodLabel: string | null;
   lastFailure: { at: Date; message: string } | null;
   configured: boolean;
@@ -216,10 +285,13 @@ export async function chargeNowView(tx: Tx, v: Viewer, invoiceId: string): Promi
   const failed = prior.filter((a) => a.status === "failed").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const method = await resolveAutopayMethod(tx, m);
   const adapter = getSavedMethodProvider();
+  const unknown = prior.find(isUnknown) ?? null;
   const blocked =
     money.pendingMinor > 0
       ? "A payment for this bill is already pending. It is not charged again while that is in flight."
-      : prior.some((a) => (IN_FLIGHT as readonly string[]).includes(a.status))
+      : unknown
+        ? null
+        : prior.some((a) => (IN_FLIGHT as readonly string[]).includes(a.status))
         ? "An automatic charge for this bill is already in flight."
         : !method
           ? "There is no active saved payment method for this membership, so there is nothing to charge."
@@ -230,8 +302,10 @@ export async function chargeNowView(tx: Tx, v: Viewer, invoiceId: string): Promi
     membershipId: m.id,
     balanceMinor: money.balanceMinor,
     currency: inv.currency,
-    attemptNumber: prior.length + 1,
-    label: failed.length ? "Retry now" : "Charge now",
+    // While an outcome is unknown the only thing that may happen is asking about that same attempt again.
+    attemptNumber: unknown ? attemptNumberOf(unknown) : prior.length + 1,
+    label: unknown ? "Check with Stripe" : failed.length ? "Retry now" : "Charge now",
+    outcomeUnknown: !!unknown,
     methodLabel: method ? methodLabel(method) : null,
     lastFailure: failed[0] ? { at: failed[0].createdAt, message: failed[0].failureMessage ?? failed[0].failureCode ?? "The provider reported a failure" } : null,
     configured: adapter.isConfigured(),
@@ -261,7 +335,9 @@ const NOW_REFUSALS: Record<Extract<AutopayOutcome, { charged: false }>["reason"]
   no_method: "There is no active saved payment method to charge. Nothing was charged.",
   not_configured: "Stripe is not connected, so nothing was charged. Record a payment at the front desk instead.",
   stale: "This bill was already charged or retried since this page was opened. Nothing more was charged. Reload to see where it stands.",
-  error: "Stripe did not accept the request. Nothing was charged.",
+  error: "Stripe refused the request. Nothing was charged.",
+  unknown:
+    "Stripe did not answer, so it is not known yet whether the charge went through. It is asked again automatically with the same reference and cannot be charged twice. Do not collect this bill another way until this clears.",
 };
 
 /**
@@ -289,7 +365,7 @@ export async function chargeInvoiceNow(db: DB, v: Viewer, input: { invoiceId: st
   }
   const res = await chargeInvoiceAutopay(db, { orgId: v.orgId, invoiceId: pre.id, attemptNumber: input.attemptNumber });
   if (!res.charged) {
-    await record(`Charge now asked for ${pre.number}: nothing charged (${res.reason.replaceAll("_", " ")})`, { outcome: res.reason });
+    await record(res.reason === "unknown" ? `Charge now asked for ${pre.number}: Stripe did not answer, outcome not known yet` : `Charge now asked for ${pre.number}: nothing charged (${res.reason.replaceAll("_", " ")})`, { outcome: res.reason });
     throw new UserError(NOW_REFUSALS[res.reason]);
   }
   await record(`Charge now for ${pre.number}: attempt ${input.attemptNumber} ${res.status === "submitted" ? "sent to Stripe" : res.status === "declined" ? "declined" : "needs the customer to authenticate"}`, { outcome: res.status, attemptId: res.attemptId });

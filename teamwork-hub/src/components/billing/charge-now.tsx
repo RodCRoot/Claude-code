@@ -19,7 +19,11 @@ export function ChargeNowPanel({ c, confirming, staff }: { c: ChargeNowView; con
       <h3 id="autopay-now-h" className="text-sm font-bold">
         Autopay
       </h3>
-      {c.lastFailure ? (
+      {c.outcomeUnknown ? (
+        <Callout tone="warn" title="Waiting for an answer from Stripe">
+          An automatic charge of {amount} was sent, but Stripe did not answer, so it is not known yet whether it went through. It is checked again automatically and cannot be charged twice. Please do not pay this bill another way until this clears.
+        </Callout>
+      ) : c.lastFailure ? (
         <p className="text-sm text-ink-2">
           The last automatic charge failed on {fmt(c.lastFailure.at, "MMM d, yyyy")}: {c.lastFailure.message}
         </p>
@@ -41,11 +45,13 @@ export function ChargeNowPanel({ c, confirming, staff }: { c: ChargeNowView; con
       ) : confirming ? (
         <div className="space-y-3 rounded-md border border-brand bg-surface-2 p-3" role="group" aria-label={`Confirm: ${c.label.toLowerCase()}`}>
           <p className="text-sm font-semibold">
-            Charge {amount} to {c.methodLabel} now?
+            {c.outcomeUnknown ? "Ask Stripe about this charge now?" : `Charge ${amount} to ${c.methodLabel} now?`}
           </p>
           <ul className="list-disc space-y-1 pl-5 text-xs text-ink-2">
             <li>
-              This is automatic attempt {c.attemptNumber} for {c.number}, made today instead of on its scheduled day. It is never made twice.
+              {c.outcomeUnknown
+                ? `This asks about automatic attempt ${c.attemptNumber} for ${c.number} again. If the earlier request went through, that payment is used. If it did not, ${amount} is charged to ${c.methodLabel} now. It is never charged twice.`
+                : `This is automatic attempt ${c.attemptNumber} for ${c.number}, made today instead of on its scheduled day. It is never made twice.`}
             </li>
             <li>The bill is marked paid only when Stripe confirms the payment. A bank payment stays pending for a few business days.</li>
             <li>No message is sent to the family.</li>
@@ -53,8 +59,8 @@ export function ChargeNowPanel({ c, confirming, staff }: { c: ChargeNowView; con
           <ActionForm action={chargeNowAction} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="invoiceId" value={c.invoiceId} />
             <input type="hidden" name="attemptNumber" value={c.attemptNumber} />
-            <SubmitButton className="min-h-11" pendingText="Charging…">
-              Yes, charge {amount}
+            <SubmitButton className="min-h-11" pendingText={c.outcomeUnknown ? "Checking…" : "Charging…"}>
+              {c.outcomeUnknown ? "Yes, check with Stripe" : `Yes, charge ${amount}`}
             </SubmitButton>
             <ButtonLink href={`${here}#autopay-now`} variant="ghost" className="min-h-11">
               Cancel
