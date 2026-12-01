@@ -380,7 +380,10 @@ export async function seedScoreboard(ctx: SeedCtx) {
       const clockOut = at(d, tout);
       shifts.push({ orgId, userId: ctx.users[user], clockIn, clockOut, originalClockIn: clockIn, originalClockOut: clockOut, source: "kiosk", isDemo: true, createdBy: ctx.users.kiosk ?? null, createdAt: clockIn });
     };
-    for (let d = addDaysYmd(T, -(Number(T.slice(8)) + 122)); d < addDaysYmd(T, -36); d = addDaysYmd(d, 1)) {
+    // Start on the first day of the month four months back, so the month five back never has time-clock data
+    // (it shows the hand-entered payroll figure below), whatever day of the month the seed runs.
+    const shiftsFrom = new Date(Date.UTC(Number(T.slice(0, 4)), Number(T.slice(5, 7)) - 5, 1)).toISOString().slice(0, 10);
+    for (let d = shiftsFrom; d < addDaysYmd(T, -36); d = addDaysYmd(d, 1)) {
       const wd = isoWeekday(d);
       if (wd === 1 || wd === 3 || wd === 5) shift("marcus", d, "15:30", "19:45");
       if (wd === 2 || wd === 4) shift("tess", d, "16:00", "20:05");
