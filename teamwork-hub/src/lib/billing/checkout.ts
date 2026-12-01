@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import { UserError } from "./errors";
 import { getProvider, ONLINE_PROVIDERS, ProviderNotConfiguredError, ProviderUnsupportedError, type ProviderName } from "@/lib/payments";
 import { assertCanPayPayer, loadInvoiceForViewer } from "./access";
-import { invoiceMoney } from "./invoices";
+import { assertNoReaderPaymentWaiting, invoiceMoney } from "./invoices";
 import { actorOf } from "./util";
 
 export type CheckoutOutcome =
@@ -30,6 +30,7 @@ export async function startCheckout(db: DB, v: Viewer, input: { invoiceId: strin
       const [m] = await tx.select({ bp: memberships.billingProvider }).from(memberships).where(eq(memberships.id, inv.membershipId));
       if (m?.bp === "external_zenplanner") throw new UserError("This membership is billed by Zen Planner until cutover.");
     }
+    await assertNoReaderPaymentWaiting(tx, inv.id);
     const money = await invoiceMoney(tx, inv.id);
     if (money.pendingMinor > 0) throw new UserError("A payment for this invoice is still processing. We'll update it when the provider confirms.");
     if (money.balanceMinor <= 0) throw new UserError("Nothing is due on this invoice.");

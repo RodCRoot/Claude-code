@@ -6,7 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { and, eq } from "drizzle-orm";
 import { inventoryMovements, invoices, jobs, organizations, paymentAttempts, transactions } from "@/db/schema";
 import { createProduct, setProductTaxable } from "@/lib/billing/catalog";
-import { createManualInvoice, invoiceMoney } from "@/lib/billing/invoices";
+import { startCheckout } from "@/lib/billing/checkout";
+import { createManualInvoice, invoiceMoney, recordManualPayment } from "@/lib/billing/invoices";
 import { adjustStock, quickSale } from "@/lib/billing/pos";
 import { saveSalesTax } from "@/lib/billing/sales-tax";
 import { cancelFailedIntent, cancelReaderPayment, deskReaderView, listReaders, readerPaymentView, saveTerminalSettings, startReaderPayment, TERMINAL_CANCEL_JOB, terminalSettings } from "@/lib/billing/terminal";
@@ -192,6 +193,20 @@ describe("taking a card on the reader", () => {
     expect(await invoiceMoney(db(), invoice.id)).toMatchObject({ settledMinor: 5350, balanceMinor: 0 });
     const moves = await db().select().from(inventoryMovements).where(and(eq(inventoryMovements.productId, p.product.id), eq(inventoryMovements.reason, "sale")));
     expect(moves.map((x) => [x.variantId, x.delta])).toEqual([[m.id, -2]]);
+  });
+
+  it("a bill waiting on the reader cannot be taken another way until the reader payment is cancelled", async () => {
+    const bill = await openBill();
+    const erin = await who("erin");
+    vi.stubGlobal("fetch", fakeStripe().fn);
+    await startReaderPayment(db(), erin, { invoiceId: bill.id, readerId: READER.id });
+    const [a] = await attemptsOf(bill.id);
+    const offline = () => db().transaction((tx) => recordManualPayment(tx, erin, { invoiceId: bill.id, amountMinor: 4200, method: "cash", reference: "till 1" }));
+    await expect(offline()).rejects.toThrow(/waiting on the card reader/);
+    await expect(startCheckout(db(), erin, { invoiceId: bill.id, provider: "stripe", appUrl: "http://localhost" })).rejects.toThrow(/waiting on the card reader/);
+    expect(await db().select().from(transactions).where(eq(transactions.invoiceId, bill.id))).toHaveLength(0);
+    await cancelReaderPayment(db(), erin, { attemptId: a.id });
+    expect((await offline()).invoicePaid).toBe(true);
   });
 
   it("cancel clears the reader and cancels the PaymentIntent; a late cancel event changes nothing", async () => {

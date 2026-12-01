@@ -547,7 +547,7 @@ Code: `src/lib/billing/terminal.ts`, `src/lib/payments/stripe-terminal.ts`, `src
 - **Honest states**: "Stripe is not configured", "No card reader is set up", ready, waiting, paid, declined, cancelled, did not complete.
 - `payment_attempts.origin` gains `terminal`; `payment_attempts.terminal_reader_id` (new column) names the reader. Payments are recorded with method type `card_present`.
 
-Not built: tipping, receipts printed or emailed by the reader, refunds on the reader (card-present payments are refunded like any other from the bill), offline mode, more than one desk choosing a default reader per device, and Tap to Pay on a phone. While a bill is waiting on the reader, the offline-payment form and the family's online Pay button are still shown, so staff must not take the same bill twice; the hub does not hide them.
+Not built: tipping, receipts printed or emailed by the reader, refunds on the reader (card-present payments are refunded like any other from the bill), offline mode, more than one desk choosing a default reader per device, and Tap to Pay on a phone. While a bill is waiting on the reader, the offline-payment form and the online Pay button are hidden, and the server refuses an offline payment, an online checkout or an autopay charge for that bill until the reader payment settles, fails or is cancelled.
 
 ## Stripe sandbox round trips (2026-12-01)
 

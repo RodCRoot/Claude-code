@@ -8,6 +8,7 @@ import {
   memberships,
   membershipEvents,
   organizations,
+  paymentAttempts,
   products,
   productVersions,
   transactions,
@@ -227,6 +228,19 @@ export async function createManualInvoice(tx: Tx, v: Viewer, input: Omit<CreateI
   return createInvoiceRecord(tx, actorOf(v), { ...input, orgId: v.orgId, source: "teamwork" });
 }
 
+/**
+ * A bill that is waiting on the desk card reader must not be collected a second way: the card may be tapped
+ * at any moment. Staff cancel the reader payment first (or it settles, fails or times out).
+ */
+export async function assertNoReaderPaymentWaiting(tx: Tx, invoiceId: string) {
+  const [waiting] = await tx
+    .select({ id: paymentAttempts.id })
+    .from(paymentAttempts)
+    .where(and(eq(paymentAttempts.invoiceId, invoiceId), eq(paymentAttempts.origin, "terminal"), inArray(paymentAttempts.status, ["created", "requires_action", "processing"])))
+    .limit(1);
+  if (waiting) throw new UserError("This bill is waiting on the card reader. Cancel the card reader payment first, or wait for it to finish, before taking payment another way.");
+}
+
 async function lockInvoice(tx: Tx, orgId: string, invoiceId: string) {
   const [inv] = await tx.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.orgId, orgId))).for("update");
   if (!inv) throw new UserError("Invoice not found.");
@@ -368,6 +382,7 @@ export async function recordManualPayment(
   if (input.amountMinor <= 0) throw new UserError("Amount must be greater than $0.");
   const inv = await lockInvoice(tx, v.orgId, input.invoiceId);
   if (inv.status !== "open") throw new UserError(`Payments can only be recorded on open invoices (this one is ${inv.status}).`);
+  await assertNoReaderPaymentWaiting(tx, inv.id);
   const money = await invoiceMoney(tx, inv.id);
   // Money already in flight (e.g. ACH processing) is reserved against the balance to prevent double collection.
   const collectible = money.balanceMinor - money.pendingMinor;

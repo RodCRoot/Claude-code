@@ -74,6 +74,9 @@ export async function chargeInvoiceAutopay(db: DB, input: { orgId: string; invoi
     const money = await invoiceMoney(tx, inv.id);
     if (money.pendingMinor > 0) return { charged: false, reason: "pending_money" };
     if (money.balanceMinor <= 0) return { charged: false, reason: "nothing_due" };
+    // A bill waiting on the desk card reader is not charged a second way; the next autopay run looks again.
+    const [atReader] = await tx.select({ id: paymentAttempts.id }).from(paymentAttempts).where(and(eq(paymentAttempts.invoiceId, inv.id), eq(paymentAttempts.origin, "terminal"), inArray(paymentAttempts.status, ["created", "requires_action", "processing"]))).limit(1);
+    if (atReader) return { charged: false, reason: "in_flight" };
     const prior = await tx.select().from(paymentAttempts).where(and(eq(paymentAttempts.invoiceId, inv.id), eq(paymentAttempts.origin, "autopay")));
     const open = prior.find((a) => (IN_FLIGHT as readonly string[]).includes(a.status));
     // A crash between writing the attempt and calling Stripe leaves `created` with no provider reference:

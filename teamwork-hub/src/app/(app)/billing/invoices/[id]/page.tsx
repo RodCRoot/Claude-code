@@ -33,7 +33,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const noun = d.staff ? "invoice" : "bill";
   const chargeNow = await chargeNowView(db, v, inv.id);
   const reader = d.staff && can(v, "billing.manage") ? await deskReaderView(db, v, inv.id) : null;
-  const canPayOnline = d.canPay && inv.status === "open" && money.balanceMinor > 0 && money.pendingMinor === 0;
+  const readerWaiting = reader?.latest?.state === "waiting";
+  const canPayOnline = d.canPay && inv.status === "open" && money.balanceMinor > 0 && money.pendingMinor === 0 && !readerWaiting;
   return (
     <>
       <PageHeader
@@ -118,6 +119,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               <Callout tone="info">You can view this {noun} but you are not authorized to pay it.</Callout>
             ) : money.pendingMinor > 0 ? (
               <Callout tone="info" title={latest?.methodType === "us_bank_account" ? "Pending bank payment" : "Payment processing"}>{latest?.methodType === "us_bank_account" ? <>A bank payment of {formatMoney(money.pendingMinor)} was started. Bank payments take a few business days. This {noun} is not paid until the bank confirms it.</> : <>A payment of {formatMoney(money.pendingMinor)} is in flight. We&apos;ll update this {noun} when the provider confirms it.</>}</Callout>
+            ) : readerWaiting ? (
+              <Callout tone="info" title="Waiting on the card reader">This {noun} was sent to the card reader. Cancel it under Card reader below before taking payment another way.</Callout>
             ) : canPayOnline ? (
               <>
                 <p className="text-sm">Pay <strong><Money minor={money.balanceMinor} currency={inv.currency} /></strong> securely on the provider&apos;s hosted page. We never see your card or bank numbers.</p>
@@ -215,7 +218,7 @@ function StaffTools({ d, canManage, canRefund, reader }: { d: NonNullable<Awaite
       {canManage && reader ? (
         <CardReaderCard view={reader} invoiceId={inv.id} balanceMinor={d.money.balanceMinor} currency={inv.currency} payable={inv.status === "open" && d.money.balanceMinor > 0 && d.money.pendingMinor === 0} />
       ) : null}
-      {canManage && inv.status === "open" && d.money.balanceMinor > 0 && d.money.pendingMinor === 0 ? (
+      {canManage && inv.status === "open" && d.money.balanceMinor > 0 && d.money.pendingMinor === 0 && reader?.latest?.state !== "waiting" ? (
         <Card>
           <CardHeader title="Record offline payment" kicker="Staff attested" />
           <CardBody>
