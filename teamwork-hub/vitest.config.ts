@@ -6,6 +6,8 @@ export default defineConfig({
     environment: "node",
     include: ["tests/**/*.test.ts", "src/**/*.test.ts"],
     globalSetup: ["./tests/helpers/global-setup.ts"],
+    // Replaces fetch with a guard: unit tests never reach a real provider.
+    setupFiles: ["./tests/helpers/no-network.ts"],
     testTimeout: 120_000,
     hookTimeout: 180_000,
     maxWorkers: 4,

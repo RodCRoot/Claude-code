@@ -1,10 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { addDaysYmd, localToUtc, todayLocal } from "@/lib/time";
 import {
-  assertNotLiveOutsideProduction,
   decodeHint,
   providerLocalYmd,
-  ProviderNotConfiguredError,
   type CheckoutRequest,
   type CheckoutResult,
   type LocalSubscriptionStatus,
@@ -22,6 +20,7 @@ import {
   type SubscriptionStartResult,
   type VerifyResult,
 } from "./provider";
+import { stripeExpectsLivemode, stripeRequest, type StripeParams } from "./stripe-http";
 
 /** Stripe's documented default tolerance for webhook timestamps (5 minutes). https://docs.stripe.com/webhooks */
 export const STRIPE_TOLERANCE_SECONDS = 300;
@@ -348,12 +347,6 @@ export function mapStripeSubscriptionStatus(raw: string | null): LocalSubscripti
   }
 }
 
-function form(params: Record<string, string | number | undefined | null>): string {
-  const u = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v != null && v !== "") u.append(k, String(v));
-  return u.toString();
-}
-
 export const stripeAdapter: PaymentProviderAdapter = {
   name: "stripe",
   isConfigured: () => ENV.every((n) => !!process.env[n]),
@@ -361,32 +354,30 @@ export const stripeAdapter: PaymentProviderAdapter = {
   capabilities: stripeCapabilities,
 
   async createCheckout(req: CheckoutRequest): Promise<CheckoutResult> {
-    const key = process.env.STRIPE_SECRET_KEY;
-    if (!key || !process.env.STRIPE_WEBHOOK_SECRET) throw new ProviderNotConfiguredError("stripe", this.missingEnv());
-    assertNotLiveOutsideProduction("stripe", key.startsWith("sk_live_") || key.startsWith("rk_live_"));
-    // One line for the exact invoice total (discounts already applied server-side).
-    const body = form({
-      mode: "payment",
-      client_reference_id: req.attemptId,
-      success_url: req.successUrl,
-      cancel_url: req.cancelUrl,
-      customer_email: req.customerEmail ?? undefined,
-      "line_items[0][quantity]": 1,
-      "line_items[0][price_data][currency]": req.currency.toLowerCase(),
-      "line_items[0][price_data][unit_amount]": req.amountMinor,
-      "line_items[0][price_data][product_data][name]": `Invoice ${req.invoiceNumber}`,
-      "metadata[attempt_id]": req.attemptId,
-      "metadata[invoice_id]": req.invoiceId,
-      "payment_intent_data[metadata][attempt_id]": req.attemptId,
-      "payment_intent_data[metadata][invoice_id]": req.invoiceId,
-    });
-    const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": req.idempotencyKey },
-      body,
-    });
-    const json = (await res.json().catch(() => ({}))) as Obj;
-    if (!res.ok) throw new Error(`Stripe checkout failed (${res.status}): ${str((json.error as Obj | undefined)?.message) ?? "unknown error"}`);
+    // One line for the exact invoice total (discounts and sales tax already applied server-side; Stripe Tax is not used).
+    // No payment method list is sent: the hosted page offers what the account's dashboard settings enable.
+    const json = await stripeRequest(
+      "POST",
+      "/v1/checkout/sessions",
+      {
+        mode: "payment",
+        client_reference_id: req.attemptId,
+        success_url: req.successUrl,
+        cancel_url: req.cancelUrl,
+        // The payer's existing Customer keeps saved cards and payments together; Stripe refuses both fields at once.
+        customer: req.providerCustomerId ?? undefined,
+        customer_email: req.providerCustomerId ? undefined : (req.customerEmail ?? undefined),
+        "line_items[0][quantity]": 1,
+        "line_items[0][price_data][currency]": req.currency.toLowerCase(),
+        "line_items[0][price_data][unit_amount]": req.amountMinor,
+        "line_items[0][price_data][product_data][name]": `Invoice ${req.invoiceNumber}`,
+        "metadata[attempt_id]": req.attemptId,
+        "metadata[invoice_id]": req.invoiceId,
+        "payment_intent_data[metadata][attempt_id]": req.attemptId,
+        "payment_intent_data[metadata][invoice_id]": req.invoiceId,
+      },
+      { idempotencyKey: req.idempotencyKey },
+    );
     return { providerRef: String(json.id), checkoutUrl: String(json.url), status: "created" };
   },
 
@@ -411,18 +402,20 @@ export const stripeAdapter: PaymentProviderAdapter = {
   },
 
   async refund(req: RefundRequest): Promise<RefundResult> {
-    const key = process.env.STRIPE_SECRET_KEY;
-    if (!key) throw new ProviderNotConfiguredError("stripe", ["STRIPE_SECRET_KEY"]);
-    assertNotLiveOutsideProduction("stripe", key.startsWith("sk_live_") || key.startsWith("rk_live_"));
-    const res = await fetch("https://api.stripe.com/v1/refunds", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": req.idempotencyKey },
-      body: form({ payment_intent: req.providerTxnId, amount: req.amountMinor, "metadata[reason]": req.reason ?? undefined }),
-    });
-    const json = (await res.json().catch(() => ({}))) as Obj;
-    if (!res.ok) throw new Error(`Stripe refund failed (${res.status}): ${str((json.error as Obj | undefined)?.message) ?? "unknown error"}`);
-    const st = str(json.status);
-    return { providerRefundId: String(json.id), status: st === "succeeded" ? "succeeded" : st === "failed" ? "failed" : "pending" };
+    const json = await stripeRequest(
+      "POST",
+      "/v1/refunds",
+      { ...refundTarget(req.providerTxnId), amount: req.amountMinor, "metadata[reason]": req.reason?.slice(0, 500) ?? undefined, "metadata[refund_id]": req.refundId ?? undefined },
+      { idempotencyKey: req.idempotencyKey },
+    );
+    return { providerRefundId: String(json.id), status: refundStatus(json.status) };
+  },
+
+  /** A refund we may already have created (matched by our own id in its metadata), or null when Stripe has none. */
+  async findRefund(req: { providerTxnId: string; refundId: string }): Promise<RefundResult | null> {
+    const list = await stripeRequest("GET", "/v1/refunds", { ...refundTarget(req.providerTxnId), limit: 100 });
+    const hit = ((Array.isArray(list.data) ? list.data : []) as Obj[]).find((r) => str(meta(r).refund_id) === req.refundId);
+    return hit ? { providerRefundId: String(hit.id), status: refundStatus(hit.status) } : null;
   },
 };
 
@@ -430,8 +423,8 @@ export function stripeCapabilities(): ProviderCapabilities {
   return {
     label: "Stripe",
     oneTimeCheckout: { supported: true, evidence: "verified_docs", note: "Checkout Sessions (mode=payment), hosted page; fulfilment must be webhook-driven.", source: "https://docs.stripe.com/checkout/fulfillment" },
-    recurring: { supported: true, evidence: "verified_docs", note: "Stripe Billing: recurring Price per product version (lookup_key), Checkout Session mode=subscription with subscription_data.metadata + billing_cycle_anchor; invoice.paid / invoice.payment_failed / customer.subscription.* drive local state. Contract-tested with signed fixtures only; never exercised against a sandbox.", source: "https://docs.stripe.com/billing/subscriptions/webhooks" },
-    savedMethods: { supported: true, evidence: "verified_docs", note: "Checkout in setup mode saves a card or US bank account to a Customer; Teamwork stores the reference, brand/bank name and last four only. Off-session PaymentIntents charge it for autopay. Contract-tested with signed fixtures only; never exercised against a sandbox.", source: "https://docs.stripe.com/payments/save-and-reuse" },
+    recurring: { supported: true, evidence: "verified_docs", note: "Stripe Billing: recurring Price per product version (lookup_key), Checkout Session mode=subscription with subscription_data.metadata + billing_cycle_anchor; invoice.paid / invoice.payment_failed / customer.subscription.* drive local state. Request shapes and invoice.paid checked in Stripe test mode (2026-12-01); the hosted subscription page itself was not driven.", source: "https://docs.stripe.com/billing/subscriptions/webhooks" },
+    savedMethods: { supported: true, evidence: "verified_docs", note: "Checkout in setup mode saves a card or US bank account to a Customer; Teamwork stores the reference, brand/bank name and last four only. Off-session PaymentIntents charge it for autopay. Exercised in Stripe test mode (2026-12-01).", source: "https://docs.stripe.com/payments/save-and-reuse" },
     bankDebit: { supported: true, evidence: "verified_docs", note: "ACH Direct Debit: delayed notification, up to 4 business days; can fail after initial success (arrives as a dispute). Disputes up to 60 days.", source: "https://docs.stripe.com/payments/ach-direct-debit" },
     refundsViaApi: { supported: true, evidence: "verified_docs", note: "Refunds API with Idempotency-Key (keys ≥24h old may be pruned). ACH: full refunds only, async up to 3 business days.", source: "https://docs.stripe.com/api/idempotent_requests" },
     disputesViaWebhook: { supported: true, evidence: "verified_docs", note: "charge.dispute.created / closed.", source: "https://docs.stripe.com/payments/ach-direct-debit" },
@@ -446,26 +439,9 @@ export function stripeCapabilities(): ProviderCapabilities {
 // Stripe Billing subscriptions (Checkout Session in subscription mode)
 // ---------------------------------------------------------------------------
 
-function stripeSecret(): string {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key || !process.env.STRIPE_WEBHOOK_SECRET) throw new ProviderNotConfiguredError("stripe", ENV.filter((n) => !process.env[n]));
-  assertNotLiveOutsideProduction("stripe", key.startsWith("sk_live_") || key.startsWith("rk_live_"));
-  return key;
-}
-
-export async function stripeCall(method: "GET" | "POST", path: string, params: Record<string, string | number | undefined | null>, idempotencyKey?: string): Promise<Obj> {
-  const key = stripeSecret();
-  const body = form(params);
-  const url = method === "GET" ? `https://api.stripe.com${path}${body ? `?${body}` : ""}` : `https://api.stripe.com${path}`;
-  const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
-  if (method === "POST") {
-    headers["Content-Type"] = "application/x-www-form-urlencoded";
-    if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-  }
-  const res = await fetch(url, { method, headers, body: method === "POST" ? body : undefined });
-  const json = (await res.json().catch(() => ({}))) as Obj;
-  if (!res.ok) throw new Error(`Stripe ${method} ${path} failed (${res.status}): ${str((json.error as Obj | undefined)?.message) ?? "unknown error"}`);
-  return json;
+/** Kept for callers that predate stripe-http: one Stripe call with the pinned version, a timeout and classified errors. */
+export function stripeCall(method: "GET" | "POST", path: string, params: StripeParams, idempotencyKey?: string): Promise<Obj> {
+  return stripeRequest(method, path, params, { idempotencyKey });
 }
 
 /**
@@ -500,6 +476,9 @@ export const stripeSubscriptions: SubscriptionProviderAdapter = {
     const price = await stripeCall(
       "POST",
       "/v1/prices",
+const refundTarget = (providerTxnId: string): Record<string, string> => (providerTxnId.startsWith("ch_") ? { charge: providerTxnId } : { payment_intent: providerTxnId });
+const refundStatus = (v: unknown): RefundResult["status"] => (v === "succeeded" ? "succeeded" : v === "failed" || v === "canceled" ? "failed" : "pending");
+
       {
         currency: req.currency.toLowerCase(),
         unit_amount: req.amountMinor,
@@ -528,7 +507,8 @@ export const stripeSubscriptions: SubscriptionProviderAdapter = {
         "line_items[0][quantity]": 1,
         success_url: req.successUrl,
         cancel_url: req.cancelUrl,
-        customer_email: req.customerEmail ?? undefined,
+        customer: req.providerCustomerId ?? undefined,
+        customer_email: req.providerCustomerId ? undefined : (req.customerEmail ?? undefined),
         client_reference_id: req.membershipId,
         "metadata[membership_id]": req.membershipId,
         "metadata[request_id]": req.requestId,

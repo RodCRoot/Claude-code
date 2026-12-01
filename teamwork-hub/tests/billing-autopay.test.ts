@@ -169,7 +169,7 @@ describe("bank debits (ACH)", () => {
     vi.stubGlobal("fetch", api.fn);
     expect((await charge(inv.id)).charged).toBe(true);
     const post = api.calls.find((c) => c.path === "/v1/payment_intents")!;
-    expect(post.params.get("payment_method_types[0]")).toBe("us_bank_account");
+    expect(post.params.get("allowed_payment_method_types[0]")).toBe("us_bank_account");
     expect(post.params.get("mandate")).toBe(method.mandateRef);
     const [a] = await attemptsOf(inv.id);
     const ev = { pi: a.providerRef!, attemptId: a.id, invoiceId: inv.id, amount: PRICE, methodType: "us_bank_account" as const };

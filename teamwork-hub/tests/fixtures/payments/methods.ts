@@ -95,22 +95,32 @@ export function achDisputeCreated(o: { pi: string; amount: number; disputeId: st
 }
 
 /** Mock of the Stripe HTTP API for the calls the saved-method adapter makes. Records every request. */
-export function stripeMethodsApi(opts: { charge?: (params: URLSearchParams) => { status: number; body: Record<string, unknown> }; feeMinor?: number | null } = {}) {
-  const calls: { method: string; path: string; params: URLSearchParams; idempotencyKey: string | null }[] = [];
+export function stripeMethodsApi(
+  opts: {
+    /** Answer for POST /v1/payment_intents. Return "no_answer" to simulate a timeout / dropped connection. */
+    charge?: (params: URLSearchParams) => { status: number; body: Record<string, unknown> } | "no_answer";
+    feeMinor?: number | null;
+    /** PaymentIntents the account already has (GET /v1/payment_intents?customer=…). */
+    existing?: () => Record<string, unknown>[];
+  } = {},
+) {
+  const calls: { method: string; path: string; params: URLSearchParams; idempotencyKey: string | null; version: string | null }[] = [];
   let n = Math.floor(Math.random() * 1e9);
   const fn = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     const params = new URLSearchParams(method === "POST" ? String(init?.body ?? "") : url.search);
     const headers = new Headers(init?.headers);
-    calls.push({ method, path: url.pathname, params, idempotencyKey: headers.get("idempotency-key") });
+    calls.push({ method, path: url.pathname, params, idempotencyKey: headers.get("idempotency-key"), version: headers.get("stripe-version") });
     const json = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (url.pathname === "/v1/customers") return json(200, { id: `cus_test_${(params.get("metadata[payer_account_id]") ?? "x").slice(0, 8)}`, object: "customer" });
     if (url.pathname === "/v1/checkout/sessions") return json(200, { id: `cs_test_setup_${++n}`, object: "checkout.session", mode: params.get("mode"), url: `https://checkout.stripe.com/c/pay/cs_test_setup_${n}`, setup_intent: null });
     if (url.pathname === "/v1/payment_intents" && method === "POST") {
-      const r = opts.charge?.(params) ?? { status: 200, body: { id: `pi_test_${(params.get("metadata[attempt_id]") ?? "").slice(0, 8)}`, object: "payment_intent", status: params.get("payment_method_types[0]") === "us_bank_account" ? "processing" : "succeeded" } };
+      const r = opts.charge?.(params) ?? { status: 200, body: { id: `pi_test_${(params.get("metadata[attempt_id]") ?? "").slice(0, 8)}`, object: "payment_intent", status: params.get("allowed_payment_method_types[0]") === "us_bank_account" ? "processing" : "succeeded" } };
+      if (r === "no_answer") throw new TypeError("fetch failed");
       return json(r.status, r.body);
     }
+    if (url.pathname === "/v1/payment_intents" && method === "GET") return json(200, { object: "list", data: opts.existing?.() ?? [] });
     if (url.pathname.startsWith("/v1/payment_intents/") && method === "GET") {
       return json(200, { id: url.pathname.split("/").pop(), object: "payment_intent", latest_charge: { id: "ch_sample", balance_transaction: opts.feeMinor == null ? null : { id: "txn_sample", fee: opts.feeMinor, currency: "usd" } } });
     }

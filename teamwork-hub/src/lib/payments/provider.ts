@@ -45,6 +45,8 @@ export type CheckoutRequest = {
   currency: string;
   lines: CheckoutLine[];
   customerEmail?: string | null;
+  /** The payer's existing customer at the provider (Stripe `cus_…`), when one exists. Used instead of the email. */
+  providerCustomerId?: string | null;
   successUrl: string;
   cancelUrl: string;
   idempotencyKey: string;
@@ -58,6 +60,8 @@ export type RefundRequest = {
   currency: string;
   idempotencyKey: string;
   reason?: string | null;
+  /** Our refunds.id, echoed in the provider's metadata so an unanswered request can be looked up later. */
+  refundId?: string | null;
 };
 
 export type RefundResult = { providerRefundId: string; status: "pending" | "succeeded" | "failed" };
@@ -215,6 +219,8 @@ export interface SavedMethodProviderAdapter {
   chargeSavedMethod(req: OffSessionChargeRequest): Promise<OffSessionChargeResult>;
   detachMethod(req: { providerMethodId: string; idempotencyKey: string }): Promise<void>;
   /** Processor fee for one payment (from its balance transaction), in minor units, as the provider reports it. Null = not available yet. */
+  /** Look up the charge an unanswered request may have created, by our attempt id. Null = the provider has none. */
+  findCharge(req: { providerCustomerId: string; attemptId: string }): Promise<OffSessionChargeResult | null>;
   fetchFee(providerTxnId: string): Promise<{ feeMinor: number; currency: string } | null>;
 }
 
@@ -255,6 +261,8 @@ export type SubscriptionStartRequest = {
   customerEmail: string | null;
   /** First date the provider should charge (YYYY-MM-DD, facility time). Null = charge on approval. */
   firstChargeDate: string | null;
+  /** The payer's existing customer at the provider, when one exists. Used instead of the email. */
+  providerCustomerId?: string | null;
   successUrl: string;
   cancelUrl: string;
   idempotencyKey: string;
@@ -334,6 +342,12 @@ export interface PaymentProviderAdapter {
 
 export class ProviderNotConfiguredError extends Error {
   constructor(
+  /** Look up a refund that may already exist for our refund id. Null = the provider has none. */
+  findRefund?(req: { providerTxnId: string; refundId: string }): Promise<RefundResult | null>;
+  /** Fill in what a verified event does not carry, with an authenticated call to the provider. May throw; the event is then retried. */
+  enrichEvent?(ev: NormalizedEvent): Promise<NormalizedEvent>;
+  /** Whether this deployment expects the provider's LIVE events (true) or test events (false). */
+  expectsLivemode?(): boolean;
     public provider: ProviderName,
     public envVars: string[],
   ) {
