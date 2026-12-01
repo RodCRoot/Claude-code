@@ -202,6 +202,18 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
       const endYmd = providerLocalYmd(period.end);
       return {
         kind: "subscription_invoice",
+    case "refund.failed":
+    case "refund.updated":
+    case "charge.refund.updated": {
+      // A refund that was accepted can still fail later (closed card, bank refusal): the money returns to the
+      // Stripe balance. Successful refunds keep coming from charge.refunded; only the failure is read here.
+      const st = str(o.status);
+      const of = idOf(o.payment_intent) ?? idOf(o.charge);
+      const amount = num(o.amount);
+      if (st !== "failed" && st !== "canceled") return { kind: "ignored", reason: `${type} with status ${st ?? "unknown"} (refund money state comes from charge.refunded)` };
+      if (!of || amount == null || !str(o.id)) return { kind: "ignored", reason: `${type} without a payment or amount` };
+      return { kind: "refund", providerTxnId: of, providerRefundId: String(o.id), cumulative: false, amountMinor: amount, currency: cur(o.currency) ?? "USD", status: "failed", failureReason: str(o.failure_reason) ?? st };
+    }
         status: type === "invoice.paid" ? "paid" : type === "invoice.payment_failed" ? "payment_failed" : "action_required",
         providerInvoiceId: str(o.id) ?? "unknown",
         // `invoice.subscription` / `invoice.payment_intent` exist only on API versions before 2025-03-31.basil.

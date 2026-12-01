@@ -378,7 +378,7 @@ export async function refundAction(_p: ActionState, fd: FormData) {
       reference: opt(fd, "reference"),
       invoiceLineId: opt(fd, "invoiceLineId"),
     });
-    if (r.status === "blocked_config" || r.status === "failed") return { ok: false, error: r.message };
+    if (r.status === "blocked_config" || r.status === "failed" || r.status === "unknown") return { ok: false, error: r.message };
     return { ok: true, message: r.message };
   });
 }

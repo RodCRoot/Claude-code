@@ -91,7 +91,9 @@ export type NormalizedEvent =
       cumulative: boolean;
       amountMinor: number;
       currency: string;
+      /** failed = a refund the provider had accepted did not reach the customer; the money came back. */
       status: "succeeded" | "pending" | "failed";
+      failureReason?: string | null;
     }
   | {
       kind: "dispute";

@@ -147,6 +147,102 @@ describe("restricted keys and key modes", () => {
   });
 });
 
+describe("refunds: no answer, and refunds that fail later", () => {
+  it("no answer leaves the request open, blocks a second refund of that payment, and is asked again with the same key", async () => {
+    const { charge, rod, pi } = await paidByStripe();
+    let api = fakeStripe(() => "no_answer");
+    vi.stubGlobal("fetch", api.fn);
+    const r = await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 5000, reason: "Sample: missed sessions" });
+    expect(r.status).toBe("unknown");
+    expect(r.message).toMatch(/not known yet/);
+    expect(r.message).not.toMatch(/nothing was/i);
+    const [row] = await refundRows(charge.id);
+    expect(row).toMatchObject({ status: "requested", providerRefundId: null, idempotencyKey: `refund:${row.id}` });
+    expect(api.calls[0].params.get("metadata[refund_id]")).toBe(row.id);
+    expect(api.calls[0].headers.get("idempotency-key")).toBe(`refund:${row.id}`);
+    const queued = await db().select().from(jobs).where(like(jobs.dedupeKey, `${REFUND_RESUME_JOB}:${row.id}:%`));
+    expect(queued.map((j) => j.payload)).toEqual([{ refundId: row.id, resumeCount: 1 }]);
+    expect(await db().select().from(tasks).where(eq(tasks.dedupeKey, `billing:refund-unknown:${row.id}:first`))).toHaveLength(1);
+
+    // Staff press Refund again (any amount): refused, no second request with a new key.
+    api = fakeStripe(() => ({ status: 200, body: { id: "re_should_not_exist", status: "succeeded" } }));
+    vi.stubGlobal("fetch", api.fn);
+    await expect(requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 1000, reason: "Sample: again" })).rejects.toThrow(/has not been confirmed/);
+    expect(api.calls).toHaveLength(0);
+    expect(await refundRows(charge.id)).toHaveLength(1);
+
+    // The job asks again: Stripe has no refund with our id, so the same request is repeated with the same key.
+    api = fakeStripe((c) => (c.method === "GET" ? { status: 200, body: { object: "list", data: [{ id: "re_other", status: "succeeded", metadata: { refund_id: "another" } }] } } : { status: 200, body: { id: "re_resumed", status: "pending" } }));
+    vi.stubGlobal("fetch", api.fn);
+    expect(await resumeRefund(db(), { refundId: row.id, resumeCount: 1 })).toMatchObject({ status: "pending" });
+    expect(api.calls.map((c) => `${c.method} ${c.path} ${c.headers.get("idempotency-key")}`)).toEqual(["GET /v1/refunds null", `POST /v1/refunds refund:${row.id}`]);
+    expect(api.calls[0].params.get("payment_intent")).toBe(pi);
+    expect((await refundRows(charge.id))[0]).toMatchObject({ status: "pending", providerRefundId: "re_resumed" });
+    // Resolved: running the job again does nothing.
+    expect(await resumeRefund(db(), { refundId: row.id, resumeCount: 2 })).toMatchObject({ status: "resolved" });
+    expect(api.calls).toHaveLength(2);
+  });
+
+  it("asking again finds the refund the lost request created and sends nothing new", async () => {
+    const { charge, rod } = await paidByStripe();
+    vi.stubGlobal("fetch", fakeStripe(() => ({ status: 502, body: {} })).fn);
+    expect((await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 5000, reason: "Sample" })).status).toBe("unknown");
+    const [row] = await refundRows(charge.id);
+    const api = fakeStripe(() => ({ status: 200, body: { object: "list", data: [{ id: "re_found", status: "succeeded", metadata: { refund_id: row.id } }] } }));
+    vi.stubGlobal("fetch", api.fn);
+    await resumeRefund(db(), { refundId: row.id, resumeCount: 1 });
+    expect(api.calls.map((c) => c.method)).toEqual(["GET"]);
+    expect((await refundRows(charge.id))[0]).toMatchObject({ status: "pending", providerRefundId: "re_found" });
+  });
+
+  it("a refusal Stripe sent marks the refund failed and allows another request", async () => {
+    const { charge, rod } = await paidByStripe();
+    vi.stubGlobal("fetch", fakeStripe(() => ({ status: 400, body: { error: { type: "invalid_request_error", message: "Charge has been charged back" } } })).fn);
+    const r = await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 5000, reason: "Sample" });
+    expect(r).toMatchObject({ status: "failed" });
+    expect((await refundRows(charge.id))[0].status).toBe("failed");
+    vi.stubGlobal("fetch", fakeStripe(() => ({ status: 200, body: { id: "re_second_try", status: "pending" } })).fn);
+    expect((await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 5000, reason: "Sample" })).status).toBe("pending");
+  });
+
+  it("a refund that succeeded and later fails is reversed on the bill, marked failed, and staff are told", async () => {
+    const { charge, rod, pi, invoice } = await paidByStripe(25000);
+    vi.stubGlobal("fetch", fakeStripe(() => ({ status: 200, body: { id: "re_will_fail", status: "succeeded" } })).fn);
+    await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 5000, reason: "Sample" });
+    await sendStripe(chargeRefundedEvent({ pi, amount: 25000, amountRefunded: 5000 }));
+    expect((await refundRows(charge.id))[0]).toMatchObject({ status: "succeeded", providerRefundId: "re_will_fail" });
+    expect((await invoiceMoney(db(), invoice.id)).refundedMinor).toBe(5000);
+
+    const failed = refundFailedEvent({ re: "re_will_fail", pi, amount: 5000 });
+    expect((await sendStripe(failed)).body).toMatchObject({ outcome: "processed", detail: "refund failure recorded, entry reversed" });
+    expect((await refundRows(charge.id))[0].status).toBe("failed");
+    expect((await invoiceMoney(db(), invoice.id)).refundedMinor).toBe(0);
+    const [t] = await db().select().from(tasks).where(eq(tasks.dedupeKey, "billing:refund-failed:re_will_fail"));
+    expect(t).toMatchObject({ priority: "high", title: "A refund did not reach the customer" });
+    // The same failure under the legacy event name (and a redelivery) changes nothing more.
+    expect((await sendStripe(refundFailedEvent({ re: "re_will_fail", pi, amount: 5000, type: "charge.refund.updated" }))).body.detail).toBe("refund failure already recorded");
+    expect((await invoiceMoney(db(), invoice.id)).refundedMinor).toBe(0);
+    // The failed amount is refundable again, and a later cumulative total from Stripe is counted correctly.
+    vi.stubGlobal("fetch", fakeStripe(() => ({ status: 200, body: { id: "re_again", status: "pending" } })).fn);
+    expect((await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 25000, reason: "Sample: full" })).status).toBe("pending");
+    await sendStripe(chargeRefundedEvent({ pi, amount: 25000, amountRefunded: 25000 }));
+    expect((await invoiceMoney(db(), invoice.id)).refundedMinor).toBe(25000);
+  });
+
+  it("a refund that was never confirmed and then fails records no money and is marked failed", async () => {
+    const { charge, rod, pi, invoice } = await paidByStripe();
+    vi.stubGlobal("fetch", fakeStripe(() => ({ status: 200, body: { id: "re_pending_fail", status: "pending" } })).fn);
+    await requestRefund(db(), rod, { transactionId: charge.id, amountMinor: 4000, reason: "Sample" });
+    expect((await sendStripe(refundFailedEvent({ re: "re_pending_fail", pi, amount: 4000 }))).body.detail).toBe("refund failure recorded");
+    expect((await refundRows(charge.id))[0].status).toBe("failed");
+    expect(await db().select().from(transactions).where(and(eq(transactions.invoiceId, invoice.id), eq(transactions.kind, "refund")))).toHaveLength(0);
+    // A refund update that is not a failure carries no money state.
+    const ok = refundFailedEvent({ re: "re_fine", pi, amount: 100, type: "refund.updated" });
+    (ok.data.object as { status: string }).status = "succeeded";
+    expect((await sendStripe(ok)).body.outcome).toBe("ignored");
+  });
+});
+
 describe("hosted Checkout reuses the payer's Stripe Customer", () => {
   const session = () => fakeStripe(() => ({ status: 200, body: { id: `cs_test_${randomUUID().slice(0, 8)}`, url: "https://checkout.stripe.com/c/pay/cs_test_fixture" } }));
   async function openInvoice(payerKey: string) {

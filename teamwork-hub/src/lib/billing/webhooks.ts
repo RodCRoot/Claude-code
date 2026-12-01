@@ -365,7 +365,10 @@ async function findCharge(tx: Tx, provider: WebhookProvider, providerTxnId: stri
 
 async function applyRefund(tx: Tx, provider: WebhookProvider, ev: Extract<NormalizedEvent, { kind: "refund" }>): Promise<ProcessOutcome> {
   const charge = await findCharge(tx, provider, ev.providerTxnId);
-  if (!charge) throw new DeferError(`refund for ${ev.providerTxnId} arrived before its charge was recorded`);
+  if (!charge) {
+    if (ev.status === "failed") return { outcome: "ignored", detail: "unmatched: failed refund for a payment this hub did not record" };
+    throw new DeferError(`refund for ${ev.providerTxnId} arrived before its charge was recorded`);
+  }
   const actor = SYSTEM(charge.orgId);
   const prior = await tx
     .select({ total: sql<string>`coalesce(sum(-${transactions.amountMinor}),0)::bigint` })
@@ -417,6 +420,7 @@ async function applyRefund(tx: Tx, provider: WebhookProvider, ev: Extract<Normal
     title: "Review entitlements after refund",
     description: "A refund settled. Credits are NOT auto-revoked (some may be used). Review the athlete's credits/membership and adjust if appropriate.",
     relatedType: "invoice",
+  if (ev.status === "failed") return applyRefundFailure(tx, charge, ev, already);
     relatedId: charge.invoiceId,
     dedupeKey: `refund-review:${ins[0].id}`,
   });
@@ -469,6 +473,64 @@ async function applyDispute(tx: Tx, provider: WebhookProvider, ev: Extract<Norma
         orgId: charge.orgId,
         payerAccountId: charge.payerAccountId,
         invoiceId: charge.invoiceId,
+/**
+ * A refund the provider had accepted did not reach the customer (closed card, bank refusal): the money is
+ * back in the provider balance. The refund request is marked failed, a refund entry that was already
+ * recorded is reversed (so the bill's money and later cumulative refund totals stay right), and staff are
+ * told to refund another way. Nothing is retried automatically.
+ */
+async function applyRefundFailure(tx: Tx, charge: typeof transactions.$inferSelect, ev: Extract<NormalizedEvent, { kind: "refund" }>, alreadyRefunded: number): Promise<ProcessOutcome> {
+  let [row] = await tx.select().from(refunds).where(eq(refunds.providerRefundId, ev.providerRefundId)).for("update");
+  if (!row) {
+    // A refund started in the provider dashboard (or whose answer never reached us) has no provider id on its row.
+    [row] = await tx
+      .select()
+      .from(refunds)
+      .where(and(eq(refunds.transactionId, charge.id), eq(refunds.amountMinor, ev.amountMinor), inArray(refunds.status, ["succeeded", "pending", "requested"]), sql`${refunds.providerRefundId} is null`))
+      .orderBy(sql`${refunds.createdAt} desc`)
+      .limit(1)
+      .for("update");
+  }
+  if (row?.status === "failed") return { outcome: "processed", detail: "refund failure already recorded" };
+  // The money entry exists only if the provider's "refunded" event was applied for this refund.
+  const moneyRecorded = (!row || row.status === "succeeded") && alreadyRefunded >= ev.amountMinor;
+  if (row) await tx.update(refunds).set({ status: "failed", providerRefundId: row.providerRefundId ?? ev.providerRefundId, reason: `${row.reason ?? ""} — failed at the provider: ${ev.failureReason ?? "no reason given"}`.slice(0, 1000) }).where(eq(refunds.id, row.id));
+  if (moneyRecorded) {
+    const ins = await tx
+      .insert(transactions)
+      .values({
+        orgId: charge.orgId,
+        payerAccountId: charge.payerAccountId,
+        invoiceId: charge.invoiceId,
+        kind: "refund",
+        status: "settled",
+        // Positive: it cancels the refund entry. Same note as that entry, so refund totals for the charge net out.
+        amountMinor: ev.amountMinor,
+        currency: charge.currency,
+        provider: charge.provider,
+        providerTxnId: `${ev.providerRefundId}:failed`,
+        settledAt: new Date(),
+        verification: "provider_verified",
+        notes: `refund-of:${charge.id}`,
+        isDemo: charge.isDemo,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!ins.length) return { outcome: "processed", detail: "refund failure already recorded" };
+  }
+  await billingTask(tx, charge.orgId, {
+    title: "A refund did not reach the customer",
+    description: `The provider reported that a refund of ${ev.amountMinor} ${ev.currency} failed (${ev.failureReason ?? "no reason given"}). The money is back in the provider balance${moneyRecorded ? " and the refund entry on the bill was reversed" : ""}. Refund the customer another way (for example by check) and record it as an offline refund.`,
+    relatedType: "invoice",
+    relatedId: charge.invoiceId,
+    dedupeKey: `refund-failed:${ev.providerRefundId}`,
+    priority: "high",
+    isDemo: charge.isDemo,
+  });
+  await audit(tx, SYSTEM(charge.orgId), "billing.refund.failed", "refund", row?.id ?? ev.providerRefundId, { summary: `Provider refund ${ev.providerRefundId} of ${ev.amountMinor} failed: ${ev.failureReason ?? "no reason given"}${moneyRecorded ? "; refund entry reversed" : ""}` });
+  return { outcome: "processed", detail: moneyRecorded ? "refund failure recorded, entry reversed" : "refund failure recorded" };
+}
+
         kind: "dispute_reversal",
         status: "settled",
         amountMinor: ev.amountMinor,
