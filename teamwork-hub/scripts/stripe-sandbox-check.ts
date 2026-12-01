@@ -3,7 +3,7 @@
  *
  *   pnpm build && NODE_USE_ENV_PROXY=1 PORT=3169 pnpm start        # the hub under test (own database, demo data)
  *   NODE_USE_ENV_PROXY=1 PW_CHROMIUM=/opt/pw-browsers/chromium \
- *     npx tsx --conditions=react-server scripts/stripe-sandbox-check.ts all      # or: a b c d e f g
+ *     npx tsx --conditions=react-server scripts/stripe-sandbox-check.ts all      # or: a b c d e f g terminal summary
  *
  * What it does, and what it does not prove:
  * - Every hub action (create checkout, save a card, autopay, refund, subscription, point of sale) is the
@@ -38,6 +38,7 @@ import { requestRefund } from "../src/lib/billing/refunds";
 import { generateRenewals } from "../src/lib/billing/renewals";
 import { salesTaxSettings, saveSalesTax } from "../src/lib/billing/sales-tax";
 import { startProviderSubscription } from "../src/lib/billing/subscriptions";
+import { cancelReaderPayment, listReaders, startReaderPayment, terminalSettings } from "../src/lib/billing/terminal";
 import { getSavedMethodProvider } from "../src/lib/payments";
 import { signStripePayload, stripeAdapter } from "../src/lib/payments/stripe";
 import { STRIPE_API_VERSION, stripeKeyInfo, stripeRequest } from "../src/lib/payments/stripe-http";
@@ -495,6 +496,70 @@ async function stepG() {
   console.log(`    note: Stripe's own signing was not exercised. Events were signed with the local STRIPE_WEBHOOK_SECRET (hub still answering: ${page}).`);
 }
 
+/** Terminal: a simulated reader in test mode takes a card-present payment for a taxable point-of-sale bill. */
+async function stepTerminal() {
+  console.log("terminal. Server-driven card reader (simulated reader, test mode)");
+  const rod = await viewer("rod.demo@teamwork-hub.test");
+  const erin = await viewer("erin.demo@teamwork-hub.test");
+  let settings = await terminalSettings(db, rod.orgId);
+  if (!settings.readerIds.length) {
+    // A SIMULATED reader needs a Location. Both exist only in test mode and are created only when the account has none.
+    const existing = ((await S("GET", "/v1/terminal/readers", { device_type: "simulated_stripe_s700", limit: 1 })).data ?? []) as Obj[];
+    let reader = existing[0];
+    if (!reader) {
+      const loc = await S("POST", "/v1/terminal/locations", { display_name: "Sandbox check (simulated reader)", "address[line1]": "100 Sample Street", "address[city]": "Bloomington", "address[state]": "IN", "address[postal_code]": "47401", "address[country]": "US", "metadata[created_by]": TAG });
+      created("terminal.location", String(loc.id));
+      reader = await S("POST", "/v1/terminal/readers", { registration_code: "simulated-s700", location: String(loc.id), label: "Sandbox simulated reader", "metadata[created_by]": TAG });
+      created("terminal.reader", String(reader.id));
+    }
+    const { saveTerminalSettings } = await import("../src/lib/billing/terminal");
+    await db.transaction((tx) => saveTerminalSettings(tx, rod, { locationId: String(reader.location), readerIds: [String(reader.id)] }));
+    settings = await terminalSettings(db, rod.orgId);
+  }
+  const listed = await listReaders();
+  const reader = listed.readers.find((r) => settings.readerIds.includes(r.id));
+  check("terminal", "Readers are listed from the API and the chosen one is stored", !!reader, "real GET /v1/terminal/readers", reader ? `${reader.id} (${reader.deviceType}, ${reader.status})` : "chosen reader not in the account");
+  if (!reader) return;
+  if (!reader.simulated) return check("terminal", "Card-present payment on the reader", false, "", "the chosen reader is a physical device; this check only drives a simulated reader");
+
+  const tax = await salesTaxSettings(db, rod.orgId);
+  if (tax.rateBps === 0) await db.transaction((tx) => saveSalesTax(tx, rod, { rateBps: 700 }));
+  const [bottle] = await db.select().from(products).where(and(eq(products.orgId, rod.orgId), eq(products.sku, "SAMPLE-BTL")));
+  await db.transaction((tx) => setProductTaxable(tx, rod, bottle.id, true));
+  const { invoice } = await db.transaction((tx) => quickSale(tx, erin, { items: [{ productId: bottle.id, quantity: 1 }], payment: { kind: "invoice" }, today: T, isDemo: true }));
+  const started = await startReaderPayment(db, erin, { invoiceId: invoice.id, readerId: reader.id });
+  if (!started.ok) return check("terminal", "Card-present payment on the reader", false, "hub startReaderPayment", started.error);
+  const [att] = await db.select().from(paymentAttempts).where(eq(paymentAttempts.id, started.attemptId));
+  await tag("payment_intent", "/v1/payment_intents", att.providerRef);
+  const again = await startReaderPayment(db, erin, { invoiceId: invoice.id, readerId: reader.id });
+  const before = await db.select().from(invoices).where(eq(invoices.id, invoice.id));
+  check("terminal", "Waiting for the reader: nothing is paid yet, a second start reuses the attempt", before[0].status === "open" && again.ok && again.attemptId === started.attemptId, "hub startReaderPayment twice (real PaymentIntent + process_payment_intent)", `${att.providerRef} for ${money(att.amountMinor)} sent to ${reader.id}`);
+  await S("POST", `/v1/test_helpers/terminal/readers/${reader.id}/present_payment_method`, {});
+  const evs = await deliver([att.providerRef], ["payment_intent.succeeded"]);
+  const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoice.id));
+  const pi = await S("GET", `/v1/payment_intents/${att.providerRef}`);
+  const [txn] = await db.select().from(transactions).where(and(eq(transactions.invoiceId, invoice.id), eq(transactions.kind, "charge")));
+  check(
+    "terminal",
+    "Card-present payment on the reader settles the bill from payment_intent.succeeded only",
+    inv.status === "paid" && pi.amount_received === invoice.totalMinor && invoice.taxMinor > 0 && txn?.methodType === "card_present" && evs.some((e) => e.type === "payment_intent.succeeded" && e.outcome === "processed"),
+    "simulated reader: test_helpers present_payment_method, then the real payment_intent.succeeded event",
+    `${inv.number}: subtotal ${money(invoice.subtotalMinor)} + tax ${money(invoice.taxMinor)} = ${money(invoice.totalMinor)}; reader charged ${money(Number(pi.amount_received))}; recorded as ${txn?.methodType}`,
+  );
+  // Cancel path: a second bill, sent to the reader and cancelled before a card is presented.
+  const second = await db.transaction((tx) => quickSale(tx, erin, { items: [{ productId: bottle.id, quantity: 1 }], payment: { kind: "invoice" }, today: T, isDemo: true }));
+  const s2 = await startReaderPayment(db, erin, { invoiceId: second.invoice.id, readerId: reader.id });
+  if (!s2.ok) return check("terminal", "Cancel on the reader", false, "hub startReaderPayment", s2.error);
+  const [a2] = await db.select().from(paymentAttempts).where(eq(paymentAttempts.id, s2.attemptId));
+  await tag("payment_intent", "/v1/payment_intents", a2.providerRef);
+  const c = await cancelReaderPayment(db, erin, { attemptId: s2.attemptId });
+  await deliver([a2.providerRef], ["payment_intent.canceled"]);
+  const [a2b] = await db.select().from(paymentAttempts).where(eq(paymentAttempts.id, s2.attemptId));
+  const [inv2] = await db.select().from(invoices).where(eq(invoices.id, second.invoice.id));
+  const pi2 = await S("GET", `/v1/payment_intents/${a2.providerRef}`);
+  check("terminal", "Cancel on the reader", c.ok && pi2.status === "canceled" && inv2.status === "open" && ["cancelled", "failed"].includes(a2b.status), "hub cancelReaderPayment (cancel_action + PaymentIntent cancel), then the real payment_intent.canceled event", `PaymentIntent ${pi2.status}; attempt ${a2b.status}; bill still open`);
+}
+
 async function summary() {
   const [org] = await db.select({ name: organizations.name }).from(organizations).limit(1);
   console.log(`\nResults (${T}, organization "${org?.name}", API version ${STRIPE_API_VERSION})\n`);
@@ -505,7 +570,7 @@ async function summary() {
   console.log(`\nEvents re-posted to the build: ${state.delivered.length}. State file: ${STATE_FILE}`);
 }
 
-const STEPS: Record<string, () => Promise<void>> = { a: stepA, b: stepB, d: stepD, e: stepE, f: stepF, g: stepG };
+const STEPS: Record<string, () => Promise<void>> = { a: stepA, b: stepB, d: stepD, e: stepE, f: stepF, g: stepG, terminal: stepTerminal };
 
 async function main() {
   const args = process.argv.slice(2);

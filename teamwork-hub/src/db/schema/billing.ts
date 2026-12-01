@@ -340,8 +340,10 @@ export const paymentAttempts = pgTable(
     failureCode: text("failure_code"),
     failureMessage: text("failure_message"),
     lastEventAt: ts("last_event_at"),
-    /** checkout = payer on a hosted page; autopay = off-session charge of a saved method. */
-    origin: text("origin").$type<"checkout" | "autopay">().notNull().default("checkout"),
+    /** checkout = payer on a hosted page; autopay = off-session charge of a saved method; terminal = card presented on a Stripe reader at the desk. */
+    origin: text("origin").$type<"checkout" | "autopay" | "terminal">().notNull().default("checkout"),
+    /** Stripe Terminal reader the payment was sent to (terminal only), so it can be cancelled there. */
+    terminalReaderId: text("terminal_reader_id"),
     /** Saved method charged (autopay only). */
     paymentMethodId: uuid("payment_method_id"),
     createdBy: uuid("created_by"),

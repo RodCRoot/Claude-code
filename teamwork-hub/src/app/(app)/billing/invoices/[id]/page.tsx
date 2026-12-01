@@ -6,6 +6,8 @@ import { Badge, ButtonLink, Callout, Card, CardBody, CardHeader, Field, Input, N
 import { ChargeNowPanel } from "@/components/billing/charge-now";
 import { can } from "@/lib/authz/policy";
 import { chargeNowView } from "@/lib/billing/autopay";
+import { deskReaderView, type DeskReaderView } from "@/lib/billing/terminal";
+import { CardReaderCard } from "@/components/billing/card-reader";
 import { MANUAL_METHODS } from "@/lib/billing/invoices";
 import { invoiceDetail } from "@/lib/billing/queries";
 import { formatRate } from "@/lib/billing/tax";
@@ -17,7 +19,7 @@ import { BillingTabs, InvoiceStatus, METHOD_LABEL, Money, PROVIDER_LABEL, requir
 
 export const metadata = { title: "Invoice" };
 
-export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkout?: string; attempt?: string; charge?: string }> }) {
+export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkout?: string; attempt?: string; charge?: string; reader?: string }> }) {
   const v = await requireBillingViewer();
   const { id } = await params;
   const sp = await searchParams;
@@ -30,6 +32,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const returned = sp.checkout === "returned";
   const noun = d.staff ? "invoice" : "bill";
   const chargeNow = await chargeNowView(db, v, inv.id);
+  const reader = d.staff && can(v, "billing.manage") ? await deskReaderView(db, v, inv.id) : null;
   const canPayOnline = d.canPay && inv.status === "open" && money.balanceMinor > 0 && money.pendingMinor === 0;
   return (
     <>
@@ -56,6 +59,11 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </Callout>
       ) : null}
       {returned && inv.status === "paid" ? <Callout tone="ok" title="Payment confirmed" className="mb-4">The provider confirmed your payment. A receipt is available.</Callout> : null}
+      {sp.reader === "problem" && reader?.latest?.state !== "waiting" && inv.status === "open" ? (
+        <Callout tone="warn" title="The sale is recorded, but it was not sent to the card reader" className="mb-4">
+          Nothing was charged. This bill is open: see Card reader below for the reason, or take payment another way.
+        </Callout>
+      ) : null}
       {sp.checkout === "cancelled" ? <Callout tone="warn" className="mb-4">Checkout was cancelled. Nothing was charged.</Callout> : null}
 
       <div className="grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
@@ -194,16 +202,19 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </CardBody>
       </Card>
 
-      {d.staff ? <StaffTools d={d} canManage={can(v, "billing.manage")} canRefund={can(v, "billing.refund")} /> : null}
+      {d.staff ? <StaffTools d={d} canManage={can(v, "billing.manage")} canRefund={can(v, "billing.refund")} reader={reader} /> : null}
     </>
   );
 }
 
-function StaffTools({ d, canManage, canRefund }: { d: NonNullable<Awaited<ReturnType<typeof invoiceDetail>>>; canManage: boolean; canRefund: boolean }) {
+function StaffTools({ d, canManage, canRefund, reader }: { d: NonNullable<Awaited<ReturnType<typeof invoiceDetail>>>; canManage: boolean; canRefund: boolean; reader: DeskReaderView | null }) {
   const inv = d.invoice;
   const refundable = d.transactions.filter(({ t }) => (t.kind === "charge" || t.kind === "manual_payment") && t.status === "settled");
   return (
     <div className="mt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+      {canManage && reader ? (
+        <CardReaderCard view={reader} invoiceId={inv.id} balanceMinor={d.money.balanceMinor} currency={inv.currency} payable={inv.status === "open" && d.money.balanceMinor > 0 && d.money.pendingMinor === 0} />
+      ) : null}
       {canManage && inv.status === "open" && d.money.balanceMinor > 0 && d.money.pendingMinor === 0 ? (
         <Card>
           <CardHeader title="Record offline payment" kicker="Staff attested" />

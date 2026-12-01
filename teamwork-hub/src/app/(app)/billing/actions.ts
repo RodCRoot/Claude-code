@@ -17,6 +17,7 @@ import { createManualInvoice, issueInvoice, markUncollectible, recordManualPayme
 import { addHold, cancelMembership, changePlan, createMembership, cutoverMembership, removeHold, startInSeason, type InternalBillingProvider } from "@/lib/billing/memberships";
 import { adjustStock, moveStock, quickSale } from "@/lib/billing/pos";
 import { requestRefund } from "@/lib/billing/refunds";
+import { cancelReaderPayment, startReaderPayment } from "@/lib/billing/terminal";
 import { generateRenewals } from "@/lib/billing/renewals";
 import { cancelProviderSubscription, startProviderSubscription, switchToTeamworkBilling } from "@/lib/billing/subscriptions";
 import { env } from "@/lib/env";
@@ -383,6 +384,27 @@ export async function refundAction(_p: ActionState, fd: FormData) {
   });
 }
 
+// --- Card reader (Stripe Terminal) --------------------------------------------------
+
+/** Desk: send an open bill to the card reader. The bill is paid only by Stripe's verified event, never by this action. */
+export async function startReaderPaymentAction(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const v = await requireViewer();
+    const r = await startReaderPayment(db, v, { invoiceId: s(fd, "invoiceId"), readerId: s(fd, "readerId") });
+    revalidatePath(`/billing/invoices/${s(fd, "invoiceId")}`);
+    return r.ok ? { ok: true, message: r.message } : { ok: false, error: r.error };
+  });
+}
+
+export async function cancelReaderPaymentAction(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const v = await requireViewer();
+    const r = await cancelReaderPayment(db, v, { attemptId: s(fd, "attemptId") });
+    revalidatePath("/billing", "layout");
+    return r.ok ? { ok: true, message: r.message } : { ok: false, error: r.message };
+  });
+}
+
 // --- POS -------------------------------------------------------------------------
 
 export async function posSaleAction(_p: ActionState, fd: FormData) {
@@ -396,10 +418,17 @@ export async function posSaleAction(_p: ActionState, fd: FormData) {
       if (pid && q > 0) items.push({ productId: pid, variantId: variantId || null, quantity: q });
     }
     const [athleteId, payerFromAthlete] = s(fd, "athletePayer").split(":");
-    const payment = s(fd, "paymentKind") === "invoice" ? ({ kind: "invoice" } as const) : ({ kind: "manual", method: s(fd, "method") as ManualMethod, reference: s(fd, "reference") } as const);
+    // "Card reader" records the sale as an open bill first; the reader then pays that bill (see startReaderPayment).
+    const kind = s(fd, "paymentKind");
+    const payment = kind === "invoice" || kind === "reader" ? ({ kind: "invoice" } as const) : ({ kind: "manual", method: s(fd, "method") as ManualMethod, reference: s(fd, "reference") } as const);
     const r = await db.transaction((tx) =>
       quickSale(tx, v, { payerAccountId: payerFromAthlete || opt(fd, "payerAccountId"), athleteId: athleteId || null, items, payment, today: todayLocal() }),
     );
+    if (kind === "reader") {
+      // The sale exists either way. If the reader cannot take it, the bill page says why and offers the other ways to pay.
+      const sent = r.invoice.totalMinor > 0 ? await startReaderPayment(db, v, { invoiceId: r.invoice.id, readerId: s(fd, "readerId") }) : null;
+      redirect(`/billing/invoices/${r.invoice.id}?reader=${sent?.ok ? "sent" : "problem"}#card-reader`);
+    }
     if (payment.kind === "invoice") redirect(`/billing/invoices/${r.invoice.id}`);
     const tax = r.invoice.taxMinor > 0 ? `, including ${formatMoney(r.invoice.taxMinor, r.invoice.currency)} sales tax` : "";
     return { ok: true, message: `Sale ${r.invoice.number} recorded for ${formatMoney(r.invoice.totalMinor, r.invoice.currency)}${tax}${r.paid ? ". Paid (staff attested)" : ""}.`, data: { invoiceId: r.invoice.id } };

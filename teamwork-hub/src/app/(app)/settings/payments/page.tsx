@@ -8,12 +8,14 @@ import { MERGE_FIELDS, RESIGN_TRIGGERS } from "@/lib/agreements/terms";
 import { requireCap } from "@/lib/auth/viewer";
 import { autopaySettings, type FeeEstimate } from "@/lib/billing/autopay-settings";
 import { salesTaxSettings } from "@/lib/billing/sales-tax";
+import { listReaders, terminalSettings } from "@/lib/billing/terminal";
+import { NotConfigured } from "@/components/ui";
 import { MANDATE_TEXT_VERSION } from "@/lib/billing/mandate-text";
 import { expiringCards } from "@/lib/billing/payment-methods";
 import { minorToDecimal } from "@/lib/payments/provider";
 import { getSavedMethodProvider } from "@/lib/payments";
 import { fmtDate } from "@/lib/time";
-import { createSampleAgreementAction, saveAgreementSettingsAction, saveAutopaySettingsAction, saveSalesTaxAction } from "./actions";
+import { createSampleAgreementAction, saveAgreementSettingsAction, saveAutopaySettingsAction, saveSalesTaxAction, saveTerminalSettingsAction } from "./actions";
 
 export const metadata = { title: "Payments and agreements" };
 
@@ -24,6 +26,10 @@ export default async function PaymentsSettingsPage() {
   const v = await requireCap("settings.manage");
   const [auto, agr, tpl, expiring, unsigned] = await Promise.all([autopaySettings(db, v.orgId), agreementSettings(db, v.orgId), agreementTemplateVersion(db, v.orgId), expiringCards(db, v.orgId), unsignedAgreements(db, v.orgId)]);
   const salesTax = await salesTaxSettings(db, v.orgId);
+  const [desk, account] = await Promise.all([terminalSettings(db, v.orgId), listReaders()]);
+  const locationName = (id: string | null) => account.locations.find((l) => l.id === id)?.name ?? id ?? "no location";
+  // A reader that was chosen earlier but is no longer in the Stripe account still shows, so it can be unticked.
+  const gone = desk.readers.filter((r) => !account.error && account.configured && !account.readers.some((x) => x.id === r.id));
   const adapter = getSavedMethodProvider();
   const need = (k: string) => (auto.unconfirmed.includes(k) ? <Badge variant="yellow">Needs confirmation</Badge> : null);
   return (
@@ -61,6 +67,51 @@ export default async function PaymentsSettingsPage() {
                 <Link className="text-sm underline" href="/reports/sales-tax">Sales tax collected report</Link>
               </div>
             </ActionForm>
+          </CardBody>
+        </Card>
+        <Card id="card-reader">
+          <CardHeader title="Card reader at the desk" action={desk.readers.length ? <Badge variant="green">{desk.readers.length} chosen</Badge> : <Badge variant="neutral">None chosen</Badge>} />
+          <CardBody className="space-y-3 text-sm">
+            <p className="text-ink-2">
+              Stripe Terminal readers take a tapped, inserted or swiped card at the front desk. Readers are ordered and registered to a Location in your Stripe dashboard; this page only lists them and remembers which ones the desk uses. It never creates or changes anything in Stripe.
+            </p>
+            {!account.configured ? (
+              <NotConfigured provider="Stripe" envVars={account.missingEnv}>
+                Readers cannot be listed or used until Stripe is connected. Nothing is charged on a reader.
+              </NotConfigured>
+            ) : account.error ? (
+              <Callout tone="warn" title="Readers could not be listed">
+                {account.error} {desk.readers.length ? `The desk keeps using: ${desk.readers.map((r) => r.label).join(", ")}.` : ""}
+              </Callout>
+            ) : !account.readers.length && !desk.readers.length ? (
+              <Callout tone="info" title="No readers in the Stripe account yet">
+                Register a reader to a Location in the Stripe dashboard (Terminal, Readers). It will then appear here to be chosen. Until then the desk shows &quot;No card reader is set up&quot; and takes payment the other ways.
+              </Callout>
+            ) : (
+              <ActionForm action={saveTerminalSettingsAction} className="space-y-3">
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-semibold">Readers the desk may use</legend>
+                  {account.readers.map((r) => (
+                    <label key={r.id} className="flex items-start gap-2">
+                      <input type="checkbox" name="readerIds" value={r.id} defaultChecked={desk.readerIds.includes(r.id)} className="mt-1 size-4" />
+                      <span>
+                        <span className="font-semibold">{r.label}</span>{" "}
+                        <span className="text-ink-2">
+                          {r.deviceType.replaceAll("_", " ")} · {r.status} · {locationName(r.locationId)}
+                        </span>{" "}
+                        {r.simulated ? <Badge variant="yellow">Simulated, test mode only</Badge> : null}
+                      </span>
+                    </label>
+                  ))}
+                  {gone.map((r) => (
+                    <p key={r.id} className="text-xs text-warn">
+                      {r.label} was chosen earlier but is no longer in the Stripe account. Saving removes it.
+                    </p>
+                  ))}
+                </fieldset>
+                <SubmitButton>Save card readers</SubmitButton>
+              </ActionForm>
+            )}
           </CardBody>
         </Card>
         <Card>

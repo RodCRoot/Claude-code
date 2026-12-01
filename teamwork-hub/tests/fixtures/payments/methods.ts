@@ -70,8 +70,8 @@ export function mandateUpdated(o: { mandate: string; pm: string; status: "active
 }
 
 export function paymentIntentEvent(
-  type: "payment_intent.processing" | "payment_intent.succeeded" | "payment_intent.payment_failed",
-  o: { pi: string; attemptId: string; invoiceId: string; amount: number; methodType: "card" | "us_bank_account"; code?: string; declineCode?: string; message?: string; origin?: string | null; id?: string },
+  type: "payment_intent.processing" | "payment_intent.succeeded" | "payment_intent.payment_failed" | "payment_intent.canceled",
+  o: { pi: string; attemptId: string; invoiceId: string; amount: number; methodType: "card" | "us_bank_account" | "card_present"; code?: string; declineCode?: string; message?: string; origin?: string | null; id?: string },
 ) {
   return wrap(
     type,
@@ -81,7 +81,7 @@ export function paymentIntentEvent(
       amount: o.amount,
       amount_received: type === "payment_intent.succeeded" ? o.amount : 0,
       currency: "usd",
-      status: type === "payment_intent.succeeded" ? "succeeded" : type === "payment_intent.processing" ? "processing" : "requires_payment_method",
+      status: type === "payment_intent.succeeded" ? "succeeded" : type === "payment_intent.processing" ? "processing" : type === "payment_intent.canceled" ? "canceled" : "requires_payment_method",
       payment_method_types: [o.methodType],
       metadata: { ...(o.origin === null ? {} : { origin: o.origin ?? "autopay" }), attempt_id: o.attemptId, invoice_id: o.invoiceId, method_type: o.methodType },
       last_payment_error: type === "payment_intent.payment_failed" ? { code: o.code ?? "card_declined", decline_code: o.declineCode, message: o.message ?? "Sample failure.", payment_method: { type: o.methodType } } : null,

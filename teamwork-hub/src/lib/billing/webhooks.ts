@@ -23,6 +23,7 @@ import { applySubscriptionInvoice, applySubscriptionStatus } from "./subscriptio
 import { afterAutopayFailure, afterDispute, scheduleFeeLookup } from "./autopay";
 import { applyMandate, applyMethodSetup, applyMethodUpdate } from "./payment-methods";
 import { billingTask } from "./tasks";
+import { scheduleIntentCancel } from "./terminal";
 import { billingSettings, int } from "./util";
 
 export const REPROCESS_JOB = "billing.reprocess_webhook";
@@ -392,6 +393,9 @@ async function applyPayment(tx: Tx, provider: WebhookProvider, ev: Extract<Norma
     await audit(tx, actor, "billing.payment.failed", "payment_attempt", attempt.id, { summary: `Payment failed for ${inv.number}: ${ev.failureCode ?? "provider reported failure"}` });
     // Autopay: sort the decline / bank return, schedule the retry or ask for a new method.
     if (attempt.origin === "autopay") await afterAutopayFailure(tx, attempt.id);
+    // Card reader: the PaymentIntent is still payable after a decline or a reader timeout. Close it, so the
+    // desk's next try is a fresh payment and this one can never be paid later.
+    if (attempt.origin === "terminal" && ev.failureCode !== "canceled") await scheduleIntentCancel(tx, { id: attempt.id, orgId: attempt.orgId, providerRef: attempt.providerRef ?? ev.providerRef });
     return { outcome: "processed", detail: "failed" };
   }
 

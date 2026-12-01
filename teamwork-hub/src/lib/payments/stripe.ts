@@ -137,6 +137,7 @@ export const STRIPE_WEBHOOK_EVENTS = [
   "payment_method.automatically_updated",
   "payment_method.detached",
   "mandate.updated",
+  "terminal.reader.action_failed",
 ] as const;
 
 /** Map a Stripe event to our provider-agnostic shape. Unknown types are explicitly ignored. */
@@ -348,9 +349,11 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
     case "payment_intent.succeeded":
     case "payment_intent.payment_failed":
     case "payment_intent.canceled": {
-      // Only our own off-session charges are driven by PaymentIntent events. Hosted Checkout payments keep
-      // using checkout.session.* (a payer can fail one card and succeed with another inside one session).
-      if (str(meta(o).origin) !== "autopay") return { kind: "ignored", reason: `${type} for a payment not created by autopay` };
+      // Only PaymentIntents the hub created itself are driven by PaymentIntent events: off-session autopay
+      // charges and card-reader payments. Hosted Checkout payments keep using checkout.session.* (a payer
+      // can fail one card and succeed with another inside one session).
+      const origin = str(meta(o).origin);
+      if (origin !== "autopay" && origin !== "terminal") return { kind: "ignored", reason: `${type} for a payment not created by autopay or a card reader` };
       const err = (o.last_payment_error ?? {}) as Obj;
       const errPm = (err.payment_method ?? {}) as Obj;
       const types = Array.isArray(o.payment_method_types) ? (o.payment_method_types as string[]) : [];
@@ -366,6 +369,14 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
         failureCode: type === "payment_intent.canceled" ? "canceled" : (str(err.decline_code) ?? str(err.code)),
         failureMessage: str(err.message),
       };
+    }
+    case "terminal.reader.action_failed": {
+      // The reader gave up on a payment it was asked to take (nobody presented a card, the card was declined,
+      // the reader lost its connection). Nothing was charged by this action.
+      const action = (o.action ?? {}) as Obj;
+      const pi = idOf(((action.process_payment_intent ?? {}) as Obj).payment_intent);
+      if (action.type !== "process_payment_intent" || !pi) return { kind: "ignored", reason: "reader action that is not a payment" };
+      return { kind: "payment", status: "failed", attemptId: null, providerRef: pi, providerTxnId: pi, amountMinor: null, currency: null, methodType: "card_present", failureCode: str(action.failure_code) ?? "reader_failed", failureMessage: str(action.failure_message) };
     }
     case "charge.succeeded":
     case "charge.updated": {
