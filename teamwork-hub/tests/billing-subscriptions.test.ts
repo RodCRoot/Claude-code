@@ -107,7 +107,15 @@ async function startStripe(membershipId: string) {
   return { calls: f.calls, req: await requestOf(membershipId) };
 }
 
-const sendStripe = (event: object) => {
+/** What Stripe answers for the payments of a subscription invoice: one PaymentIntent named after the invoice. */
+const invoicePayments: Route = (c) => {
+  if (c.method !== "GET" || !c.url.startsWith("https://api.stripe.com/v1/invoice_payments")) return undefined;
+  const inv = new URL(c.url).searchParams.get("invoice");
+  return { json: { object: "list", data: [{ id: `inpay_${inv}`, object: "invoice_payment", invoice: inv, status: "paid", payment: { type: "payment_intent", payment_intent: `pi_of_${inv}` } }] } };
+};
+const sendStripe = (event: { type?: string }) => {
+  // invoice.paid does not carry its PaymentIntent on the pinned API version: the hub asks Stripe for it.
+  if (event.type === "invoice.paid") vi.stubGlobal("fetch", mockFetch([invoicePayments]).fn);
   const body = JSON.stringify(event);
   return ingestWebhook(db(), "stripe", body, signedHeaders(body));
 };
@@ -229,7 +237,8 @@ describe("Stripe subscription webhooks", () => {
     expect(inv[0]).toMatchObject({ status: "paid", periodStart: m.nextBillDate, periodEnd: addDaysYmd(addMonthsYmd(m.nextBillDate!, 1), -1), totalMinor: 10000, idempotencyKey: `stripe-invoice:in_${req.requestId.slice(0, 8)}` });
     const txns = await db().select().from(transactions).where(eq(transactions.invoiceId, inv[0].id));
     expect(txns).toHaveLength(1);
-    expect(txns[0]).toMatchObject({ provider: "stripe", kind: "charge", status: "settled", verification: "provider_verified", amountMinor: 10000 });
+    // The stored reference is the PaymentIntent that paid the invoice (never the invoice id), so refunds and dispute events match.
+    expect(txns[0]).toMatchObject({ provider: "stripe", kind: "charge", status: "settled", verification: "provider_verified", amountMinor: 10000, providerTxnId: `pi_of_in_${req.requestId.slice(0, 8)}` });
     expect(await bucketsFor(inv[0].id)).toEqual([{ granted: 6 }]);
     const linked = await db().select().from(membershipEvents).where(and(eq(membershipEvents.membershipId, m.id), eq(membershipEvents.type, EV.linked)));
     expect(linked).toHaveLength(1);

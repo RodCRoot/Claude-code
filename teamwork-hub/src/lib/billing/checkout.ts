@@ -65,10 +65,11 @@ export async function startCheckout(db: DB, v: Viewer, input: { invoiceId: strin
         createdBy: v.userId,
       })
       .returning();
-    const [payer] = await tx.select({ email: payerAccounts.billingEmail }).from(payerAccounts).where(eq(payerAccounts.id, inv.payerAccountId));
+    const [payer] = await tx.select({ email: payerAccounts.billingEmail, refs: payerAccounts.providerRefs }).from(payerAccounts).where(eq(payerAccounts.id, inv.payerAccountId));
     const lines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, inv.id));
     await audit(tx, actorOf(v), "billing.checkout.create", "payment_attempt", attempt.id, { summary: `${input.provider} checkout for ${inv.number} (${money.balanceMinor} ${inv.currency})` });
-    return { attempt, inv, email: payer?.email ?? null, lines };
+    // Reuse the payer's Stripe Customer (created when they saved a card or bank account) so their payments and saved methods sit together.
+    return { attempt, inv, email: payer?.email ?? null, customerId: input.provider === "stripe" ? (payer?.refs?.stripeCustomerId ?? null) : null, lines };
   });
 
   if ("notConfigured" in prep) {
@@ -89,6 +90,7 @@ export async function startCheckout(db: DB, v: Viewer, input: { invoiceId: strin
       currency: attempt.currency,
       lines: [{ description: `Invoice ${inv.number}`, amountMinor: attempt.amountMinor, quantity: 1 }],
       customerEmail: (prep as { email: string | null }).email,
+      providerCustomerId: (prep as { customerId: string | null }).customerId,
       successUrl: `${input.appUrl}/api/payments/return?attempt=${attempt.id}`,
       cancelUrl: `${input.appUrl}/billing/invoices/${inv.id}?checkout=cancelled`,
       idempotencyKey: attempt.idempotencyKey,

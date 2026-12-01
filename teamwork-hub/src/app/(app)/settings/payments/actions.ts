@@ -10,6 +10,7 @@ import { assertCan } from "@/lib/authz/policy";
 import { autopaySettings, saveAutopaySettings, type FeeEstimate } from "@/lib/billing/autopay-settings";
 import { UserError as BillingUserError } from "@/lib/billing/errors";
 import { saveSalesTax } from "@/lib/billing/sales-tax";
+import { listReaders, saveTerminalSettings } from "@/lib/billing/terminal";
 import { parseRateToBps } from "@/lib/billing/tax";
 import { parseMoneyToMinor } from "@/lib/money";
 
@@ -77,6 +78,21 @@ export async function saveSalesTaxAction(_p: ActionState, fd: FormData) {
     const after = await db.transaction((tx) => saveSalesTax(tx, v, { rateBps: bps, label: s(fd, "salesTaxLabel") }));
     revalidatePath("/billing", "layout");
     return { ok: true, message: after.rateBps === 0 ? "Saved. No sales tax is charged." : "Saved. New bills use this rate; bills already issued keep theirs." };
+  });
+}
+
+/** Owner / admin: choose which Stripe Terminal readers the desk uses. Nothing is created or changed at Stripe. */
+export async function saveTerminalSettingsAction(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const v = await requireViewer();
+    assertCan(v, "settings.manage");
+    const listing = await listReaders();
+    if (!listing.configured) throw new UserError("Stripe is not configured, so no reader can be chosen yet.");
+    if (listing.error) throw new UserError(listing.error);
+    const readerIds = fd.getAll("readerIds").map(String).filter(Boolean);
+    const after = await db.transaction((tx) => saveTerminalSettings(tx, v, { locationId: s(fd, "locationId") || null, readerIds }, listing.readers));
+    revalidatePath("/billing", "layout");
+    return { ok: true, message: after.readers.length ? `Saved. The desk can take cards on: ${after.readers.map((r) => r.label).join(", ")}.` : "Saved. No card reader is chosen, so the desk cannot take cards on a reader." };
   });
 }
 

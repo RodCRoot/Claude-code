@@ -9,6 +9,8 @@ import { LOW_STOCK_AT, stockByVariant, UNASSIGNED } from "@/lib/billing/pos";
 import { payerOptions } from "@/lib/billing/queries";
 import { salesTaxSettings } from "@/lib/billing/sales-tax";
 import { optionNameOf, variantLineDescription, variantsByProduct } from "@/lib/billing/variants";
+import { terminalSettings } from "@/lib/billing/terminal";
+import { stripeAdapter } from "@/lib/payments/stripe";
 import { todayLocal } from "@/lib/time";
 import { moveStockAction, posSaleAction, stockAction } from "../actions";
 import { BillingTabs, Money, requireBillingStaff } from "../_components";
@@ -20,6 +22,8 @@ export default async function PosPage() {
   const v = await requireBillingStaff();
   const today = todayLocal();
   const [catalog, stock, payers, variants, tax] = await Promise.all([listCatalog(db, v.orgId, today), stockByVariant(db, v.orgId), payerOptions(db, v.orgId), variantsByProduct(db, v.orgId), salesTaxSettings(db, v.orgId)]);
+  const desk = await terminalSettings(db, v.orgId);
+  const readerNote = !stripeAdapter.isConfigured() ? "Card reader: not available, Stripe is not connected." : !desk.readers.length ? "Card reader: none is set up yet (Settings, Payments)." : null;
   const sellable = catalog.filter((c) => c.product.active && c.current && c.product.kind !== "recurring_membership");
   const retail = catalog.filter((c) => c.product.trackInventory);
   const pairs = payers.flatMap((p) => p.athletes.map((a) => ({ value: `${a.athleteId}:${p.id}`, label: `${a.first} ${a.last} — ${p.name}` })));
@@ -48,9 +52,9 @@ export default async function PosPage() {
   const low = (n: number) => (n <= LOW_STOCK_AT ? "font-semibold text-warn" : "");
   return (
     <>
-      <PageHeader kicker="Billing" title="Point of sale" description="Quick counter sales of retail items, packs and drop-ins. Pay offline now (staff attested) or create an invoice to pay online." />
+      <PageHeader kicker="Billing" title="Point of sale" description="Quick counter sales of retail items, packs and drop-ins. Pay offline now (staff attested), take a card on the reader, or create an invoice to pay online." />
       <BillingTabs current="pos" staff />
-      <PosTerminal products={products} customers={pairs} methods={MANUAL_METHODS} saleAction={posSaleAction} taxRateBps={tax.rateBps} taxLabel={tax.label}>
+      <PosTerminal products={products} customers={pairs} methods={MANUAL_METHODS} saleAction={posSaleAction} taxRateBps={tax.rateBps} taxLabel={tax.label} readers={readerNote ? [] : desk.readers} readerNote={readerNote}>
         <Widget title="Inventory on hand" icon="documents" count={retail.length} flush>
           <Table caption="Inventory by item and variant" className="[&_table]:min-w-0">
             <thead>

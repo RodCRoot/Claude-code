@@ -38,8 +38,14 @@ export function PosTerminal({
   saleAction,
   taxRateBps,
   taxLabel,
+  readers,
+  readerNote,
   children,
 }: {
+  /** Card readers chosen for the desk (empty when none can be used). */
+  readers: { id: string; label: string }[];
+  /** Why the card reader cannot be used, in plain words; null when it can. */
+  readerNote: string | null;
   /** Organization sales tax rate in basis points (0 = none). Preview only: the server computes the bill. */
   taxRateBps: number;
   taxLabel: string;
@@ -256,9 +262,28 @@ export function PosTerminal({
               <Field label="How" htmlFor="paymentKind">
                 <Select id="paymentKind" name="paymentKind" defaultValue="manual">
                   <option value="manual">Paid now, offline</option>
+                  <option value="reader" disabled={!readers.length}>
+                    Card reader{readers.length ? "" : " (not set up)"}
+                  </option>
                   <option value="invoice">Create invoice (pay online / later)</option>
                 </Select>
               </Field>
+              {readers.length > 1 ? (
+                <Field label="Reader (for a card reader sale)" htmlFor="readerId">
+                  <Select id="readerId" name="readerId" defaultValue={readers[0].id}>
+                    {readers.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : readers.length === 1 ? (
+                <input type="hidden" name="readerId" value={readers[0].id} />
+              ) : null}
+              <p className="-mt-1 text-xs text-ink-3" data-testid="pos-reader-note">
+                {readerNote ?? `Card reader: the sale is recorded as an open bill and sent to ${readers.length === 1 ? readers[0].label : "the chosen reader"}. It is marked paid only when Stripe confirms the card.`}
+              </p>
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Offline method" htmlFor="method">
                   <Select id="method" name="method">

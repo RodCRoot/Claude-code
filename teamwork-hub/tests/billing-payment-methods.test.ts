@@ -145,7 +145,7 @@ describe("hosted setup + verified webhooks", () => {
     const sess = api.calls.find((c) => c.path === "/v1/checkout/sessions")!;
     expect(sess.params.get("mode")).toBe("setup");
     expect(sess.params.get("customer")).toBe(customer);
-    expect(sess.params.get("payment_method_types[0]")).toBe("us_bank_account");
+    expect(sess.params.get("allowed_payment_method_types[0]")).toBe("us_bank_account");
     expect(sess.params.get("payment_method_options[us_bank_account][financial_connections][permissions][0]")).toBe("payment_method");
     expect(sess.params.get("setup_intent_data[metadata][setup_id]")).toBe(setup.id);
     expect(sess.idempotencyKey).toBe(`pmsetup:${setup.id}`);

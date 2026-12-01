@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, like } from "drizzle-orm";
 import { auditEvents, disputes, invoices, jobs, memberships, organizations, paymentAttempts, paymentMethods, tasks, transactions } from "@/db/schema";
+import { OUTCOME_UNKNOWN } from "@/lib/billing/autopay";
+import { STRIPE_API_VERSION } from "@/lib/payments/stripe-http";
 import { AUTOPAY_JOB, chargeInvoiceAutopay, chargeInvoiceNow, chargeNowView, classifyAchFailure, failedAutopayNotices, FEE_JOB, processingFeesByMonth, recordProcessorFee, unpaidAutopayBills } from "@/lib/billing/autopay";
 import { autopaySettingsOf, bankPayDiscountMinor, DEFAULT_AUTOPAY_SETTINGS, estimateFeeMinor, saveAutopaySettings } from "@/lib/billing/autopay-settings";
 import { createProduct } from "@/lib/billing/catalog";
@@ -125,7 +127,8 @@ describe("issuing a bill with autopay on", () => {
     const api = stripeMethodsApi();
     vi.stubGlobal("fetch", api.fn);
     expect((await charge(inv.id)).charged).toBe(true);
-    expect(api.calls.filter((c) => c.path === "/v1/payment_intents").map((c) => c.idempotencyKey)).toEqual([`autopay:${inv.id}:1`]);
+    // It first looks for a payment the lost request may have created, then repeats the request with the same key.
+    expect(api.calls.filter((c) => c.path === "/v1/payment_intents").map((c) => `${c.method} ${c.idempotencyKey}`)).toEqual(["GET null", `POST autopay:${inv.id}:1`]);
     expect(await attemptsOf(inv.id)).toHaveLength(1);
   });
 
@@ -169,7 +172,7 @@ describe("bank debits (ACH)", () => {
     vi.stubGlobal("fetch", api.fn);
     expect((await charge(inv.id)).charged).toBe(true);
     const post = api.calls.find((c) => c.path === "/v1/payment_intents")!;
-    expect(post.params.get("payment_method_types[0]")).toBe("us_bank_account");
+    expect(post.params.get("allowed_payment_method_types[0]")).toBe("us_bank_account");
     expect(post.params.get("mandate")).toBe(method.mandateRef);
     const [a] = await attemptsOf(inv.id);
     const ev = { pi: a.providerRef!, attemptId: a.id, invoiceId: inv.id, amount: PRICE, methodType: "us_bank_account" as const };
@@ -480,5 +483,91 @@ describe("bank pay discount and fee settings", () => {
     const s = autopaySettingsOf({ autopay: { feeEstimates: { card: { percentBps: 250, fixedMinor: 25 } }, cardRetryDays: [2, "x", 9] } });
     expect(s.feeEstimates.card).toEqual({ percentBps: 250, fixedMinor: 25, capMinor: null });
     expect(s.cardRetryDays).toEqual([2, 9]);
+  });
+});
+
+describe("Stripe gives no usable answer (timeout, network error, 429, 5xx)", () => {
+  const posts = (api: ReturnType<typeof stripeMethodsApi>) => api.calls.filter((c) => c.path === "/v1/payment_intents" && c.method === "POST");
+  const resumeJobs = (invoiceId: string) => db().select().from(jobs).where(like(jobs.dedupeKey, `${AUTOPAY_JOB}:${invoiceId}:1:resume:%`));
+
+  it("leaves the attempt in flight, never says nothing was charged, and blocks any new charge of that bill", async () => {
+    for (const answer of ["no_answer", { status: 500, body: { error: { type: "api_error", message: "Something went wrong" } } }, { status: 429, body: { error: { type: "rate_limit_error", message: "Too many requests" } } }] as const) {
+      const { inv } = await autopayBill("ava", "chris_parker", "card");
+      const api = stripeMethodsApi({ charge: () => answer });
+      vi.stubGlobal("fetch", api.fn);
+      expect(await charge(inv.id)).toMatchObject({ charged: false, reason: "unknown" });
+      expect(posts(api)).toHaveLength(1);
+      expect(posts(api)[0].version).toBe(STRIPE_API_VERSION);
+      const [a] = await attemptsOf(inv.id);
+      expect(a).toMatchObject({ status: "created", providerRef: null, failureCode: OUTCOME_UNKNOWN });
+      // Staff are told the truth: not known. Nothing claims that no money moved.
+      const told = await db().select().from(tasks).where(eq(tasks.dedupeKey, `billing:autopay-unknown:${a.id}`));
+      expect(told).toHaveLength(1);
+      expect(`${told[0].title} ${told[0].description}`).not.toMatch(/nothing was charged/i);
+      expect(told[0].title).toMatch(/not known/);
+      // It is asked again automatically: same attempt number, so the same idempotency key.
+      const queued = await resumeJobs(inv.id);
+      expect(queued).toHaveLength(1);
+      expect(queued[0].payload).toMatchObject({ invoiceId: inv.id, attemptNumber: 1, resumeCount: 1 });
+      // The scheduled retry (attempt 2) and "Retry now" cannot start another charge with a new key.
+      expect(await charge(inv.id, 2)).toMatchObject({ charged: false, reason: "in_flight" });
+      const view = await db().transaction(async (tx) => chargeNowView(tx, await who("rod"), inv.id));
+      expect(view).toMatchObject({ label: "Check with Stripe", attemptNumber: 1, outcomeUnknown: true, blocked: null });
+      await expect(chargeInvoiceNow(db(), await who("rod"), { invoiceId: inv.id, attemptNumber: 2 })).rejects.toThrow(/already in flight/);
+      expect(posts(api)).toHaveLength(1);
+      expect((await invRow(inv.id)).status).toBe("open");
+    }
+  });
+
+  it("asking again finds the payment the lost request created and does not send a second charge", async () => {
+    const { inv } = await autopayBill("ava", "chris_parker", "card");
+    let api = stripeMethodsApi({ charge: () => "no_answer" });
+    vi.stubGlobal("fetch", api.fn);
+    await charge(inv.id);
+    const [a] = await attemptsOf(inv.id);
+    // The request did reach Stripe: a PaymentIntent with our attempt id exists.
+    api = stripeMethodsApi({ existing: () => [{ id: "pi_other", status: "succeeded", metadata: { attempt_id: "someone-else" } }, { id: "pi_lost_and_found", status: "succeeded", metadata: { attempt_id: a.id } }] });
+    vi.stubGlobal("fetch", api.fn);
+    const r = await chargeInvoiceNow(db(), await who("rod"), { invoiceId: inv.id, attemptNumber: 1 });
+    expect(r).toMatchObject({ status: "submitted", attemptId: a.id });
+    expect(posts(api)).toHaveLength(0);
+    expect((await attemptsOf(inv.id))[0]).toMatchObject({ status: "created", providerRef: "pi_lost_and_found", failureCode: null });
+    // Paid only by the verified event, once.
+    await sendStripe(paymentIntentEvent("payment_intent.succeeded", { pi: "pi_lost_and_found", attemptId: a.id, invoiceId: inv.id, amount: PRICE, methodType: "card" }));
+    expect((await invRow(inv.id)).status).toBe("paid");
+    expect(await db().select().from(transactions).where(eq(transactions.invoiceId, inv.id))).toHaveLength(1);
+  });
+
+  it("asking again when Stripe has no such payment repeats the request with the SAME idempotency key", async () => {
+    const { inv } = await autopayBill("ava", "chris_parker", "card");
+    let api = stripeMethodsApi({ charge: () => "no_answer" });
+    vi.stubGlobal("fetch", api.fn);
+    await charge(inv.id);
+    api = stripeMethodsApi();
+    vi.stubGlobal("fetch", api.fn);
+    // The queued job runs (resumeCount 1).
+    expect(await chargeInvoiceAutopay(db(), { orgId: ctx.orgId, invoiceId: inv.id, attemptNumber: 1, resumeCount: 1 })).toMatchObject({ charged: true, status: "submitted" });
+    expect(posts(api).map((c) => c.idempotencyKey)).toEqual([`autopay:${inv.id}:1`]);
+    expect(await attemptsOf(inv.id)).toHaveLength(1);
+  });
+
+  it("a refusal Stripe actually sent (4xx) is a definite failure: the attempt fails and staff are told nothing was charged", async () => {
+    const { inv } = await autopayBill("ava", "chris_parker", "card");
+    const api = stripeMethodsApi({ charge: () => ({ status: 400, body: { error: { type: "invalid_request_error", message: "No such customer" } } }) });
+    vi.stubGlobal("fetch", api.fn);
+    expect(await charge(inv.id)).toMatchObject({ charged: false, reason: "error" });
+    const [a] = await attemptsOf(inv.id);
+    expect(a).toMatchObject({ status: "failed", failureCode: "charge_error" });
+    expect(await resumeJobs(inv.id)).toHaveLength(0);
+    const [t] = await db().select().from(tasks).where(eq(tasks.dedupeKey, `billing:autopay-error:${a.id}`));
+    expect(t.description).toMatch(/nothing was charged/i);
+  });
+
+  it("an idempotency conflict is not a definite refusal: an earlier request with that key may have charged", async () => {
+    const { inv } = await autopayBill("ava", "chris_parker", "card");
+    const api = stripeMethodsApi({ charge: () => ({ status: 409, body: { error: { type: "idempotency_error", message: "A request with this key is in progress" } } }) });
+    vi.stubGlobal("fetch", api.fn);
+    expect(await charge(inv.id)).toMatchObject({ charged: false, reason: "unknown" });
+    expect((await attemptsOf(inv.id))[0].status).toBe("created");
   });
 });

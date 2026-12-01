@@ -5,28 +5,35 @@
  *   https://docs.stripe.com/payments/save-and-reuse and
  *   https://docs.stripe.com/payments/ach-direct-debit/set-up-payment?payment-ui=checkout
  * - Autopay charges a saved method with an off-session PaymentIntent (`off_session=true`, `confirm=true`).
- * - No request shape here has been exercised against a Stripe sandbox (no keys exist in this build).
+ * - Request shapes were exercised against a Stripe test-mode account on 2026-12-01 at the pinned API
+ *   version (see docs/modules/billing.md, "Stripe sandbox round trips"). On that version
+ *   `payment_method_types` is rejected; the one type a call is for goes in `allowed_payment_method_types`.
  */
 import {
-  assertNotLiveOutsideProduction,
-  ProviderNotConfiguredError,
   type OffSessionChargeRequest,
   type OffSessionChargeResult,
   type SavedMethodProviderAdapter,
   type SetupSessionRequest,
 } from "./provider";
 import { stripeCall } from "./stripe";
+import { StripeError, stripeRequest } from "./stripe-http";
 
 const ENV = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
 type Obj = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 const idOf = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "object" ? str((v as Obj).id) : null);
 
-function secret(): string {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key || !process.env.STRIPE_WEBHOOK_SECRET) throw new ProviderNotConfiguredError("stripe", ENV.filter((n) => !process.env[n]));
-  assertNotLiveOutsideProduction("stripe", key.startsWith("sk_live_") || key.startsWith("rk_live_"));
-  return key;
+function chargeResult(pi: Obj): OffSessionChargeResult {
+  const status = str(pi.status);
+  const last = (pi.last_payment_error ?? {}) as Obj;
+  if (status === "requires_payment_method" || status === "canceled") {
+    return { providerRef: str(pi.id), status: "declined", failureCode: str(last.decline_code) ?? str(last.code) ?? "provider_failed", failureMessage: str(last.message) };
+  }
+  if (status === "requires_action" || status === "requires_confirmation") {
+    return { providerRef: str(pi.id), status: "requires_action", failureCode: "authentication_required", failureMessage: "The bank asked the cardholder to approve this payment in person." };
+  }
+  // succeeded / processing: money state still comes only from the verified webhook.
+  return { providerRef: str(pi.id), status: "submitted", failureCode: null, failureMessage: null };
 }
 
 export const stripeSavedMethods: SavedMethodProviderAdapter = {
@@ -53,7 +60,11 @@ export const stripeSavedMethods: SavedMethodProviderAdapter = {
       {
         mode: "setup",
         customer: req.providerCustomerId,
-        "payment_method_types[0]": req.type,
+        // Setup mode has no amount, so Stripe asks for the currency the method will be charged in.
+        currency: "usd",
+        // The family chose "card" or "bank account" in the hub (a bank account needs the debit authorization
+        // they accepted there), so the hosted page is limited to that one type.
+        "allowed_payment_method_types[0]": req.type,
         // Instant verification through Financial Connections, with Stripe's manual-entry + microdeposit fallback.
         "payment_method_options[us_bank_account][financial_connections][permissions][0]": req.type === "us_bank_account" ? "payment_method" : undefined,
         success_url: req.successUrl,
@@ -69,48 +80,51 @@ export const stripeSavedMethods: SavedMethodProviderAdapter = {
   },
 
   async chargeSavedMethod(req: OffSessionChargeRequest): Promise<OffSessionChargeResult> {
-    const key = secret();
-    const u = new URLSearchParams();
-    const add = (k: string, v: string | number | null | undefined) => {
-      if (v != null && v !== "") u.append(k, String(v));
-    };
-    add("amount", req.amountMinor);
-    add("currency", req.currency.toLowerCase());
-    add("customer", req.providerCustomerId);
-    add("payment_method", req.providerMethodId);
-    add("payment_method_types[0]", req.methodType);
-    add("off_session", "true");
-    add("confirm", "true");
-    add("mandate", req.methodType === "us_bank_account" ? req.mandateRef : null);
-    add("description", `Invoice ${req.invoiceNumber}`);
-    add("metadata[origin]", "autopay");
-    add("metadata[attempt_id]", req.attemptId);
-    add("metadata[invoice_id]", req.invoiceId);
-    add("metadata[method_type]", req.methodType);
-    const res = await fetch("https://api.stripe.com/v1/payment_intents", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": req.idempotencyKey },
-      body: u.toString(),
-    });
-    const json = (await res.json().catch(() => ({}))) as Obj;
-    if (!res.ok) {
-      const err = (json.error ?? {}) as Obj;
-      // A card decline comes back as HTTP 402 with the PaymentIntent inside the error.
-      if (res.status === 402 || str(err.type) === "card_error") {
-        return { providerRef: idOf(err.payment_intent), status: "declined", failureCode: str(err.decline_code) ?? str(err.code) ?? "card_declined", failureMessage: str(err.message) };
+    try {
+      const pi = await stripeRequest(
+        "POST",
+        "/v1/payment_intents",
+        {
+          amount: req.amountMinor,
+          currency: req.currency.toLowerCase(),
+          customer: req.providerCustomerId,
+          payment_method: req.providerMethodId,
+          // Exactly the type of the saved method being charged. Without it a bank account is refused unless
+          // ACH happens to be switched on in the dashboard's payment method settings (checked in the sandbox).
+          "allowed_payment_method_types[0]": req.methodType,
+          off_session: "true",
+          confirm: "true",
+          mandate: req.methodType === "us_bank_account" ? req.mandateRef : null,
+          description: `Invoice ${req.invoiceNumber}`,
+          "metadata[origin]": "autopay",
+          "metadata[attempt_id]": req.attemptId,
+          "metadata[invoice_id]": req.invoiceId,
+          "metadata[method_type]": req.methodType,
+        },
+        { idempotencyKey: req.idempotencyKey },
+      );
+      return chargeResult(pi);
+    } catch (e) {
+      // A card decline (and "authentication required" off-session) comes back as HTTP 402 with the PaymentIntent inside the error.
+      if (e instanceof StripeError && e.definite && (e.status === 402 || e.type === "card_error")) {
+        const pi = (e.body?.payment_intent && typeof e.body.payment_intent === "object" ? e.body.payment_intent : null) as Obj | null;
+        if (e.code === "authentication_required") {
+          return { providerRef: idOf(pi), status: "requires_action", failureCode: "authentication_required", failureMessage: str(e.body?.message) ?? "The bank asked the cardholder to approve this payment in person." };
+        }
+        return { providerRef: idOf(pi), status: "declined", failureCode: e.declineCode ?? e.code ?? "card_declined", failureMessage: str(e.body?.message) };
       }
-      throw new Error(`Stripe POST /v1/payment_intents failed (${res.status}): ${str(err.message) ?? "unknown error"}`);
+      throw e;
     }
-    const status = str(json.status);
-    const last = (json.last_payment_error ?? {}) as Obj;
-    if (status === "requires_payment_method" || status === "canceled") {
-      return { providerRef: str(json.id), status: "declined", failureCode: str(last.decline_code) ?? str(last.code) ?? "provider_failed", failureMessage: str(last.message) };
-    }
-    if (status === "requires_action" || status === "requires_confirmation") {
-      return { providerRef: str(json.id), status: "requires_action", failureCode: "authentication_required", failureMessage: "The bank asked the cardholder to approve this payment in person." };
-    }
-    // succeeded / processing: money state still comes only from the verified webhook.
-    return { providerRef: str(json.id), status: "submitted", failureCode: null, failureMessage: null };
+  },
+
+  /**
+   * The PaymentIntent an earlier, unanswered charge request may have created, found by our attempt id in
+   * its metadata among the customer's recent payments. Null = Stripe has no such payment.
+   */
+  async findCharge(req: { providerCustomerId: string; attemptId: string }): Promise<OffSessionChargeResult | null> {
+    const list = await stripeRequest("GET", "/v1/payment_intents", { customer: req.providerCustomerId, limit: 100 });
+    const hit = ((Array.isArray(list.data) ? list.data : []) as Obj[]).find((pi) => str(((pi.metadata ?? {}) as Obj).attempt_id) === req.attemptId);
+    return hit ? chargeResult(hit) : null;
   },
 
   async detachMethod(req) {

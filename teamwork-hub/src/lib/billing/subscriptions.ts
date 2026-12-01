@@ -176,19 +176,19 @@ export async function startProviderSubscription(db: DB, v: Viewer, input: { memb
       .select()
       .from(providerPlans)
       .where(and(eq(providerPlans.orgId, v.orgId), eq(providerPlans.provider, input.provider), eq(providerPlans.productVersionId, ver.id), eq(providerPlans.amountMinor, price.net), eq(providerPlans.currency, currency)));
-    const [payer] = await tx.select({ email: payerAccounts.billingEmail }).from(payerAccounts).where(eq(payerAccounts.id, m.payerAccountId));
+    const [payer] = await tx.select({ email: payerAccounts.billingEmail, refs: payerAccounts.providerRefs }).from(payerAccounts).where(eq(payerAccounts.id, m.payerAccountId));
     const requestId = randomUUID();
     const details: RequestDetails = { provider: input.provider, requestId, state: "creating", firstChargeDate: m.nextBillDate, amountMinor: price.net, currency, providerPlanId: cached?.providerPlanId ?? null };
     const [ev] = await tx.insert(membershipEvents).values({ membershipId: m.id, type: EV.requested, actorUserId: v.userId, effectiveOn: m.nextBillDate, details }).returning();
     await audit(tx, actorOf(v), "billing.membership.subscription_requested", "membership", m.id, { summary: `${LABEL[input.provider]} subscription requested at ${price.net} ${currency}/${ver.interval}; first provider charge ${m.nextBillDate}` });
-    return { m, ver, productName: row.product.name, price, currency, cached: cached ?? null, email: payer?.email ?? null, requestId, eventId: ev.id };
+    return { m, ver, productName: row.product.name, price, currency, cached: cached ?? null, email: payer?.email ?? null, customerId: input.provider === "stripe" ? (payer?.refs?.stripeCustomerId ?? null) : null, requestId, eventId: ev.id };
   });
 
   if ("reuse" in prep) return { ok: true, approvalUrl: prep.reuse as string, reused: true };
   if ("notConfigured" in prep) {
     return { ok: false, error: `${adapter.label} is not configured, so nothing was created or charged. The membership stays on Teamwork invoices.`, notConfigured: { provider: input.provider, envVars: adapter.missingEnv() } };
   }
-  const { m, ver, productName, price, currency, requestId, eventId, email } = prep;
+  const { m, ver, productName, price, currency, requestId, eventId, email, customerId } = prep;
   try {
     let planId = prep.cached?.providerPlanId ?? null;
     if (!planId) {
@@ -219,6 +219,7 @@ export async function startProviderSubscription(db: DB, v: Viewer, input: { memb
       providerPlanId: planId,
       description: `${productName} — Teamwork membership ${m.id}`,
       customerEmail: email,
+      providerCustomerId: customerId,
       firstChargeDate: m.nextBillDate,
       successUrl: `${input.appUrl}/billing/memberships/${m.id}?subscription=returned`,
       cancelUrl: `${input.appUrl}/billing/memberships/${m.id}?subscription=cancelled`,
