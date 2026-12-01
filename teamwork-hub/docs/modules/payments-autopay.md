@@ -1,5 +1,7 @@
 # Saved payment methods, autopay, membership agreements and the guided sign-up
 
+> **Update 2026-12-01 (Stripe test mode).** Parts of the "unverified" lists below are now checked against a real test account at API version `2026-11-18.endive`; the record is in `billing.md`, "Stripe sandbox round trips". Verified: off-session charge success, decline and `authentication_required` (HTTP 402 with the PaymentIntent in the error), the fee on the charge's balance transaction, `setup_intent.succeeded` and `payment_method.attached` fields, `setup_intent_data[metadata]` and `client_reference_id` on setup sessions, and the `mandate` parameter on a bank PaymentIntent (probe only, not through the hub). Changed: `payment_method_types[]` is rejected on that version, so the code sends `allowed_payment_method_types[]` (and `currency` on setup sessions). Still unverified: the hosted setup page itself, bank account flows through the hub (Financial Connections, microdeposit events, mandate events), ACH failure and return codes.
+
 Owner paths: `src/lib/billing/{payment-methods,autopay,autopay-settings,mandate-text}.ts`, `src/lib/payments/stripe-methods.ts`,
 `src/lib/agreements/**`, `src/lib/signup/**`, `src/app/(app)/billing/{payment-methods,signup}/**`, `src/app/(app)/settings/payments/**`,
 `src/components/billing/add-method.tsx`, `scripts/seed/signup.ts`, `tests/billing-payment-methods.test.ts`, `tests/billing-autopay.test.ts`,

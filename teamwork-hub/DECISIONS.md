@@ -199,3 +199,29 @@ Judgement calls. Each is changeable.
 - **Name-only matches are a suggestion with their own bulk button, for the Membership, Bill and Attendance grids only.** A name that exactly one person in Teamwork carries, with no conflicting birth date, is offered (never linked silently); staff confirm them all in one step that states what it does. The Person grid and other sources keep the stricter rule, because they can create people and a wrong link there merges two humans.
 - **The 20,000-row tests run in the normal suite** (about a minute and a half; `ZP_VOLUME=0` skips them).
 - **No clock override in the app.** To run the browser suite on another weekday, `scripts/e2e-at.sh` runs the database, the seed, the server and the test runner under libfaketime with one shared offset. Nothing in `src/` reads a test clock, so there is nothing that could be switched on in production; the cost is that the script needs root, the `faketime` package and its own PostgreSQL cluster, and the browser's own clock stays real.
+
+## Stripe as the money mover only (2026-12-01)
+
+Decision (owner): the hub keeps its own billing engine. Invoices, renewals, the family rate and other discounts, and Indiana sales tax are computed and stored by the hub; Stripe moves the money. Memberships are not moved to Stripe Subscriptions (the provider-subscription option stays available per membership, off by default) and Stripe Tax is not adopted.
+
+What follows from it:
+- The amount sent to Stripe is always the hub's bill total. A taxable retail sale charges subtotal plus the hub's tax; Stripe's automatic tax stays off (checked in test mode).
+- An issued bill is never changed by a payment, a refund or a webhook.
+- **One pinned API version** (`2026-11-18.endive`) for every call, raised deliberately together with the dashboard webhook endpoint.
+- **Payment methods on hosted pages are decided in the Stripe dashboard**, not in code. Code names a method type only where the call is for one known type (saving a card or a bank account, charging a saved method, the card reader).
+- **"Stripe did not answer" is never recorded as "nothing was charged."** Such a charge or refund stays open and is asked again with the same idempotency key.
+- **Card reader: server-driven Terminal**, settled only by the verified event. The hub never creates Locations or registers readers.
+
+Judgement calls made here, each changeable:
+- A test-mode key on a production deployment makes the deployment expect test events (useful for a pilot); a live event there is rejected.
+- A rejected webhook from the wrong mode is answered 200 so Stripe stops retrying it; it is listed on Billing > Providers.
+- After a declined card on the reader the desk starts a new payment; the old PaymentIntent is cancelled by a job, not reused.
+- Automatic re-asks for an unanswered charge or refund stop after about a day; a person then presses Check with Stripe or looks in the dashboard.
+
+Open items for the owner:
+1. Activate the Stripe account for live payments (business details, bank account).
+2. Create the webhook endpoint (test first, then live) at API version `2026-11-18.endive` with the events listed on Billing > Providers; put its signing secret in `STRIPE_WEBHOOK_SECRET`.
+3. Create a restricted key with the permissions listed in `docs/modules/billing.md` and use it instead of the standard secret key.
+4. Decide which payment methods the hosted pages offer (today the test account offers card, Link, Klarna, Cash App Pay and Amazon Pay) and whether Link should be on at all.
+5. Choose card reader hardware (it must be a model Stripe lists as supporting server-driven payments; the simulated reader used in the check was an S700), order it, register it to a Location, then choose it under Settings > Payments.
+6. Pay one bill and save one card on Stripe's hosted pages by hand in test mode: the one part automation could not do.

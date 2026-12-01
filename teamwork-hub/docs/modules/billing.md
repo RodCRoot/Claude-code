@@ -465,28 +465,149 @@ verification answered by a mocked verify-webhook-signature call).
   `PAYMENT.CAPTURE.COMPLETED` webhook is a no-op (same capture id). The browser never reports "paid".
 - One-time only; the page states US / USD / Venmo app requirements and that recurring Venmo isn't offered.
 
+## Stripe: how the hub talks to it (hardened 2026-12-01)
+
+The hub keeps its own invoices, renewals, discounts and Indiana sales tax and uses Stripe only to move money (decision recorded in `DECISIONS.md`). Stripe Tax is not used and memberships are not moved to Stripe Subscriptions by default.
+
+### One client, one pinned version
+
+Every Stripe call goes through `src/lib/payments/stripe-http.ts` (`stripeRequest`). It
+
+- sends `Stripe-Version: 2026-11-18.endive` from the constant `STRIPE_API_VERSION`. That is the newest version on 2026-12-01 and the test account's default; the request shapes and the event parser were checked against it in the sandbox. It was chosen over an older version because the code already read the current invoice shape, and because pinning the newest one means the dashboard default and the code agree today.
+- has a 30 second timeout (8 seconds for the read-only reader lists that render settings pages);
+- sorts every failure into **refused** (Stripe answered 4xx: nothing was done) or **outcome not known** (timeout, network error, 429, 5xx, a 409 or `idempotency_error`).
+
+**The dashboard webhook endpoint must be created with API version `2026-11-18.endive`.** An endpoint on another version sends events in another shape than the parser reads. Billing > Providers shows the version, the endpoint URL and the full list of event types to select (`STRIPE_WEBHOOK_EVENTS` in `src/lib/payments/stripe.ts`). When the constant is raised later, raise the endpoint with it and rerun the sandbox script.
+
+Two things the pinned version does differently from what the first build assumed, both found in the sandbox:
+
+- `payment_method_types` is rejected on create calls ("no longer supported"). The replacement is `allowed_payment_method_types`. Setup-mode Checkout also needs `currency`.
+- An invoice has no `payment_intent`. The payment is on the invoice's payments (`GET /v1/invoice_payments?invoice=…`).
+
+### Payment method lists
+
+| Call | What is sent | Why |
+|---|---|---|
+| Hosted Checkout, payment mode (pay a bill) | nothing | Stripe's guidance: the hosted page offers what the dashboard's payment method settings enable. In the test account that is card, Link, Klarna, Cash App Pay and Amazon Pay. **The owner decides in the dashboard which of these families may use.** |
+| Hosted Checkout, subscription mode | nothing | same |
+| Hosted Checkout, setup mode (save a method) | `allowed_payment_method_types[0]` = card or us_bank_account, `currency=usd` | The family chose "card" or "bank account" in the hub, and a bank account needs the debit authorization they accepted there. |
+| Off-session autopay charge | `allowed_payment_method_types[0]` = the saved method's type | It charges one known saved method. Checked in the sandbox: with dynamic payment methods a saved bank account is refused unless ACH happens to be switched on in the dashboard; naming the one type works for card and bank. |
+| Card reader | `allowed_payment_method_types[0]=card_present` | Required for Terminal. |
+
+### When Stripe does not answer
+
+A timeout, network error, 429 or 5xx does not mean nothing happened.
+
+- **Autopay** (`src/lib/billing/autopay.ts`): the attempt stays `created` with `failure_code = outcome_unknown`. It blocks every other charge of that bill (the scheduled retry and "Retry now" cannot mint a new idempotency key). It is asked again after 5, 15, 30, 60, 120, 240, 480 and 720 minutes: first the hub looks for a PaymentIntent carrying the attempt id (`GET /v1/payment_intents?customer=…`), and only if there is none does it repeat the request with the same key `autopay:<invoice>:<n>`. The button on the bill reads **Check with Stripe** and acts on that same attempt. Staff get a high priority task that says the outcome is not known. Only a refusal Stripe sent (4xx) fails the attempt and says "nothing was charged".
+- **Refunds** (`src/lib/billing/refunds.ts`): the refund stays `requested`. No other provider refund can be started on that payment until it clears. The job `billing.refund_resume` asks again on the same backoff: it looks for a refund carrying our refund id (sent as `metadata[refund_id]`), then repeats the request with the same key `refund:<id>`.
+- **A refund that fails later**: `refund.failed`, `refund.updated` or `charge.refund.updated` with status `failed` or `canceled` marks the refund failed, reverses a refund entry that was already recorded on the bill (a positive `refund` entry with the same note, so later cumulative totals still add up), and raises a high priority task to refund the customer another way. Not exercised in the sandbox (no failing refund was produced); covered by `tests/billing-stripe-client.test.ts`.
+- **Card reader**: see "Card reader at the desk".
+
+### Subscription invoice payments
+
+`invoice.paid` is completed before it is applied (`stripeAdapter.enrichEvent`): the hub asks `GET /v1/invoice_payments?invoice=in_…&status=paid` and stores that PaymentIntent (or charge) as the payment reference. The invoice id stays in the transaction's note only. Refunds and `charge.refunded` / dispute events therefore match subscription payments. If Stripe cannot be asked, the event is deferred and retried, not stored with a wrong reference. An invoice paid without a card or bank payment (customer balance, marked paid by hand) has no PaymentIntent and keeps the invoice id; it cannot be refunded through the API.
+
+### One Stripe Customer per payer
+
+Payment and subscription Checkout send `customer` when the payer account has a `stripeCustomerId` (created the first time they save a card or bank account) and `customer_email` only when it has none. A payer who pays by Checkout before ever saving a method is still a guest at Stripe for that payment.
+
+### Live and test mode
+
+A correctly signed event whose `livemode` does not match the deployment is stored with status `rejected` and the reason, answered 200, and never applied. The deployment expects live events only when `APP_MODE=production` and the configured key is not a test key; in every other case (demo, staging, production still on test keys) it expects test events. Billing > Providers lists rejected deliveries (bad signature or wrong mode) with a 30 day count. The body of a rejected delivery is not kept.
+
+### Restricted keys
+
+`STRIPE_SECRET_KEY` may be a standard key (`sk_test_…`, `sk_live_…`) or a restricted key (`rk_test_…`, `rk_live_…`). A live key of either kind is refused outside `APP_MODE=production`. A restricted key is recommended for production. Permissions the hub needs, from the calls it actually makes (dashboard resource names may be worded slightly differently; **no restricted key was available to test with**, so confirm with a `rk_test_` key and the sandbox script before going live):
+
+| Resource | Access | Calls |
+|---|---|---|
+| Checkout Sessions | Write | `POST /v1/checkout/sessions` (payment, setup, subscription) |
+| Customers | Write | `POST /v1/customers` |
+| PaymentIntents | Write | `POST /v1/payment_intents`, `GET /v1/payment_intents` (list by customer), `GET /v1/payment_intents/:id`, `POST /v1/payment_intents/:id/cancel` |
+| Charges and Refunds | Write | `POST /v1/refunds`, `GET /v1/refunds`; charges are read through the PaymentIntent expansion |
+| Balance transactions | Read | `expand[]=latest_charge.balance_transaction` (processor fee) |
+| PaymentMethods | Write | `POST /v1/payment_methods/:id/detach` |
+| Prices, Products | Write | `GET /v1/prices` (lookup key), `POST /v1/prices` with `product_data` (provider subscriptions only) |
+| Subscriptions | Write | `POST /v1/subscriptions/:id` (cancel at period end; provider subscriptions only) |
+| Invoices | Read | `GET /v1/invoice_payments` (provider subscriptions only) |
+| Terminal: Readers | Write | `GET /v1/terminal/readers`, `POST …/process_payment_intent`, `POST …/cancel_action` (card reader only) |
+| Terminal: Locations | Read | `GET /v1/terminal/locations` (card reader only) |
+
+Not needed by the hub: Webhook Endpoints, Payouts, Disputes, Events, Balance, SetupIntents (Checkout creates those). The sandbox script additionally reads Balance and Events and uses Terminal test helpers; run it with a standard test key.
+
+## Card reader at the desk (Stripe Terminal, server-driven; migration `0038_stripe`)
+
+Code: `src/lib/billing/terminal.ts`, `src/lib/payments/stripe-terminal.ts`, `src/components/billing/card-reader.tsx`, `src/app/api/billing/terminal/[attemptId]/route.ts`.
+
+- **Settings** (Settings > Payments, "Card reader at the desk", owner and admin): lists the account's readers and locations from the API and stores the chosen reader ids and labels in `organizations.settings.terminal`. The hub never creates a Location or registers a reader; the owner does that in the Stripe dashboard.
+- **At the desk**: "Card reader" is a payment choice at the point of sale (the sale is recorded as an open bill, then sent to the reader) and a card on any open bill. The hub creates a PaymentIntent for the bill's exact balance with `allowed_payment_method_types[]=card_present`, `capture_method=automatic`, the attempt and invoice ids in metadata and the idempotency key `terminal:<attempt>`, then calls `POST /v1/terminal/readers/{id}/process_payment_intent`. Sales tax and variants are untouched: the reader is asked for the bill's total, and the bill is not changed by the payment.
+- **Waiting for the reader**: the page polls a read-only endpoint every two seconds. The bill is settled only by the verified `payment_intent.succeeded` event (same amount-checked, idempotent path as every other payment); nothing the browser sends can mark it paid. After two minutes the panel suggests cancelling.
+- **Cancel**: `cancel_action` on the reader, then the PaymentIntent is cancelled. If the card was already accepted, nothing is cancelled and the panel says the bill will show as paid when Stripe confirms.
+- **Failure**: a declined card (`payment_intent.payment_failed`) or a reader that gives up (`terminal.reader.action_failed`) fails the attempt and queues `billing.terminal_cancel_intent`, so the PaymentIntent can never be paid later; the desk starts again with a new one. A busy or offline reader is refused with the reason and the PaymentIntent is closed. If Stripe does not confirm the hand-over, the payment stays "waiting" (a presented card still settles the bill) and staff can cancel. A reader payment left open for ten minutes is closed before a new one starts.
+- **Honest states**: "Stripe is not configured", "No card reader is set up", ready, waiting, paid, declined, cancelled, did not complete.
+- `payment_attempts.origin` gains `terminal`; `payment_attempts.terminal_reader_id` (new column) names the reader. Payments are recorded with method type `card_present`.
+
+Not built: tipping, receipts printed or emailed by the reader, refunds on the reader (card-present payments are refunded like any other from the bill), offline mode, more than one desk choosing a default reader per device, and Tap to Pay on a phone. While a bill is waiting on the reader, the offline-payment form and the family's online Pay button are still shown, so staff must not take the same bill twice; the hub does not hide them.
+
+## Stripe sandbox round trips (2026-12-01)
+
+Run with `scripts/stripe-sandbox-check.ts` (usage in the file header) against a Stripe **test-mode** account (`livemode: false`, US, USD, not activated) and a production build of the hub on port 3169 with the fictional demo data. API version `2026-11-18.endive`. The script calls the hub's own functions, then reads the real events from `GET /v1/events` and POSTs each one unchanged to the build's `/api/webhooks/stripe`.
+
+**What was not exercised:**
+
+- **Stripe's own webhook signing and delivery.** No inbound webhook reaches the test machine, so events were signed with a local `STRIPE_WEBHOOK_SECRET`. The dashboard endpoint, its secret and its API version are still to be proven by one real delivery.
+- **Paying on Stripe's hosted pages.** The hosted Checkout page loaded in a headless browser with the right amount and the test card was entered, but Stripe asked the automated browser for a CAPTCHA on submit. That was not worked around. So `checkout.session.completed` for a paid session, the hosted setup page and the hosted subscription page were not driven; where a later step needed their result, the same objects were created through the API (marked "API" below). A person can close this gap in a few minutes: pay one bill and save one card on the hosted page with test card 4242 4242 4242 4242 once the test webhook endpoint exists.
+- ACH (bank debit) timing and returns, disputes, payouts, a refund that fails later, and a restricted key.
+
+| | Check | Result | How it was exercised |
+|---|---|---|---|
+| a | Checkout session for a bill is created at the pinned version, exact amount, attempt id in metadata | pass | Hub `startCheckout`, real `POST /v1/checkout/sessions`, read back |
+| a | Hosted page paid with a test card | **not done** | Page loaded and card entered in a headless browser; stopped by Stripe's CAPTCHA |
+| a | Bill paid exactly once from `checkout.session.completed` | **not done** | Follows from the line above. Covered by signed fixtures only (`billing-webhooks.test.ts`) |
+| a | Expired Checkout session: attempt expires, bill stays open | pass | Session expired through the API, real `checkout.session.expired` event re-posted |
+| b | Setup-mode Checkout session on the payer's customer, card only | pass | Hub `startMethodSetup`, real `POST /v1/customers` and `/v1/checkout/sessions` |
+| b | Saved card becomes active from verified events, last four only | pass | API: SetupIntent on the hub's customer carrying the hub's setup id, confirmed with `pm_card_visa`; real `setup_intent.succeeded` and `payment_method.attached` re-posted |
+| b | Off-session autopay success | pass | Hub `chargeInvoiceAutopay` on the saved test Visa; real `payment_intent.succeeded`; bill paid once |
+| b | Processor fee recorded ($1.61 on $45.00) | pass | Hub `recordProcessorFee` against the real balance transaction; `charge.updated` queued the lookup |
+| b | Off-session autopay decline (`pm_card_chargeDeclined`) | pass | Stripe answered `generic_decline`; attempt failed, bill open, staff task, retry scheduled; real `payment_intent.payment_failed` re-posted |
+| b | Off-session autopay, authentication required (`pm_card_authenticationRequired`) | pass | Stripe answered `authentication_required`; attempt failed, bill open, staff task, no automatic retry |
+| c | Same idempotency key replayed: one PaymentIntent | pass | Second real `POST /v1/payment_intents` with the attempt's key returned the same PaymentIntent; list by customer shows one |
+| c | An unanswered charge asked again finds the existing payment | pass | Attempt set back to `outcome_unknown` locally, hub resume against the real account; still one PaymentIntent |
+| d | Partial refund ($10.00 of $45.00) | pass | Hub `requestRefund`, real `charge.refunded` re-posted |
+| d | Full refund of the rest; a further refund is refused | pass | Same, cumulative total; `refund.created` / `refund.updated` / `charge.refund.updated` arrive and are ignored as designed |
+| d | An unanswered refund can be found again by the hub's refund id | pass | Hub `findRefund` against the real refunds |
+| e | Subscription Checkout session on the hub's price and the payer's existing customer | pass | Hub `startProviderSubscription`, real prices and session |
+| e | `invoice.paid` stores the real PaymentIntent, not the invoice id; membership linked | pass | API: subscription created on the hub's price and customer with the hub's ids; real `invoice.paid` re-posted; the build resolved the payment with `GET /v1/invoice_payments` |
+| e | A subscription payment can be refunded and the refund event matches | pass | Hub `requestRefund` ($5.00), real `charge.refunded` |
+| e | Cancelled subscription is reflected | pass | Cancelled through the API, real `customer.subscription.updated` / `.deleted` re-posted |
+| f | Taxable retail sale: Checkout asks for subtotal + tax ($36.00 + $2.52 = $38.52), Stripe automatic tax off, Stripe tax $0.00 | pass | Hub point-of-sale sale left open, real Checkout session read back |
+| f | Taxable retail sale: the card is charged subtotal + tax | pass (reader) | Not on Checkout (CAPTCHA). On the simulated card reader: $12.00 + $0.84 = $12.84 charged, see below |
+| g | Tampered body is refused (HTTP 400, stored as rejected) | pass | A real event body changed after signing |
+| g | Duplicate event is recorded as a duplicate | pass | The same real event POSTed again |
+| g | A correctly signed event marked `livemode: true` is rejected on a test deployment | pass | Copy of a real event with the flag flipped, locally signed |
+| reader | Readers are listed from the API and the chosen one is stored | pass | Real `GET /v1/terminal/readers` |
+| reader | Waiting: nothing is paid, a second start reuses the attempt | pass | Hub `startReaderPayment` twice; real PaymentIntent and `process_payment_intent` on a simulated reader |
+| reader | Card-present payment settles the bill only from `payment_intent.succeeded`, recorded as `card_present` | pass | `test_helpers/…/present_payment_method`, real event re-posted |
+| reader | Cancel on the reader | pass | Hub `cancelReaderPayment`; PaymentIntent canceled, bill open |
+| reader | Desk screens in a browser (desktop and 390px): waiting stays waiting after the card until the event arrives, then shows paid; cancel shows cancelled | pass | Playwright on the build with the simulated reader, by hand (not a suite spec); screenshots in `docs/screenshots/stripe/` |
+
+Test objects created in the sandbox on 2026-12-01 (probes while fixing the code plus the script runs), all test mode, tagged `metadata[created_by]=teamwork-hub-sandbox-check` where the API allows: 2 customers, 3 payment methods, 8 SetupIntents, 17 PaymentIntents, 3 refunds, 2 products, 2 prices, 2 subscriptions (both cancelled), 2 invoices, 9 Checkout sessions (all expired), 1 Terminal location and 1 **simulated** reader (created because a simulated reader needs a location; test mode only). No webhook endpoint was created, no account setting was changed, nothing was activated, no receipt or email was sent.
+
+Seen while testing, for the owner: the hosted pages show Link next to the card form (including a "Bank" option that is Link, not the hub's ACH flow) and, on payment pages, Klarna, Cash App Pay and Amazon Pay. All of that is the account's dashboard payment method configuration.
+
 ## Known gaps / needs credentials or production review
 
-- **Provider subscriptions were never exercised against a sandbox.** Everything above is contract-tested
-  against documented shapes only. Before go-live, in Stripe test mode / PayPal sandbox, verify:
-  Checkout `billing_cycle_anchor` + `proration_behavior=none` really defers the first charge (and the $0
-  first invoice is ignored); `invoice.paid` line `period` matches the handed-over bill date in facility time;
-  `cancel_at_period_end` round trip; PayPal `approve` link rel, `application_context` (deprecated) still
-  honoured for return URLs, `PAYMENT.SALE.COMPLETED` field names (`billing_agreement_id`, `amount.total`),
-  `start_time` behaviour, and that `BILLING.SUBSCRIPTION.CANCELLED` arrives after our cancel call.
-- Stripe subscription **refunds/disputes**: on API ≥ 2025-03-31.basil the invoice no longer carries
-  `payment_intent`, so a subscription charge is recorded with the invoice id and a later `charge.refunded`
-  (keyed by payment intent) will not match it; it is deferred, then marked failed and shown in
-  Reconciliation for staff. Mapping via the Invoice Payments API is not implemented.
+- **Stripe subscriptions** were exercised in test mode on 2026-12-01 through the API (see "Stripe sandbox round trips"): price, subscription-mode session, `invoice.paid` with the PaymentIntent resolved, refund, cancel. Still to verify: the hosted subscription page itself, and that Checkout `billing_cycle_anchor` + `proration_behavior=none` defers the first charge (the $0 first invoice) with the line `period` matching the handed-over bill date in facility time.
+- **PayPal subscriptions were never exercised against a sandbox.** Verify PayPal `approve` link rel, `application_context` (deprecated) still honoured for return URLs, `PAYMENT.SALE.COMPLETED` field names (`billing_agreement_id`, `amount.total`), `start_time` behaviour, and that `BILLING.SUBSCRIPTION.CANCELLED` arrives after our cancel call.
 - PayPal sale periods are derived locally (sales carry no service period).
 - Subscription plan changes, provider-side pause/hold and trials on provider subscriptions are not supported
   (refused with an explanation); the payer cannot self-start a subscription (staff create the link).
 - Venmo SDK page: v5 SDK callbacks (`createOrder`/`onApprove(data.orderID)`) are used; PayPal now documents a
   v6 SDK. Needs a sandbox run on iOS Safari / Android Chrome with the Venmo app.
 
-- No live or sandbox provider call was ever made. The Stripe and PayPal request shapes in `createCheckout`, `refund` and `capturePaypalOrder` follow the docs but **have not been exercised against a sandbox**.
-- The PayPal refund and dispute event shapes, and the Stripe refund, dispute and payout field names are unverified. Validate them with sandbox fixtures before go-live. (`verification_status` SUCCESS/FAILURE is now verified from the OpenAPI schema.)
-- Saved payment methods, autopay, fee reporting, membership agreements and the guided sign-up are documented in `payments-autopay.md` (built; configuration required; never run against a Stripe sandbox).
+- Stripe was exercised in test mode on 2026-12-01 (table above). Paying on Stripe's hosted pages and Stripe's own webhook signing were not. No PayPal sandbox call was ever made: `capturePaypalOrder` and the PayPal refund follow the docs only.
+- The PayPal refund and dispute event shapes, and the Stripe dispute and payout field names are unverified (Stripe refund events are verified). Validate them with sandbox fixtures before go-live. (`verification_status` SUCCESS/FAILURE is now verified from the OpenAPI schema.)
+- Saved payment methods, autopay, fee reporting, membership agreements and the guided sign-up are documented in `payments-autopay.md` (built; configuration required; the Stripe calls were run in test mode on 2026-12-01, see "Stripe sandbox round trips").
 - `webhook_events` has no `org_id`. Events are attributed through payment attempts. Payout routing assumes one org per provider account. Unmatched and rejected events are visible to every org's billing staff (they hold no customer data beyond the type and the claimed id).
 - Sales tax: one organization rate on retail products marked taxable (see "Sales tax"). Not built: more than one rate, tax-exempt customers, tax on shipping (nothing is shipped), a tax return or filing export beyond the monthly report, and splitting tax out of the Collected revenue and scoreboard figures. A manual invoice cannot be discounted per line; its discount is spread over all lines.
 - Partial refunds of ACH are not supported by Stripe; this is not enforced locally.
