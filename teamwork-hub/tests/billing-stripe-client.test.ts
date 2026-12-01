@@ -147,3 +147,34 @@ describe("restricted keys and key modes", () => {
   });
 });
 
+describe("hosted Checkout reuses the payer's Stripe Customer", () => {
+  const session = () => fakeStripe(() => ({ status: 200, body: { id: `cs_test_${randomUUID().slice(0, 8)}`, url: "https://checkout.stripe.com/c/pay/cs_test_fixture" } }));
+  async function openInvoice(payerKey: string) {
+    const rod = await viewerFor(ctx, "rod");
+    const { invoice } = await db().transaction((tx) => createManualInvoice(tx, rod, { payerAccountId: ctx.payers[payerKey], lines: [{ description: "Sample drop-in", unitAmountMinor: 3000 }] }));
+    return { invoice, rod };
+  }
+
+  it("sends customer (and no customer_email) when the payer has one, and no payment method list", async () => {
+    const customer = await giveCustomer(ctx.payers.chris_parker);
+    const { invoice, rod } = await openInvoice("chris_parker");
+    const api = session();
+    vi.stubGlobal("fetch", api.fn);
+    expect((await startCheckout(db(), rod, { invoiceId: invoice.id, provider: "stripe", appUrl: "http://x" })).ok).toBe(true);
+    const p = api.calls[0].params;
+    expect(p.get("customer")).toBe(customer);
+    expect(p.has("customer_email")).toBe(false);
+    expect([...p.keys()].some((k) => k.includes("payment_method_types"))).toBe(false);
+    expect(p.get("line_items[0][price_data][unit_amount]")).toBe(String(invoice.totalMinor));
+    expect(api.calls[0].headers.get("stripe-version")).toBe(STRIPE_API_VERSION);
+  });
+
+  it("falls back to the billing email when the payer has no customer yet", async () => {
+    const { invoice, rod } = await openInvoice("rivera");
+    const api = session();
+    vi.stubGlobal("fetch", api.fn);
+    expect((await startCheckout(db(), rod, { invoiceId: invoice.id, provider: "stripe", appUrl: "http://x" })).ok).toBe(true);
+    expect(api.calls[0].params.has("customer")).toBe(false);
+  });
+});
+
