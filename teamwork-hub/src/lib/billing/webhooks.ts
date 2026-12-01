@@ -62,6 +62,28 @@ export async function ingestWebhook(db: DB, provider: WebhookProvider, rawBody: 
     await recordRejected(db, provider, rawBody, `unparseable payload: ${(e as Error).message}`);
     return { httpStatus: 400, body: { error: "invalid payload" } };
   }
+  // An event from the other Stripe mode (a test event on a live deployment, or a live event anywhere else)
+  // is recorded as rejected and never applied, whatever it says. Answered 200 so the sender stops retrying.
+  if (adapter.expectsLivemode && typeof parsed.livemode === "boolean" && parsed.livemode !== adapter.expectsLivemode()) {
+    const reason = parsed.livemode
+      ? "livemode mismatch: a LIVE event reached a deployment that expects test events"
+      : "livemode mismatch: a TEST event reached a deployment that expects live events";
+    await db
+      .insert(webhookEvents)
+      .values({
+        provider,
+        providerEventId: parsed.providerEventId,
+        type: parsed.type,
+        // Only what identifies the delivery: the body is not kept for an event that will never be applied.
+        payload: { livemode: parsed.livemode, bytes: rawBody.length } as never,
+        signatureVerified: true,
+        providerCreatedAt: parsed.createdAt,
+        status: "rejected",
+        error: reason,
+      })
+      .onConflictDoNothing({ target: [webhookEvents.provider, webhookEvents.providerEventId] });
+    return { httpStatus: 200, body: { received: true, outcome: "rejected", detail: reason } };
+  }
   await db
     .insert(webhookEvents)
     .values({
@@ -105,6 +127,20 @@ async function recordRejected(db: DB, provider: string, rawBody: string, reason:
 }
 
 export type ProcessOutcome = { outcome: "processed" | "ignored" | "duplicate" | "deferred" | "failed"; detail?: string };
+
+export type RejectedDelivery = { id: string; provider: string; type: string; receivedAt: Date; reason: string; signatureVerified: boolean };
+
+/** Recent deliveries that were refused at the door (bad signature, wrong Stripe mode), newest first, for the staff page. No payloads. */
+export async function recentRejectedWebhooks(tx: Tx | DB, limit = 20): Promise<{ rows: RejectedDelivery[]; last30Days: number }> {
+  const rows = await tx
+    .select({ id: webhookEvents.id, provider: webhookEvents.provider, type: webhookEvents.type, receivedAt: webhookEvents.receivedAt, error: webhookEvents.error, signatureVerified: webhookEvents.signatureVerified })
+    .from(webhookEvents)
+    .where(eq(webhookEvents.status, "rejected"))
+    .orderBy(sql`${webhookEvents.receivedAt} desc`)
+    .limit(limit);
+  const [c] = await tx.select({ n: sql<string>`count(*)::int` }).from(webhookEvents).where(and(eq(webhookEvents.status, "rejected"), sql`${webhookEvents.receivedAt} > now() - interval '30 days'`));
+  return { rows: rows.map((r) => ({ id: r.id, provider: r.provider, type: r.type, receivedAt: r.receivedAt, reason: r.error ?? "rejected", signatureVerified: r.signatureVerified })), last30Days: int(c?.n) };
+}
 
 /** Process a stored event exactly once. Concurrent callers serialize on the row lock. */
 export async function processStoredEvent(db: DB, webhookEventId: string): Promise<ProcessOutcome> {
@@ -384,6 +420,7 @@ async function applyRefund(tx: Tx, provider: WebhookProvider, ev: Extract<Normal
     .from(transactions)
     .where(and(eq(transactions.kind, "refund"), eq(transactions.invoiceId, charge.invoiceId!), eq(transactions.provider, charge.provider), sql`${transactions.notes} = ${"refund-of:" + charge.id}`));
   const already = int(prior[0]?.total);
+  if (ev.status === "failed") return applyRefundFailure(tx, charge, ev, already);
   const delta = ev.cumulative ? ev.amountMinor - already : ev.amountMinor;
   if (delta <= 0) return { outcome: "processed", detail: "refund already recorded" };
   if (already + delta > charge.amountMinor) throw new Error(`refund total ${already + delta} exceeds charge ${charge.amountMinor}`);
@@ -429,7 +466,6 @@ async function applyRefund(tx: Tx, provider: WebhookProvider, ev: Extract<Normal
     title: "Review entitlements after refund",
     description: "A refund settled. Credits are NOT auto-revoked (some may be used). Review the athlete's credits/membership and adjust if appropriate.",
     relatedType: "invoice",
-  if (ev.status === "failed") return applyRefundFailure(tx, charge, ev, already);
     relatedId: charge.invoiceId,
     dedupeKey: `refund-review:${ins[0].id}`,
   });
@@ -437,51 +473,6 @@ async function applyRefund(tx: Tx, provider: WebhookProvider, ev: Extract<Normal
   return { outcome: "processed", detail: "refund recorded" };
 }
 
-async function applyDispute(tx: Tx, provider: WebhookProvider, ev: Extract<NormalizedEvent, { kind: "dispute" }>): Promise<ProcessOutcome> {
-  const charge = ev.providerTxnId ? await findCharge(tx, provider, ev.providerTxnId) : null;
-  if (!charge) throw new DeferError(`dispute ${ev.providerDisputeId} references an unrecorded charge`);
-  const actor = SYSTEM(charge.orgId);
-  await tx
-    .insert(disputes)
-    .values({
-      orgId: charge.orgId,
-      transactionId: charge.id,
-      provider,
-      providerDisputeId: ev.providerDisputeId,
-      amountMinor: ev.amountMinor,
-      currency: ev.currency,
-      status: ev.status,
-      reason: ev.reason,
-      evidenceDueBy: ev.evidenceDueBy,
-    })
-    .onConflictDoUpdate({ target: disputes.providerDisputeId, set: { status: ev.status, updatedAt: new Date(), evidenceDueBy: ev.evidenceDueBy } });
-  // Reversal entries: funds withdrawn on dispute; returned if won.
-  await tx
-    .insert(transactions)
-    .values({
-      orgId: charge.orgId,
-      payerAccountId: charge.payerAccountId,
-      invoiceId: charge.invoiceId,
-      kind: "dispute",
-      status: "settled",
-      amountMinor: -ev.amountMinor,
-      currency: ev.currency,
-      provider: charge.provider,
-      providerTxnId: ev.providerDisputeId,
-      settledAt: new Date(),
-      verification: "provider_verified",
-      methodType: charge.methodType,
-      notes: `dispute-of:${charge.id}`,
-      isDemo: charge.isDemo,
-    })
-    .onConflictDoNothing();
-  if (ev.phase === "closed" && ev.status === "won") {
-    await tx
-      .insert(transactions)
-      .values({
-        orgId: charge.orgId,
-        payerAccountId: charge.payerAccountId,
-        invoiceId: charge.invoiceId,
 /**
  * A refund the provider had accepted did not reach the customer (closed card, bank refusal): the money is
  * back in the provider balance. The refund request is marked failed, a refund entry that was already
@@ -540,6 +531,51 @@ async function applyRefundFailure(tx: Tx, charge: typeof transactions.$inferSele
   return { outcome: "processed", detail: moneyRecorded ? "refund failure recorded, entry reversed" : "refund failure recorded" };
 }
 
+async function applyDispute(tx: Tx, provider: WebhookProvider, ev: Extract<NormalizedEvent, { kind: "dispute" }>): Promise<ProcessOutcome> {
+  const charge = ev.providerTxnId ? await findCharge(tx, provider, ev.providerTxnId) : null;
+  if (!charge) throw new DeferError(`dispute ${ev.providerDisputeId} references an unrecorded charge`);
+  const actor = SYSTEM(charge.orgId);
+  await tx
+    .insert(disputes)
+    .values({
+      orgId: charge.orgId,
+      transactionId: charge.id,
+      provider,
+      providerDisputeId: ev.providerDisputeId,
+      amountMinor: ev.amountMinor,
+      currency: ev.currency,
+      status: ev.status,
+      reason: ev.reason,
+      evidenceDueBy: ev.evidenceDueBy,
+    })
+    .onConflictDoUpdate({ target: disputes.providerDisputeId, set: { status: ev.status, updatedAt: new Date(), evidenceDueBy: ev.evidenceDueBy } });
+  // Reversal entries: funds withdrawn on dispute; returned if won.
+  await tx
+    .insert(transactions)
+    .values({
+      orgId: charge.orgId,
+      payerAccountId: charge.payerAccountId,
+      invoiceId: charge.invoiceId,
+      kind: "dispute",
+      status: "settled",
+      amountMinor: -ev.amountMinor,
+      currency: ev.currency,
+      provider: charge.provider,
+      providerTxnId: ev.providerDisputeId,
+      settledAt: new Date(),
+      verification: "provider_verified",
+      methodType: charge.methodType,
+      notes: `dispute-of:${charge.id}`,
+      isDemo: charge.isDemo,
+    })
+    .onConflictDoNothing();
+  if (ev.phase === "closed" && ev.status === "won") {
+    await tx
+      .insert(transactions)
+      .values({
+        orgId: charge.orgId,
+        payerAccountId: charge.payerAccountId,
+        invoiceId: charge.invoiceId,
         kind: "dispute_reversal",
         status: "settled",
         amountMinor: ev.amountMinor,

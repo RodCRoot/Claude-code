@@ -274,3 +274,51 @@ describe("hosted Checkout reuses the payer's Stripe Customer", () => {
   });
 });
 
+describe("webhooks from the wrong Stripe mode are rejected at the door", () => {
+  const paidEvent = (o: { attemptId: string; invoiceId: string; amount: number; livemode: boolean }) => ({ ...checkoutSessionEvent("checkout.session.completed", o), livemode: o.livemode });
+  async function openAttempt() {
+    const rod = await viewerFor(ctx, "rod");
+    const { invoice } = await db().transaction((tx) => createManualInvoice(tx, rod, { payerAccountId: ctx.payers.parker, lines: [{ description: "Sample", unitAmountMinor: 4000 }] }));
+    const id = randomUUID();
+    await db().insert(paymentAttempts).values({ id, orgId: ctx.orgId, invoiceId: invoice.id, provider: "stripe", providerRef: `cs_test_${id.slice(0, 8)}`, amountMinor: 4000, currency: "USD", status: "requires_action", idempotencyKey: `checkout:${id}` });
+    return { invoice, attemptId: id };
+  }
+  const invStatus = async (id: string) => (await db().select().from(invoices).where(eq(invoices.id, id)))[0].status;
+
+  it("a correctly signed LIVE event outside production pays nothing, is stored as rejected and shows on the staff list", async () => {
+    expect(stripeExpectsLivemode()).toBe(false);
+    const { invoice, attemptId } = await openAttempt();
+    const ev = paidEvent({ attemptId, invoiceId: invoice.id, amount: 4000, livemode: true });
+    const r = await sendStripe(ev);
+    expect(r.httpStatus).toBe(200);
+    expect(r.body).toMatchObject({ outcome: "rejected" });
+    expect(await invStatus(invoice.id)).toBe("open");
+    const [row] = await db().select().from(webhookEvents).where(eq(webhookEvents.providerEventId, ev.id));
+    expect(row).toMatchObject({ status: "rejected", signatureVerified: true, type: "checkout.session.completed" });
+    expect(row.error).toMatch(/LIVE event/);
+    expect(JSON.stringify(row.payload)).not.toContain(attemptId);
+    // Redelivery: still rejected, still one row, still unpaid.
+    await sendStripe(ev);
+    expect(await db().select().from(webhookEvents).where(eq(webhookEvents.providerEventId, ev.id))).toHaveLength(1);
+    expect(await invStatus(invoice.id)).toBe("open");
+    const seen = await recentRejectedWebhooks(db());
+    expect(seen.rows.find((x) => x.id === row.id)).toMatchObject({ provider: "stripe", signatureVerified: true });
+    expect(seen.last30Days).toBeGreaterThan(0);
+    // The matching test event is applied as usual.
+    await sendStripe(paidEvent({ attemptId, invoiceId: invoice.id, amount: 4000, livemode: false }));
+    expect(await invStatus(invoice.id)).toBe("paid");
+  });
+
+  it("a TEST event on a production deployment running a live key is rejected; with a test key production still expects test events", async () => {
+    const { invoice, attemptId } = await openAttempt();
+    process.env.APP_MODE = "production";
+    process.env.STRIPE_SECRET_KEY = "rk_live_fixture_not_real";
+    expect(stripeExpectsLivemode()).toBe(true);
+    const ev = paidEvent({ attemptId, invoiceId: invoice.id, amount: 4000, livemode: false });
+    expect((await sendStripe(ev)).body).toMatchObject({ outcome: "rejected" });
+    expect(await invStatus(invoice.id)).toBe("open");
+    expect((await db().select().from(webhookEvents).where(eq(webhookEvents.providerEventId, ev.id)))[0].error).toMatch(/TEST event/);
+    process.env.STRIPE_SECRET_KEY = "sk_test_fixture_not_real";
+    expect(stripeExpectsLivemode()).toBe(false);
+  });
+});

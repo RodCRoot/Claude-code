@@ -99,6 +99,46 @@ function redactMethodObject(type: string, o: Obj) {
   if (bank) o.us_bank_account = { bank_name: bank.bank_name, last4: bank.last4 };
 }
 
+/** Every event type the parser below acts on: the list to select on the dashboard webhook endpoint. */
+export const STRIPE_WEBHOOK_EVENTS = [
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed",
+  "checkout.session.expired",
+  "payment_intent.processing",
+  "payment_intent.succeeded",
+  "payment_intent.payment_failed",
+  "payment_intent.canceled",
+  "charge.succeeded",
+  "charge.updated",
+  "charge.refunded",
+  "charge.refund.updated",
+  "refund.updated",
+  "refund.failed",
+  "charge.dispute.created",
+  "charge.dispute.updated",
+  "charge.dispute.closed",
+  "payout.paid",
+  "payout.failed",
+  "invoice.paid",
+  "invoice.payment_failed",
+  "invoice.payment_action_required",
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+  "customer.subscription.paused",
+  "customer.subscription.resumed",
+  "setup_intent.succeeded",
+  "setup_intent.requires_action",
+  "setup_intent.setup_failed",
+  "setup_intent.canceled",
+  "payment_method.attached",
+  "payment_method.updated",
+  "payment_method.automatically_updated",
+  "payment_method.detached",
+  "mandate.updated",
+] as const;
+
 /** Map a Stripe event to our provider-agnostic shape. Unknown types are explicitly ignored. */
 export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
   switch (type) {
@@ -162,6 +202,18 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
       if (!pi || refunded == null) return { kind: "ignored", reason: "charge.refunded without payment_intent/amount_refunded" };
       return { kind: "refund", providerTxnId: pi, providerRefundId: `${str(o.id)}:refunded:${refunded}`, cumulative: true, amountMinor: refunded, currency: cur(o.currency) ?? "USD", status: "succeeded" };
     }
+    case "refund.failed":
+    case "refund.updated":
+    case "charge.refund.updated": {
+      // A refund that was accepted can still fail later (closed card, bank refusal): the money returns to the
+      // Stripe balance. Successful refunds keep coming from charge.refunded; only the failure is read here.
+      const st = str(o.status);
+      const of = idOf(o.payment_intent) ?? idOf(o.charge);
+      const amount = num(o.amount);
+      if (st !== "failed" && st !== "canceled") return { kind: "ignored", reason: `${type} with status ${st ?? "unknown"} (refund money state comes from charge.refunded)` };
+      if (!of || amount == null || !str(o.id)) return { kind: "ignored", reason: `${type} without a payment or amount` };
+      return { kind: "refund", providerTxnId: of, providerRefundId: String(o.id), cumulative: false, amountMinor: amount, currency: cur(o.currency) ?? "USD", status: "failed", failureReason: str(o.failure_reason) ?? st };
+    }
     case "charge.dispute.created":
     case "charge.dispute.updated":
     case "charge.dispute.closed": {
@@ -202,21 +254,12 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
       const endYmd = providerLocalYmd(period.end);
       return {
         kind: "subscription_invoice",
-    case "refund.failed":
-    case "refund.updated":
-    case "charge.refund.updated": {
-      // A refund that was accepted can still fail later (closed card, bank refusal): the money returns to the
-      // Stripe balance. Successful refunds keep coming from charge.refunded; only the failure is read here.
-      const st = str(o.status);
-      const of = idOf(o.payment_intent) ?? idOf(o.charge);
-      const amount = num(o.amount);
-      if (st !== "failed" && st !== "canceled") return { kind: "ignored", reason: `${type} with status ${st ?? "unknown"} (refund money state comes from charge.refunded)` };
-      if (!of || amount == null || !str(o.id)) return { kind: "ignored", reason: `${type} without a payment or amount` };
-      return { kind: "refund", providerTxnId: of, providerRefundId: String(o.id), cumulative: false, amountMinor: amount, currency: cur(o.currency) ?? "USD", status: "failed", failureReason: str(o.failure_reason) ?? st };
-    }
         status: type === "invoice.paid" ? "paid" : type === "invoice.payment_failed" ? "payment_failed" : "action_required",
         providerInvoiceId: str(o.id) ?? "unknown",
         // `invoice.subscription` / `invoice.payment_intent` exist only on API versions before 2025-03-31.basil.
+        // On the pinned version the PaymentIntent is not on the invoice at all: it is resolved from the
+        // invoice's payments before the event is applied (stripeAdapter.enrichEvent). Never the invoice id:
+        // refunds and dispute/refund events are keyed by the PaymentIntent.
         providerSubscriptionId: idOf(subDetails.subscription) ?? idOf(o.subscription),
         providerTxnId: idOf(o.payment_intent),
         amountMinor: num(type === "invoice.paid" ? o.amount_paid : o.amount_due) ?? 0,
@@ -257,9 +300,6 @@ export function normalizeStripeEvent(type: string, o: Obj): NormalizedEvent {
       const micro = (next.verify_with_microdeposits ?? {}) as Obj;
       const err = (o.last_setup_error ?? {}) as Obj;
       if (type === "setup_intent.requires_action" && next.type !== "verify_with_microdeposits") {
-        // On the pinned version the PaymentIntent is not on the invoice at all: it is resolved from the
-        // invoice's payments before the event is applied (stripeAdapter.enrichEvent). Never the invoice id:
-        // refunds and dispute/refund events are keyed by the PaymentIntent.
         return { kind: "ignored", reason: `setup_intent.requires_action (${String(next.type ?? "unknown")}) is completed on the hosted page` };
       }
       return {
@@ -411,9 +451,28 @@ export const stripeAdapter: PaymentProviderAdapter = {
       providerEventId: String(payload.id ?? ""),
       type,
       createdAt: typeof payload.created === "number" ? new Date(payload.created * 1000) : null,
+      livemode: typeof payload.livemode === "boolean" ? payload.livemode : null,
       payload,
       event: normalizeStripeEvent(type, obj),
     };
+  },
+
+  expectsLivemode: stripeExpectsLivemode,
+
+  /**
+   * Subscription invoices: find the PaymentIntent (or charge) that paid the invoice. The invoice event does
+   * not carry it on current API versions; `GET /v1/invoice_payments?invoice=…` does.
+   */
+  async enrichEvent(ev: NormalizedEvent): Promise<NormalizedEvent> {
+    if (ev.kind !== "subscription_invoice" || ev.status !== "paid" || ev.providerTxnId || ev.amountMinor <= 0) return ev;
+    const list = await stripeRequest("GET", "/v1/invoice_payments", { invoice: ev.providerInvoiceId, status: "paid", limit: 10 });
+    for (const p of (Array.isArray(list.data) ? list.data : []) as Obj[]) {
+      const pay = (p.payment ?? {}) as Obj;
+      const id = idOf(pay.payment_intent) ?? idOf(pay.charge);
+      if (id) return { ...ev, providerTxnId: id };
+    }
+    // Paid without a card or bank payment (customer balance, marked paid by hand): there is nothing to refund through the API.
+    return ev;
   },
 
   async refund(req: RefundRequest): Promise<RefundResult> {
@@ -433,6 +492,9 @@ export const stripeAdapter: PaymentProviderAdapter = {
     return hit ? { providerRefundId: String(hit.id), status: refundStatus(hit.status) } : null;
   },
 };
+
+const refundTarget = (providerTxnId: string): Record<string, string> => (providerTxnId.startsWith("ch_") ? { charge: providerTxnId } : { payment_intent: providerTxnId });
+const refundStatus = (v: unknown): RefundResult["status"] => (v === "succeeded" ? "succeeded" : v === "failed" || v === "canceled" ? "failed" : "pending");
 
 export function stripeCapabilities(): ProviderCapabilities {
   return {
@@ -457,24 +519,6 @@ export function stripeCapabilities(): ProviderCapabilities {
 /** Kept for callers that predate stripe-http: one Stripe call with the pinned version, a timeout and classified errors. */
 export function stripeCall(method: "GET" | "POST", path: string, params: StripeParams, idempotencyKey?: string): Promise<Obj> {
   return stripeRequest(method, path, params, { idempotencyKey });
-  expectsLivemode: stripeExpectsLivemode,
-
-  /**
-   * Subscription invoices: find the PaymentIntent (or charge) that paid the invoice. The invoice event does
-   * not carry it on current API versions; `GET /v1/invoice_payments?invoice=…` does.
-   */
-  async enrichEvent(ev: NormalizedEvent): Promise<NormalizedEvent> {
-    if (ev.kind !== "subscription_invoice" || ev.status !== "paid" || ev.providerTxnId || ev.amountMinor <= 0) return ev;
-    const list = await stripeRequest("GET", "/v1/invoice_payments", { invoice: ev.providerInvoiceId, status: "paid", limit: 10 });
-    for (const p of (Array.isArray(list.data) ? list.data : []) as Obj[]) {
-      const pay = (p.payment ?? {}) as Obj;
-      const id = idOf(pay.payment_intent) ?? idOf(pay.charge);
-      if (id) return { ...ev, providerTxnId: id };
-    }
-    // Paid without a card or bank payment (customer balance, marked paid by hand): there is nothing to refund through the API.
-    return ev;
-  },
-
 }
 
 /**
@@ -509,9 +553,6 @@ export const stripeSubscriptions: SubscriptionProviderAdapter = {
     const price = await stripeCall(
       "POST",
       "/v1/prices",
-const refundTarget = (providerTxnId: string): Record<string, string> => (providerTxnId.startsWith("ch_") ? { charge: providerTxnId } : { payment_intent: providerTxnId });
-const refundStatus = (v: unknown): RefundResult["status"] => (v === "succeeded" ? "succeeded" : v === "failed" || v === "canceled" ? "failed" : "pending");
-
       {
         currency: req.currency.toLowerCase(),
         unit_amount: req.amountMinor,

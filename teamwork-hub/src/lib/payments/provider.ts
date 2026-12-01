@@ -219,10 +219,10 @@ export interface SavedMethodProviderAdapter {
   ensureCustomer(req: { orgId: string; payerAccountId: string; name: string; email: string | null; idempotencyKey: string }): Promise<string>;
   createSetupSession(req: SetupSessionRequest): Promise<{ providerSessionId: string; url: string; providerSetupIntentId: string | null }>;
   chargeSavedMethod(req: OffSessionChargeRequest): Promise<OffSessionChargeResult>;
-  detachMethod(req: { providerMethodId: string; idempotencyKey: string }): Promise<void>;
-  /** Processor fee for one payment (from its balance transaction), in minor units, as the provider reports it. Null = not available yet. */
   /** Look up the charge an unanswered request may have created, by our attempt id. Null = the provider has none. */
   findCharge(req: { providerCustomerId: string; attemptId: string }): Promise<OffSessionChargeResult | null>;
+  detachMethod(req: { providerMethodId: string; idempotencyKey: string }): Promise<void>;
+  /** Processor fee for one payment (from its balance transaction), in minor units, as the provider reports it. Null = not available yet. */
   fetchFee(providerTxnId: string): Promise<{ feeMinor: number; currency: string } | null>;
 }
 
@@ -261,10 +261,10 @@ export type SubscriptionStartRequest = {
   providerPlanId: string;
   description: string;
   customerEmail: string | null;
-  /** First date the provider should charge (YYYY-MM-DD, facility time). Null = charge on approval. */
-  firstChargeDate: string | null;
   /** The payer's existing customer at the provider, when one exists. Used instead of the email. */
   providerCustomerId?: string | null;
+  /** First date the provider should charge (YYYY-MM-DD, facility time). Null = charge on approval. */
+  firstChargeDate: string | null;
   successUrl: string;
   cancelUrl: string;
   idempotencyKey: string;
@@ -327,6 +327,8 @@ export type ParsedWebhook = {
   providerEventId: string;
   type: string;
   createdAt: Date | null;
+  /** Provider's own live/test flag on the event, when it has one (Stripe `livemode`). */
+  livemode?: boolean | null;
   payload: unknown;
   event: NormalizedEvent;
 };
@@ -340,16 +342,16 @@ export interface PaymentProviderAdapter {
   verifyWebhook(rawBody: string, headers: Headers, now?: Date): Promise<VerifyResult>;
   parseEvent(rawBody: string): ParsedWebhook;
   refund(req: RefundRequest): Promise<RefundResult>;
-}
-
-export class ProviderNotConfiguredError extends Error {
-  constructor(
   /** Look up a refund that may already exist for our refund id. Null = the provider has none. */
   findRefund?(req: { providerTxnId: string; refundId: string }): Promise<RefundResult | null>;
   /** Fill in what a verified event does not carry, with an authenticated call to the provider. May throw; the event is then retried. */
   enrichEvent?(ev: NormalizedEvent): Promise<NormalizedEvent>;
   /** Whether this deployment expects the provider's LIVE events (true) or test events (false). */
   expectsLivemode?(): boolean;
+}
+
+export class ProviderNotConfiguredError extends Error {
+  constructor(
     public provider: ProviderName,
     public envVars: string[],
   ) {

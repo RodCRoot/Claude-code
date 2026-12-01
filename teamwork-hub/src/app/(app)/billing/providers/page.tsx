@@ -1,5 +1,10 @@
 import { Badge, Callout, Card, CardBody, CardHeader, NotConfigured, PageHeader, Table, Td, Th } from "@/components/ui";
+import { db } from "@/db";
+import { recentRejectedWebhooks } from "@/lib/billing/webhooks";
 import { env } from "@/lib/env";
+import { STRIPE_WEBHOOK_EVENTS } from "@/lib/payments/stripe";
+import { STRIPE_API_VERSION, stripeExpectsLivemode, stripeKeyInfo } from "@/lib/payments/stripe-http";
+import { fmt } from "@/lib/time";
 import { providerStatuses } from "@/lib/payments";
 import type { Capability, ProviderCapabilities } from "@/lib/payments/provider";
 import { BillingTabs, requireBillingStaff } from "../_components";
@@ -42,6 +47,8 @@ export default async function ProvidersPage() {
   await requireBillingStaff();
   const list = providerStatuses();
   const appUrl = env().APP_URL;
+  const rejected = await recentRejectedWebhooks(db);
+  const key = stripeKeyInfo();
   return (
     <>
       <PageHeader kicker="Billing" title="Payment providers" description="Capabilities as researched from official provider docs (evidence level shown per cell), plus this server's configuration status. Only environment variable names are shown — never values." />
@@ -89,10 +96,40 @@ export default async function ProvidersPage() {
           <CardHeader title="Webhook endpoints to register" />
           <CardBody className="space-y-2 text-sm">
             <p>Stripe: <code className="break-all">{appUrl}/api/webhooks/stripe</code></p>
-            <p className="text-xs text-ink-3">Events: checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, invoice.paid, invoice.payment_failed, charge.refunded, charge.dispute.created, charge.dispute.closed, payout.paid.</p>
+            <p className="text-xs text-ink-2">
+              Create the endpoint with API version <code>{STRIPE_API_VERSION}</code>. This server sends that version on every call and reads events in that shape; an endpoint on another version sends events it can misread.
+            </p>
+            <p className="text-xs text-ink-2">
+              Key on this server: {key ? `${key.restricted ? "restricted" : "standard"} ${key.mode} key` : "none"}. This server accepts {stripeExpectsLivemode() ? "live" : "test"} events only; an event from the other Stripe mode is rejected and listed below.
+            </p>
+            <p className="text-xs text-ink-3">Events: {STRIPE_WEBHOOK_EVENTS.join(", ")}.</p>
             <p>PayPal / Venmo: <code className="break-all">{appUrl}/api/webhooks/paypal</code></p>
             <p className="text-xs text-ink-3">Events: PAYMENT.CAPTURE.COMPLETED / PENDING / DENIED / REFUNDED, CUSTOMER.DISPUTE.CREATED / RESOLVED.</p>
             <Callout tone="info">Signed events only. Duplicates are acknowledged and ignored; out-of-order events never move a payment backwards; amount/currency mismatches are flagged and never granted.</Callout>
+          </CardBody>
+        </Card>
+        <Card className="lg:col-span-2" id="rejected-webhooks">
+          <CardHeader title="Rejected webhook deliveries" action={<Badge variant={rejected.last30Days ? "yellow" : "green"}>{rejected.last30Days} in the last 30 days</Badge>} />
+          <CardBody className="space-y-2 text-sm">
+            <p className="text-ink-2">Deliveries that were refused and never applied: a missing or wrong signature, or an event from the other Stripe mode (a test event on a live server, or a live event on a test server). The body of a rejected delivery is not kept.</p>
+            {rejected.rows.length ? (
+              <Table caption="Rejected webhook deliveries, newest first">
+                <thead><tr><Th>Received</Th><Th>Provider</Th><Th>Event type (as claimed)</Th><Th>Signature</Th><Th>Why it was rejected</Th></tr></thead>
+                <tbody>
+                  {rejected.rows.map((r) => (
+                    <tr key={r.id}>
+                      <Td className="whitespace-nowrap">{fmt(r.receivedAt, "MMM d, yyyy h:mm a")}</Td>
+                      <Td>{r.provider}</Td>
+                      <Td className="break-all">{r.type}</Td>
+                      <Td>{r.signatureVerified ? "valid" : "not valid"}</Td>
+                      <Td>{r.reason}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            ) : (
+              <p>None recorded.</p>
+            )}
           </CardBody>
         </Card>
         <Card className="lg:col-span-2">
