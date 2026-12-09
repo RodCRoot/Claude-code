@@ -336,28 +336,31 @@ describe("requests: renewal, reminders, void", () => {
 });
 
 describe("eligibility + missing forms", () => {
+  // The seed's "today" is fixed (2026-03-02), so status is asked as of that day: signed waivers must not
+  // age out of these tests as real time passes.
+  const AT = new Date("2026-03-02T18:00:00Z");
   it("formsEligibility reports missing / pending forms", async () => {
     const db = testDb();
     const t = ctx.extra.formTemplates;
-    const leo = await formsEligibility(db, ctx.athletes.leo, [t.waiver, t.health]);
+    const leo = await formsEligibility(db, ctx.athletes.leo, [t.waiver, t.health], AT);
     expect(leo).toEqual({ eligible: true, missing: [] });
-    const eli = await formsEligibility(db, ctx.athletes.eli, [t.waiver, t.health]);
+    const eli = await formsEligibility(db, ctx.athletes.eli, [t.waiver, t.health], AT);
     expect(eli.eligible).toBe(false);
     expect(eli.missing).toEqual([expect.objectContaining({ templateId: t.health, state: "pending" })]);
-    const harper = await formsEligibility(db, ctx.athletes.harper, [t.waiver, t.health, "00000000-0000-0000-0000-000000000000"]);
+    const harper = await formsEligibility(db, ctx.athletes.harper, [t.waiver, t.health, "00000000-0000-0000-0000-000000000000"], AT);
     expect(harper.missing.map((m) => m.state).sort()).toEqual(["missing", "missing", "pending"]);
     expect(await formsEligibility(db, ctx.athletes.harper, [])).toEqual({ eligible: true, missing: [] });
   });
 
   it("missingForms lists only athletes with problems, scoped by org", async () => {
-    const rows = await missingForms(testDb(), ctx.orgId);
+    const rows = await missingForms(testDb(), ctx.orgId, { at: AT });
     const names = rows.map((r) => r.name);
     expect(names).toContain("Harper Lindqvist");
     expect(names).not.toContain("Leo Rivera");
     expect(names).not.toContain("Noah Kim"); // inactive
     const eli = rows.find((r) => r.name === "Eli Parker")!;
     expect(eli.items.map((i) => i.state)).toEqual(["pending"]);
-    const scoped = await missingForms(testDb(), ctx.orgId, { athleteIds: [ctx.athletes.harper] });
+    const scoped = await missingForms(testDb(), ctx.orgId, { at: AT, athleteIds: [ctx.athletes.harper] });
     expect(scoped).toHaveLength(1);
   });
 });
