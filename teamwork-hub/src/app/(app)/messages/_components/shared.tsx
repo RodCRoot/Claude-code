@@ -9,11 +9,12 @@ export function StaffTabs({
   current,
 }: {
   v: Viewer;
-  current: "inbox" | "unmatched" | "campaigns" | "segments" | "templates" | "automations" | "outbox";
+  current: "inbox" | "unmatched" | "calls" | "campaigns" | "segments" | "templates" | "automations" | "outbox";
 }) {
   const tabs = [{ key: "inbox", label: "Inbox", href: "/messages" }];
   if (can(v, "crm.manage")) {
     tabs.push({ key: "unmatched", label: "Unmatched replies", href: "/messages/unmatched" });
+    tabs.push({ key: "calls", label: "Calls", href: "/messages/calls" });
     tabs.push({ key: "campaigns", label: "Campaigns", href: "/messages/campaigns" });
     tabs.push({ key: "segments", label: "Segments", href: "/messages/segments" });
     tabs.push({ key: "templates", label: "Templates", href: "/messages/templates" });

@@ -17,6 +17,7 @@ export function SettingsTabs({ current }: { current: string }) {
           { key: "community", href: "/settings/community", label: "Community" },
           { key: "security", href: "/settings/security", label: "My security" },
           { key: "integrations", href: "/settings/integrations", label: "Integrations" },
+          { key: "phone", href: "/settings/phone", label: "Phone line" },
           { key: "payments", href: "/settings/payments", label: "Payments & agreements" },
           { key: "journey", href: "/settings/journey", label: "Member journey" },
           { key: "check-ins", href: "/settings/check-ins", label: "Session check-ins" },

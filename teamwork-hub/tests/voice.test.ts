@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { auditEvents, commPreferences, inboundMessages, jobs, messageDeliveries, messages, messagingProviderEvents, organizations, people, phoneCalls, tasks, threadParticipants, threads, undeliverableAddresses } from "@/db/schema";
+import { auditEvents, inboundMessages, jobs, messageDeliveries, messages, messagingProviderEvents, organizations, people, phoneCalls, tasks, threadParticipants, threads, undeliverableAddresses } from "@/db/schema";
 import { AuthzError } from "@/lib/authz/policy";
 import { goLiveEnv, goLiveReadiness } from "@/lib/golive/readiness";
 import { __setSmsTransport } from "@/lib/messaging/channels/sms";

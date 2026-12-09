@@ -107,6 +107,7 @@ Security review: see `docs/SECURITY-REVIEW.md` (10 findings fixed with regressio
 | Family communication preferences (per-channel consent, quiet hours) + append-only consent history; staff history view | verified locally | `messaging-preferences.test.ts` | — |
 | Segments (live counts) + broadcast campaigns (preview after routing/consent/quiet hours, owner/admin approval, outbox send, per-recipient dedupe, report); health-filter restriction | verified locally | `messaging-campaigns.test.ts` | No A/B, link tracking |
 | Provider webhooks: bounces/complaints → undeliverable, Twilio STOP/START/HELP → consent, inbound email/SMS threading + unmatched queue | verified locally (mocked providers, signatures verified) | `messaging-webhooks.test.ts` | Needs provider setup (docs/modules/crm-messaging.md); not sandbox-verified |
+| Phone line (Twilio voice): ring the owner's phone first, then voicemail, then one missed-call text whose reply threads into Messages; call log with exact-one matching; Calls list and mark handled; voicemail played through a checked server route; settings page with the addresses for Twilio; staff task per missed call; go-live rows | verified locally with signed fixtures; never run against a real Twilio account or a real call | `voice.test.ts` (46), `e2e/voice.spec.ts` | No audio for answered calls, no AI answering or menus, voicemail audio stays in Twilio, picture messages dropped, United States and Canada numbers only for the text. Twilio behaviours listed as "Not verified" in `docs/modules/crm-messaging.md` |
 
 ## Forms & signatures
 
