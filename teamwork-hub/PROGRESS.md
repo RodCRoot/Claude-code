@@ -221,3 +221,12 @@ Rod asked for the hub's Stripe integration to be reviewed and built out with his
 - **Seed fix:** the demo time-clock data reached into the month meant to show hand-entered payroll when the seed ran on the 1st of a month.
 
 Verified: typecheck and lint clean, no schema drift, `npx vitest run` 1489/1489 (100 files), full Playwright 670 passed, 4 skipped, 2 failed (the seed bug above, `e2e/scoreboard.spec.ts`, which passes 10/10 after the fix; the full suite was not rerun). With Rod: dashboard webhook endpoint and signing secret, one hand-paid hosted checkout, which methods the hosted pages offer, a restricted key, account activation, reader hardware.
+
+## Checkpoint 19 — Phone line: forward, voicemail, missed-call text (2026-12-09)
+Rod wants to drop GoHighLevel and move the gym number to his own Twilio account. Texting was already built; the number also takes calls, and he chose: ring his line, then voicemail, then one automatic text to the missed caller whose reply lands in the hub's conversations (no AI answering).
+
+- Twilio voice webhooks (signed, idempotent on the call id), call log `phone_calls`, missed-call text with its own basis `missed_call_reply` (off by default, sample wording, one per number per window enforced by a database constraint, never after STOP, never to a minor), Settings > Phone, Messages > Calls with a server-side recording proxy, two go-live rows. Migration `0039_voice`.
+- Owner decisions flagged in `DECISIONS.md`: lawyer to confirm the no-prior-opt-in basis and wording; the text ignores quiet hours; ring time versus his own phone's voicemail; how long recordings stay in Twilio.
+- Also fixed: two forms tests that asked for status at the real time against a seed with a fixed day, so signed waivers aged past a year on 2026-12-02.
+
+Verified on the merged branch: typecheck and lint clean, no schema drift, `npx vitest run` 1535/1535 (101 files), full Playwright 684 passed, 2 skipped, 0 failed (33 minutes). Never exercised against a real Twilio account, call or text. Stripe account now shows charges and payouts enabled (read with the test key, 2026-12-09); the hub is still on test keys.
