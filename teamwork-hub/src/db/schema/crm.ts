@@ -126,6 +126,12 @@ export const messageDeliveries = pgTable("message_deliveries", {
   status: text("status").$type<DeliveryStatus>().notNull(),
   statusReason: text("status_reason"),
   providerMessageId: text("provider_message_id"),
+  /**
+   * Why this external send is allowed when it is not covered by the usual consent rules.
+   * `missed_call_reply`: one text answering a phone call that person just made to the gym (no prior
+   * opt-in needed, an opt-out still blocks it). Null for every ordinary send.
+   */
+  basis: text("basis").$type<"missed_call_reply">(),
   attempts: integer("attempts").notNull().default(0),
   updatedAt: updatedAt(),
 });
@@ -190,7 +196,7 @@ export const undeliverableAddresses = pgTable(
     channel: text("channel").$type<"email" | "sms">().notNull(),
     /** Normalized: lower-cased email, or +digits phone. */
     address: text("address").notNull(),
-    reason: text("reason").$type<"hard_bounce" | "spam_complaint">().notNull(),
+    reason: text("reason").$type<"hard_bounce" | "spam_complaint" | "sms_stop">().notNull(),
     provider: text("provider").notNull(),
     providerEventId: text("provider_event_id"),
     detail: text("detail"),
@@ -465,4 +471,62 @@ export const memberRequestAthletes = pgTable(
       .references(() => athletes.id),
   },
   (t) => [primaryKey({ columns: [t.requestId, t.athleteId] }), index("member_request_athletes_athlete_idx").on(t.athleteId)],
+);
+
+// ---------------------------------------------------------------------------
+// Phone line (Twilio voice): one row per call to the gym's number
+// ---------------------------------------------------------------------------
+
+export type PhoneCallOutcome = "ringing" | "answered" | "missed" | "voicemail";
+
+/**
+ * Call log. `(org_id, call_sid)` is unique, so a retried webhook never makes a second row.
+ * A hand-written exclusion constraint (`phone_calls_one_text_back_per_window`, see the migration)
+ * keeps the `[text_back_at, text_back_until)` ranges of one number from overlapping: at most one
+ * missed-call text per number per window, enforced by the database.
+ */
+export const phoneCalls = pgTable(
+  "phone_calls",
+  {
+    id: id(),
+    orgId: orgId(),
+    callSid: text("call_sid").notNull(),
+    /** Caller ID exactly as the provider sent it (may be "anonymous" or empty). */
+    fromNumber: text("from_number"),
+    /** Caller ID as +1XXXXXXXXXX when it is a textable North American number, else null. */
+    fromKey: text("from_key"),
+    toNumber: text("to_number"),
+    /** Set only when exactly one person (or one lead) in the org has this number. */
+    matchedPersonId: uuid("matched_person_id").references(() => people.id),
+    matchedLeadId: uuid("matched_lead_id").references(() => leads.id),
+    /** Why there is no match, when there is none ("2 people share this number"). */
+    matchNote: text("match_note"),
+    outcome: text("outcome").$type<PhoneCallOutcome>().notNull().default("ringing"),
+    startedAt: ts("started_at").notNull(),
+    endedAt: ts("ended_at"),
+    /** The number the call was forwarded to, when it was forwarded. */
+    forwardedTo: text("forwarded_to"),
+    dialStatus: text("dial_status"),
+    recordingSid: text("recording_sid"),
+    recordingUrl: text("recording_url"),
+    recordingDurationSeconds: integer("recording_duration_seconds"),
+    transcript: text("transcript"),
+    textBackStatus: text("text_back_status").$type<"queued" | "skipped" | "cancelled">(),
+    textBackReason: text("text_back_reason"),
+    textBackDeliveryId: uuid("text_back_delivery_id").references(() => messageDeliveries.id),
+    textBackAt: ts("text_back_at"),
+    textBackUntil: ts("text_back_until"),
+    threadId: uuid("thread_id").references(() => threads.id),
+    taskId: uuid("task_id"),
+    handledByUserId: uuid("handled_by_user_id").references(() => users.id),
+    handledAt: ts("handled_at"),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("phone_calls_sid_uq").on(t.orgId, t.callSid),
+    index("phone_calls_org_started_idx").on(t.orgId, t.startedAt),
+    index("phone_calls_org_from_idx").on(t.orgId, t.fromKey),
+  ],
 );

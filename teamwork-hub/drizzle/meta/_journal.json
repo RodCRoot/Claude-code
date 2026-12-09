@@ -274,6 +274,13 @@
       "when": 1796136488151,
       "tag": "0038_stripe",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796821343311,
+      "tag": "0039_voice",
+      "breakpoints": true
     }
   ]
 }

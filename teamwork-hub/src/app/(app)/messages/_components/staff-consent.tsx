@@ -24,7 +24,9 @@ export async function CommunicationCard({ v, personId }: { v: Viewer; personId: 
         {p.undeliverable.map((u) => (
           <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
             <span>
-              {u.address}: {u.reason === "hard_bounce" ? "hard bounce" : "spam complaint"} via {u.provider} on {fmt(u.createdAt)} — email suppressed.
+              {u.reason === "sms_stop"
+                ? `${u.address}: this number replied STOP on ${fmt(u.createdAt)}, before it was on file. Texts to it are held back.`
+                : `${u.address}: ${u.reason === "hard_bounce" ? "hard bounce" : "spam complaint"} via ${u.provider} on ${fmt(u.createdAt)} — email suppressed.`}
             </span>
             <ActionForm action={clearUndeliverableAction}>
               <input type="hidden" name="id" value={u.id} />
