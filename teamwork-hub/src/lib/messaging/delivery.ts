@@ -1,8 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
-import { commPreferences, messageDeliveries, messages, threads, type DeliveryStatus } from "@/db/schema";
+import { commPreferences, messageDeliveries, messages, people, threads, type DeliveryStatus } from "@/db/schema";
 import { enqueue } from "@/lib/jobs";
-import { undeliverableKey, undeliverableSet } from "./addresses";
+import { phoneKey, undeliverableKey, undeliverableSet } from "./addresses";
 import { sendEmail } from "./channels/email";
 import { sendSms } from "./channels/sms";
 import { parseQuietHours, quietHoursEnd } from "./quiet-hours";
@@ -144,7 +144,33 @@ export async function deliverOne(
     await tx.update(messageDeliveries).set({ status: "delivered", updatedAt: new Date() }).where(eq(messageDeliveries.id, d.id));
     return { status: "delivered" };
   }
-  if (d.recipientPersonId) {
+  if (d.basis === "missed_call_reply") {
+    // One-time reply to a call this number just made: no prior opt-in is needed, but an opt-out by
+    // anyone on file with this number still blocks it (re-checked here, at send time).
+    const key = d.channel === "sms" ? phoneKey(d.address) : null;
+    const out = key
+      ? await tx
+          .select({ id: commPreferences.id })
+          .from(commPreferences)
+          .innerJoin(people, eq(people.id, commPreferences.personId))
+          .where(
+            and(
+              eq(commPreferences.orgId, row.orgId),
+              eq(commPreferences.channel, "sms"),
+              eq(commPreferences.consent, "opted_out"),
+              sql`right(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g'), 10) = ${key}`,
+            ),
+          )
+          .limit(1)
+      : [];
+    if (d.channel !== "sms" || out.length) {
+      await tx
+        .update(messageDeliveries)
+        .set({ status: "suppressed", statusReason: d.channel !== "sms" ? "A missed-call reply is only ever a text" : "This number opted out of texts before sending", updatedAt: new Date() })
+        .where(eq(messageDeliveries.id, d.id));
+      return { status: "suppressed" };
+    }
+  } else if (d.recipientPersonId) {
     const [pref] = await tx
       .select()
       .from(commPreferences)

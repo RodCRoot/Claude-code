@@ -225,3 +225,25 @@ Open items for the owner:
 4. Decide which payment methods the hosted pages offer (today the test account offers card, Link, Klarna, Cash App Pay and Amazon Pay) and whether Link should be on at all.
 5. Choose card reader hardware (it must be a model Stripe lists as supporting server-driven payments; the simulated reader used in the check was an S700), order it, register it to a Location, then choose it under Settings > Payments.
 6. Pay one bill and save one card on Stripe's hosted pages by hand in test mode: the one part automation could not do.
+
+## Phone line: Twilio voice and the missed-call text (2026-12-09)
+
+Built because the gym's number is moving from GoHighLevel to the owner's own Twilio account. Call flow chosen by the owner: ring his phone first, then voicemail, and text a caller who was missed. Detail in `docs/modules/crm-messaging.md` under "Phone line (Twilio voice)". Nothing here has run against a real Twilio account or call.
+
+- **FLAG FOR THE LAWYER: the missed-call text is sent without an earlier opt-in.** The basis recorded on every such delivery is `missed_call_reply`: one reply to a call the person just placed to the gym. It is its own category, not marketing, and no other send can use it. Whether this basis is enough under the TCPA and carrier rules, and the exact wording (who is texting, how to opt out), need a lawyer's confirmation. Until the owner ticks the wording as approved it is labelled sample text and go-live readiness blocks while the text is on.
+- The missed-call text is **off by default**. Turning it on is the owner's decision.
+- It is sent **regardless of quiet hours**, because the person called a moment ago. All other messages keep their quiet hours.
+- It is never sent to a number that replied STOP, including a number that is not on file (a number-level flag, reason `sms_stop`, cleared by START), nor to a number belonging to anyone who opted out of texts, nor to a hidden, toll-free, premium or foreign number, nor directly to a minor athlete.
+- At most one text per number per window (default 24 hours), enforced by a database exclusion constraint. A text recorded as "not configured" still uses the window, so a number is not texted twice once texts are switched on.
+- A caller is matched to a person or lead only when exactly one record has that number. Otherwise the call stays unmatched.
+- Settings live in `organizations.settings.phoneLine`. No new capability: `settings.manage` changes the phone line, `crm.manage` sees calls. No new environment variables: voice reuses `SMS_ACCOUNT_SID` and `SMS_AUTH_TOKEN`.
+- Voicemail audio stays in Twilio; the hub stores the recording id and plays it through its own route. Every play is written to the audit log.
+- Migration `0039_voice` ends with two hand-written statements (the exclusion constraint `phone_calls_one_text_back_per_window` and the check `phone_calls_text_back_order`) because drizzle-kit cannot express an exclusion constraint.
+
+Open items for the owner:
+1. Confirm the missed-call text with a lawyer (basis and wording), then tick it as approved and turn it on.
+2. Confirm the text should ignore quiet hours, including for a call at night.
+3. Confirm the ring time (default 20 seconds) is shorter than your own phone's voicemail.
+4. Replace the sample voicemail greeting; decide whether a paid Twilio transcript is wanted.
+5. Decide how long voicemail recordings are kept in Twilio (the hub does not delete them).
+6. Register A2P 10DLC in Twilio before real texts, then follow the setup steps and make the three test calls.

@@ -62,11 +62,16 @@ set up wrongly. Today that is only "The hub sees each visitor's real address" (s
 Email provider variables and `DELIVERY_ENABLED`; an email the provider confirmed as delivered (for
 SMTP, accepted); SMS provider variables or an **attested** "not used"; quiet hours and consent
 settings **attested** as reviewed (the current values are shown next to the tick).
+The phone line (`messages.phone_line`, not blocking): Twilio variables present, a forward-to number
+saved, and at least one call logged. It never claims a call was tested for you.
 
 ### Legal text
 One item per active form template (the published version's `is_sample_text`), a "missing" item when
 there is no waiver or no membership agreement template, one item per built-in wording, the referral
 "How it works" text, and a count of message templates still marked sample.
+The missed-call text (`legal.missed_call_text`): not applicable while the text is off; needs
+attention (and blocks) while it is on and still marked sample. A lawyer should confirm both the
+wording and the basis for sending it; the hub cannot check that this happened.
 
 **The sample marker.** Before this module, sample wording was marked three ways: a column on form
 versions, a column on message templates, and the words "SAMPLE TEXT" inside code constants. It is

@@ -143,6 +143,8 @@ const STAFF = [
   "/settings/newswatch",
   "/settings/security",
   "/settings/integrations",
+  "/settings/phone",
+  "/messages/calls",
   "/settings/jobs",
   "/settings/go-live",
   "/settings/journey",

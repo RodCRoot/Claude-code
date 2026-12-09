@@ -5,6 +5,8 @@ import { Badge, Callout, Card, CardBody, EmptyState, Field, Input, PageHeader, S
 import { requireCap } from "@/lib/auth/viewer";
 import { listInbound, suggestedThreads } from "@/lib/messaging/inbound";
 import { fmt } from "@/lib/time";
+import { latestCallsByNumber } from "@/lib/voice/calls";
+import { parseCallerId } from "@/lib/voice/numbers";
 import { attachInboundAction, dismissInboundAction } from "../actions";
 import { StaffTabs } from "../_components/shared";
 
@@ -19,6 +21,13 @@ export default async function UnmatchedPage({ searchParams }: { searchParams: Pr
   if (!resolved) {
     for (const r of rows) if (r.matchedPersonId && !suggestions.has(r.matchedPersonId)) suggestions.set(r.matchedPersonId, await suggestedThreads(db, v, r.matchedPersonId));
   }
+  // A text from a number that recently called: show the call, and offer its conversation.
+  const calls = await latestCallsByNumber(db, v, rows.filter((r) => r.channel === "sms").map((r) => r.fromAddress));
+  const callFor = (r: (typeof rows)[number]) => {
+    if (r.channel !== "sms") return null;
+    const n = parseCallerId(r.fromAddress);
+    return n.ok ? (calls.get(n.e164) ?? null) : null;
+  };
   return (
     <>
       <PageHeader
@@ -44,7 +53,13 @@ export default async function UnmatchedPage({ searchParams }: { searchParams: Pr
         <EmptyState title={resolved ? "Nothing handled yet" : "No unmatched replies"} />
       ) : (
         <div className="space-y-3">
-          {rows.map((r) => (
+          {rows.map((r) => {
+            const call = callFor(r);
+            const options = [
+              ...(call?.threadId ? [{ id: call.threadId, subject: "The missed call conversation", lastMessageAt: null as Date | null }] : []),
+              ...((r.matchedPersonId && suggestions.get(r.matchedPersonId)) || []).filter((t) => t.id !== call?.threadId),
+            ];
+            return (
             <Card key={r.id}>
               <CardBody>
                 <div className="flex flex-wrap items-center gap-2">
@@ -56,6 +71,24 @@ export default async function UnmatchedPage({ searchParams }: { searchParams: Pr
                 {r.subject ? <p className="mt-1 text-sm font-semibold">{r.subject}</p> : null}
                 <p className="mt-1 whitespace-pre-wrap text-sm">{r.body}</p>
                 {r.reason ? <p className="mt-1 text-xs text-ink-3">Why it&apos;s here: {r.reason}</p> : null}
+                {call ? (
+                  <p className="mt-2 rounded-lg border border-edge bg-surface-2 px-3 py-2 text-xs" data-call-context>
+                    This number called on {fmt(call.startedAt)} ({call.outcome === "voicemail" ? "left a voicemail" : call.outcome === "answered" ? "answered" : "missed call"}).{" "}
+                    <Link href="/messages/calls?view=all" className="underline">
+                      See the call
+                    </Link>
+                    {!r.matchedPersonId ? (
+                      <>
+                        {" "}
+                        or{" "}
+                        <Link href="/people/leads/new" className="underline">
+                          add this caller as a lead
+                        </Link>
+                      </>
+                    ) : null}
+                    .
+                  </p>
+                ) : null}
                 {resolved ? (
                   <p className="mt-2 text-xs text-ink-3">
                     {r.status}
@@ -73,13 +106,13 @@ export default async function UnmatchedPage({ searchParams }: { searchParams: Pr
                   <div className="mt-3 flex flex-wrap items-end gap-3">
                     <ActionForm action={attachInboundAction} className="flex flex-wrap items-end gap-2">
                       <input type="hidden" name="inboundId" value={r.id} />
-                      {r.matchedPersonId && suggestions.get(r.matchedPersonId)?.length ? (
+                      {options.length ? (
                         <Field label="Attach to conversation" htmlFor={`t-${r.id}`}>
                           <Select id={`t-${r.id}`} name="threadId" required defaultValue="">
                             <option value="" disabled>
                               Choose…
                             </option>
-                            {suggestions.get(r.matchedPersonId)!.map((t) => (
+                            {options.map((t) => (
                               <option key={t.id} value={t.id}>
                                 {t.subject}
                                 {t.lastMessageAt ? ` · ${fmt(t.lastMessageAt, "MMM d")}` : ""}
@@ -104,7 +137,8 @@ export default async function UnmatchedPage({ searchParams }: { searchParams: Pr
                 )}
               </CardBody>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
     </>

@@ -7,6 +7,7 @@ import { growthFromSettings } from "@/lib/growth/settings";
 import { FAMILY_RATE_CONFIRM_KEYS, familyRateConfirmed, familyRateSummary, POLICY_FIELDS, policyFromSettings } from "@/lib/membership-policy";
 import { policiesOf } from "@/lib/settings";
 import { fmtDate } from "@/lib/time";
+import { phoneLineFrom } from "@/lib/voice/settings";
 import { catalogStatus } from "@/lib/zenplanner/catalog";
 import { explain, hubFromSnapshot } from "@/lib/zenplanner/reconcile";
 import { ATTESTATIONS, liveAttestations, type Attestation } from "./attestations";
@@ -565,6 +566,31 @@ export async function goLiveReadiness(tx: Tx, v: Viewer, opts: { env?: GoLiveEnv
     attested: attested(reviewed),
     ...attestProps("messaging_rules_reviewed"),
   });
+  // The phone line: read from the settings, the server variables and the call log. Nothing is ticked by hand.
+  const line = phoneLineFrom(settings);
+  const voiceMissing = [!env.smsAccountSid ? "SMS_ACCOUNT_SID" : null, !env.smsAuthToken ? "SMS_AUTH_TOKEN" : null].filter(Boolean) as string[];
+  const callLog = await one(sql`select count(*)::int as n, max(started_at) as last from phone_calls where org_id = ${orgId} and is_demo = false`);
+  const callsSeen = Number(callLog.n ?? 0);
+  const lineUsed = line.forwardEnabled || line.textBackEnabled || callsSeen > 0;
+  const textsReady = smsOn && smsMissing.length === 0;
+  const lineGaps = [
+    voiceMissing.length ? `the phone provider is not connected (missing ${voiceMissing.join(", ")})` : null,
+    !line.forwardEnabled ? (line.forwardTo ? "ringing your own phone first is turned off" : "no number to ring is set") : null,
+    line.textBackEnabled && !textsReady ? "the missed-call text is on but text messages are not connected, so no text goes out" : null,
+    !callsSeen ? "no call has reached the hub yet" : null,
+  ].filter(Boolean) as string[];
+  add({
+    id: "messages.phone_line",
+    section: "messages",
+    title: "The gym phone line is set up",
+    status: !lineUsed && voiceMissing.length ? "not_started" : lineGaps.length ? "attention" : "done",
+    why: "Calls to the gym's number ring the owner's phone first, then go to voicemail, and a missed caller gets one text they can reply to.",
+    detail: lineGaps.length
+      ? `Not finished: ${lineGaps.join("; ")}.`
+      : `Calls ring ${line.forwardTo} for ${line.ringSeconds} seconds, then ${line.voicemailEnabled ? "go to voicemail" : "hear a closing message"}. The missed-call text is ${line.textBackEnabled ? "on" : "off"}. ${plural(callsSeen, "call")} logged, the latest on ${day(callLog.last as string)}.${line.voicemailEnabled && line.greetingIsSample ? " The voicemail greeting is still the sample wording." : ""}`,
+    href: "/settings/phone",
+    hrefLabel: "Settings, Phone line",
+  });
 
   // ------------------------------------------------------------------ Legal text
   const tpls = await tx
@@ -634,6 +660,20 @@ export async function goLiveReadiness(tx: Tx, v: Viewer, opts: { env?: GoLiveEnv
           : "The referral program is on but has no \"How it works\" text.",
     href: "/settings/growth",
     hrefLabel: "Settings, Growth",
+  });
+  add({
+    id: "legal.missed_call_text",
+    section: "legal",
+    title: "Missed-call text message",
+    status: !line.textBackEnabled ? "na" : line.textBackIsSample ? "attention" : "done",
+    why: "It is a text sent to anyone who calls and is not answered, without them having opted in to texts first.",
+    detail: !line.textBackEnabled
+      ? "The missed-call text is off."
+      : line.textBackIsSample
+        ? "The text is still marked as sample wording. Have the gym's lawyer confirm both the wording and the basis for sending it (one reply to a call the person just made, no earlier opt-in), then save it as approved in the phone line settings."
+        : "The text is marked as the gym's own approved wording. The hub cannot check that a lawyer confirmed the basis for sending it.",
+    href: "/settings/phone",
+    hrefLabel: "Settings, Phone line",
   });
   const sampleMsgs = await tx
     .select({ name: messageTemplates.name })

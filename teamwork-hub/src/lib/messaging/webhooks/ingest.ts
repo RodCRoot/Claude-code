@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB, Tx } from "@/db";
 import { messageDeliveries, messagingProviderEvents, undeliverableAddresses } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { normalizeEmail } from "../addresses";
+import { normalizeAddress, normalizeEmail } from "../addresses";
 import { peopleByAddress, receiveInbound, webhookOrg } from "../inbound";
 import { recordConsent } from "../preferences";
 import { parsePostmarkEvent, parsePostmarkInbound, parseSendgridEvents, parseSendgridInbound, parseTwilioSms, PROVIDER, type HookName, type MessagingEvent } from "./adapters";
@@ -173,7 +173,22 @@ export async function applyEvent(tx: Tx, provider: string, ev: MessagingEvent, o
 async function applyKeyword(tx: Tx, orgId: string, keyword: "stop" | "start" | "help", from: string, now: Date): Promise<Outcome> {
   const ppl = await peopleByAddress(tx, orgId, "sms", from);
   if (keyword === "help") return { status: "processed", summary: `HELP from ${ppl.length ? "a known number" : "an unknown number"} — no consent change (the help reply comes from the provider's opt-out settings)` };
-  if (!ppl.length) return { status: "ignored", summary: `${keyword.toUpperCase()} from an unknown number` };
+  // The number itself is remembered too, so a STOP from someone who is not on file (for example a
+  // caller who got a missed-call text) is still honoured. START lifts it again.
+  const addr = normalizeAddress("sms", from);
+  const active = addr
+    ? and(eq(undeliverableAddresses.orgId, orgId), eq(undeliverableAddresses.channel, "sms"), eq(undeliverableAddresses.address, addr), eq(undeliverableAddresses.reason, "sms_stop"), isNull(undeliverableAddresses.clearedAt))
+    : null;
+  if (active && keyword === "start") await tx.update(undeliverableAddresses).set({ clearedAt: now }).where(active);
+  if (!ppl.length) {
+    if (!active || !addr) return { status: "ignored", summary: `${keyword.toUpperCase()} from an unknown number` };
+    if (keyword === "stop") {
+      const [has] = await tx.select({ id: undeliverableAddresses.id }).from(undeliverableAddresses).where(active).limit(1);
+      if (!has) await tx.insert(undeliverableAddresses).values({ orgId, channel: "sms", address: addr, reason: "sms_stop", provider: "twilio", detail: "Replied STOP", createdAt: now });
+      return { status: "processed", summary: "STOP from a number that is not on file: the number is flagged and will not be texted" };
+    }
+    return { status: "processed", summary: "START from a number that is not on file: any STOP flag on the number was lifted" };
+  }
   let changed = 0;
   for (const p of ppl) {
     const r = await recordConsent(tx, {

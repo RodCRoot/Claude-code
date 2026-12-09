@@ -122,6 +122,79 @@ All endpoints are `POST {APP_URL}/api/webhooks/messaging/<hook>`; append `?org=<
 
 Hard bounces / complaints flag the address in `undeliverable_addresses` (one active flag per org + channel + address); a complaint also opts that person out of email (`source = email_complaint`). Soft bounces are recorded and ignored. Staff clear a flag from the person's Communication card once the family fixes the address.
 
+## Phone line (Twilio voice)
+
+What the owner chose: a call to the gym's number rings his own phone first; if nobody answers, the caller reaches voicemail; and a caller who was missed gets one automatic text whose reply lands in the hub's conversations.
+
+**Status: verified locally with signed fixtures only. It has never run against a real Twilio account or a real phone call.** See "Not verified" below.
+
+### Routes
+
+| Route | Who | What |
+|---|---|---|
+| `/settings/phone` | `settings.manage` (owner, admin) | On/off, number to ring, ring seconds, voicemail and greeting, missed-call text and its wording, repeat window, and the exact addresses to paste into Twilio |
+| `/messages/calls` | `crm.manage` (owner, admin, operations) | Missed calls and voicemails, newest first, with views To do, Handled and All calls; mark handled |
+| `GET /api/calls/<id>/recording` | `crm.manage`, same organization | Fetches the voicemail audio from Twilio on the server and streams it. The Twilio address and credentials never reach the browser |
+| `POST /api/webhooks/voice/<hook>` | Twilio (signed) | `incoming`, `dial-result`, `recording`, `transcription`, `status` |
+
+Coaches, guardians, athletes and the kiosk see none of this. Call conversations carry no athlete, so a coach's athlete scope never includes them.
+
+### What happens on a call
+
+1. **A call comes in** (`incoming`). The call is logged (`phone_calls`, one row per organization and CallSid). If forwarding is on and a number is set, Twilio is told to ring it for the configured seconds (5 to 60, default 20). If forwarding is off or no number is set, the caller goes straight to voicemail. If voicemail is also off, the caller hears a short closing message and the call ends. A call *from* the forward-to number is never forwarded back to it.
+2. **The ring ends** (`dial-result`). `DialCallStatus=completed` means someone picked up: the call is logged as answered and nothing else happens. Anything else (no answer, busy, failed, cancelled) logs a missed call, raises a staff task for the default lead owner, queues the text (if it is on and allowed) and plays the greeting followed by a recording of up to 2 minutes.
+3. **A voicemail is left** (`recording`). The recording id and length are attached and the call becomes a voicemail. A written transcript (`transcription`) is attached if the owner turned that on.
+4. **Safety net** (`status`). If Twilio reports the call ended and the hub never heard the ring result (for example the caller hung up while it was ringing), the call is logged as missed. The text for such a call waits 60 seconds and is cancelled if an "answered" notice arrives in that time.
+
+Every hook checks Twilio's signature with `SMS_AUTH_TOKEN` against `APP_URL` plus the path and query, exactly like the text message hook. Unsigned or wrongly signed requests are refused (401) and listed in `messaging_provider_events`; without the token the hook answers 503. Every hook is safe to receive twice: a repeat changes nothing and creates no second task or text.
+
+Who called: the number is matched with the same helper the text hook uses (last 10 digits). A person or lead is attached **only when exactly one** matches. Two or more matches, or none, leave the call unmatched with a note saying why. Nobody is ever matched by name.
+
+### The missed-call text
+
+- Sent through the normal text channel and outbox (`message_deliveries`, job `messaging.deliver`). It honours `DELIVERY_ENABLED` and `DELIVERY_TEST_RECIPIENTS`, and when texts are not configured the delivery is recorded as `not_configured`. It is never shown as sent when it was not.
+- Its own category: the delivery row carries `basis = "missed_call_reply"` and the audit log gets `voice.text_back_queued`. It is not marketing and does not use the marketing consent path. No other send can use this basis, and consent rules for every other message are unchanged.
+- **Never sent** when: the feature is off; the caller hid their number; the number is not a normal United States or Canada number (toll-free, premium, short or foreign numbers are skipped); the number replied STOP at any time, including a number that is not on file; any person in the organization with that number has opted out of texts; the number is flagged undeliverable; the number belongs to a minor athlete (minors are not texted directly); the call came from the gym's own number or the forward-to number.
+- **At most one per number per window** (1 to 168 hours, default 24). This is enforced in the database by an exclusion constraint on `phone_calls`, not only in code, so two calls arriving at the same moment still produce one text.
+- **Sent regardless of quiet hours.** The person called a moment ago, so an immediate reply is expected. This is a deliberate choice recorded in `DECISIONS.md`.
+- **Off by default**, and the built-in wording is labelled sample text until the owner ticks "This text is our own approved wording". Go-live readiness blocks on it while the text is on and still sample.
+- The reason a text was not sent is shown on the call in the Calls list.
+
+Replies: the text is a normal provider-accepted delivery, so the existing inbound rules thread a reply from a known person or lead into that conversation. A reply (or any text) from a number that is not on file goes to the existing Unmatched replies queue, where the call is shown next to it ("This number called on ...") with links to the call and to the existing add-a-lead form. No new lead form was built.
+
+### Twilio setup (owner, once the number has ported)
+
+1. In the Twilio console, note the Account SID and Auth Token. On the server set `SMS_PROVIDER=twilio`, `SMS_ACCOUNT_SID`, `SMS_AUTH_TOKEN`, `SMS_FROM` (the gym's number in the form `+1...`) and make sure `APP_URL` is the hub's public https address. No new variables are needed for voice.
+2. Open `/settings/phone`. Enter the number to ring, the ring seconds (shorter than your own phone's voicemail, or your phone's voicemail picks up and the call counts as answered), the greeting and, if wanted, the missed-call text. Save.
+3. In Twilio: Phone Numbers, Manage, Active numbers, open the gym's number.
+   - Voice configuration, "A call comes in": Webhook, HTTP POST, the first address shown on `/settings/phone` (`{APP_URL}/api/webhooks/voice/incoming?org=<slug>`).
+   - Voice configuration, "Call status changes": HTTP POST, the second address (`.../voice/status?org=<slug>`).
+   - Messaging configuration, "A message comes in": Webhook, HTTP POST, the third address (`.../messaging/twilio-sms?org=<slug>`). Keep Advanced Opt-Out on.
+4. Texting from a local number in the United States needs an approved A2P 10DLC brand and campaign in Twilio before carriers deliver texts. Describe the missed-call reply in the campaign. This is done in Twilio, not in the hub.
+5. Set `DELIVERY_ENABLED=true` only when ready to send real texts. Until then use `DELIVERY_TEST_RECIPIENTS` so every text goes to your own phone.
+6. Test with a real phone: call and answer; call and let it ring out, then leave a voicemail; reply to the text. Check `/messages/calls`, play the recording, and check the reply arrived under Messages.
+
+Costs: Twilio charges for the number, for each inbound call minute, for the forwarded leg to your phone, for recording storage, for transcription if it is on, and for each text. See Twilio pricing; the hub shows no prices.
+
+### Known limits
+
+- Answered calls are logged as answered, with no audio. Only voicemails are recorded.
+- No AI answering, no menu ("press 1"), no business hours schedule, no ringing several phones.
+- Voicemail audio stays in Twilio. The hub stores only the recording id and plays it through its own checked route. Deleting a recording is done in Twilio.
+- Picture messages are still dropped; only the text of a reply arrives.
+- The transcript comes from Twilio, in English only, and can contain mistakes.
+- A text that could not be sent because texts were not configured still uses up that number's window.
+- Text back is limited to United States and Canada numbers.
+- The greeting is read by Twilio's text-to-speech voice; a recorded greeting in the owner's own voice is not supported yet.
+
+### Not verified (needs a real Twilio account and call)
+
+- That Twilio still calls the ring-result address when the caller hangs up during ringing (the `status` safety net covers it if not).
+- The exact timing and fields of the forwarded leg's "answered" notice, and `answerOnBridge` behaviour.
+- The recording download address and whether Twilio answers it with a redirect.
+- That your phone's own voicemail does not pick up before the ring time ends.
+- Real delivery of the text, and A2P registration.
+
 ## Known gaps vs PushPress Grow / Zen Planner
 
 - No delivery-receipt webhooks (`delivered` for email/SMS) and no Twilio failure callbacks (e.g. error 21610 for numbers that blocked us outside a STOP reply).

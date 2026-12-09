@@ -34,6 +34,7 @@ export const moduleSeeds: [string, (ctx: SeedCtx) => Promise<void>][] = [
   ["journey", (ctx) => import("./journey").then((m) => m.seedJourney(ctx))], // last: runs the real generator for its own synthetic members (after documents, community)
   ["signup", (ctx) => import("./signup").then((m) => m.seedSignup(ctx))], // sample membership agreement template only
   ["signup-demo", (ctx) => import("./signup").then((m) => m.seedSignupDemoFlow(ctx))], // OPT-IN (see HISTORY_SEEDS): one open sign-up at the first step, for the demo and the a11y sweep
+  ["voice-demo", (ctx) => import("./voice").then((m) => m.seedVoiceDemo(ctx))], // OPT-IN (see HISTORY_SEEDS): a few sample calls for the Calls list; after crm
 ];
 
 /**
@@ -42,4 +43,4 @@ export const moduleSeeds: [string, (ctx: SeedCtx) => Promise<void>][] = [
  * when a test names them in `modules`, but NOT in the default test seed, so other modules'
  * fixtures and counts stay as they were.
  */
-export const HISTORY_SEEDS = ["scoreboard", "checkins", "newswatch", "signup-demo"];
+export const HISTORY_SEEDS = ["scoreboard", "checkins", "newswatch", "signup-demo", "voice-demo"];
