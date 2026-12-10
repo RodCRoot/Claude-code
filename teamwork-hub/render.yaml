@@ -12,8 +12,12 @@
 #   - Auto-deploy off: every deploy is a deliberate "Manual Deploy" click
 #   - No custom domain: never point the Teamwork domain at staging
 #
+#   - One service runs the web server and the job worker together (scripts/staging-start.sh), and
+#     uploads live on a small mounted disk. Production should use separate services and an S3 bucket
+#     (see docs/DEPLOY.md); staging does not, so it needs no storage account.
+#
 # Values marked `sync: false` are prompted for once when the Blueprint is created; secrets are
-# never written in this file.
+# never written in this file. APP_URL is taken from Render's own RENDER_EXTERNAL_URL at start.
 
 databases:
   - name: teamwork-hub-staging-db
@@ -40,11 +44,9 @@ envVarGroups:
       - key: SMS_PROVIDER
         value: none
       - key: STORAGE_BACKEND
-        value: s3
-      - key: S3_SSE
-        value: AES256
-      - key: S3_PREFIX
-        value: staging
+        value: local
+      - key: STORAGE_DIR
+        value: /app/.storage
       - key: SENTRY_ENVIRONMENT
         value: staging
       - key: SENTRY_TRACES_SAMPLE_RATE
@@ -59,6 +61,7 @@ services:
     rootDir: teamwork-hub
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    dockerCommand: /app/scripts/staging-start.sh
     region: ohio
     plan: 0.5c-512mb
     numInstances: 1
@@ -67,6 +70,10 @@ services:
     preDeployCommand: pnpm db:migrate
     autoDeployTrigger: "off"
     maxShutdownDelaySeconds: 30
+    disk:
+      name: teamwork-hub-staging-files
+      mountPath: /app/.storage
+      sizeGB: 1
     envVars:
       - fromGroup: teamwork-hub-staging-shared
       - key: DATABASE_URL
@@ -75,80 +82,13 @@ services:
           property: connectionString
       - key: SESSION_SECRET
         generateValue: true
-      - key: APP_URL # e.g. https://teamwork-hub-staging.onrender.com (no trailing slash)
-        sync: false
       - key: STAGING_BASIC_AUTH_USER
-        sync: false
-      - key: STAGING_BASIC_AUTH_PASSWORD # 16+ characters
-        sync: false
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_REGION
-        sync: false
-      - key: S3_ENDPOINT # leave empty for AWS S3
-        sync: false
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: SENTRY_DSN # optional; leave empty to keep Sentry off
-        sync: false
+        value: teamwork
+      - key: STAGING_BASIC_AUTH_PASSWORD # generated; read it in the Render dashboard
+        generateValue: true
       - key: STRIPE_SECRET_KEY # sk_test_… only
-        sync: false
-      - key: STRIPE_WEBHOOK_SECRET
         sync: false
       - key: STRIPE_PUBLISHABLE_KEY # pk_test_… only
         sync: false
-      - key: PAYPAL_CLIENT_ID # sandbox app
-        sync: false
-      - key: PAYPAL_CLIENT_SECRET
-        sync: false
-      - key: PAYPAL_WEBHOOK_ID
-        sync: false
-      - key: HAWKIN_REFRESH_TOKEN # optional
-        sync: false
-
-  - type: worker
-    name: teamwork-hub-staging-worker
-    runtime: docker
-    rootDir: teamwork-hub
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    dockerCommand: pnpm jobs:work
-    region: ohio
-    plan: 0.5c-512mb
-    numInstances: 1
-    autoDeployTrigger: "off"
-    maxShutdownDelaySeconds: 60
-    envVars:
-      - fromGroup: teamwork-hub-staging-shared
-      - key: DATABASE_URL
-        fromDatabase:
-          name: teamwork-hub-staging-db
-          property: connectionString
-      # Same values as the web service (Render cannot copy a generated value across services):
-      # paste the web service's SESSION_SECRET here when prompted.
-      - key: SESSION_SECRET
-        sync: false
-      - key: APP_URL
-        sync: false
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_REGION
-        sync: false
-      - key: S3_ENDPOINT
-        sync: false
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: SENTRY_DSN
-        sync: false
-      - key: STRIPE_SECRET_KEY
-        sync: false
-      - key: PAYPAL_CLIENT_ID
-        sync: false
-      - key: PAYPAL_CLIENT_SECRET
-        sync: false
-      - key: HAWKIN_REFRESH_TOKEN # optional
+      - key: STRIPE_WEBHOOK_SECRET
         sync: false

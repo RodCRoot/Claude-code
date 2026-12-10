@@ -63,9 +63,10 @@ COPY --chown=node:node drizzle ./drizzle
 # mounted disk at STORAGE_DIR.
 RUN rm -rf .next/cache && mkdir -p /app/.storage && chown node:node /app/.storage
 
-USER node
+# No `USER node` here on purpose: scripts/docker-entrypoint.sh starts as root only to hand a mounted
+# disk to `node`, then drops to `node` for the actual command.
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-ENTRYPOINT ["/usr/bin/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/scripts/docker-entrypoint.sh"]
 CMD ["sh", "-c", "exec node_modules/.bin/next start -p ${PORT:-3000} -H ${HOSTNAME:-0.0.0.0}"]
