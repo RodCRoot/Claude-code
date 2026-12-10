@@ -69,7 +69,6 @@ services:
     # Applies pending migrations (idempotent) before the new version receives traffic.
     preDeployCommand: pnpm db:migrate
     autoDeployTrigger: "off"
-    maxShutdownDelaySeconds: 30
     disk:
       name: teamwork-hub-staging-files
       mountPath: /app/.storage
