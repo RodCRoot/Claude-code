@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { requireViewer } from "@/lib/auth/viewer";
 import { formToObject, safeAction, type ActionState } from "@/lib/actions";
-import { markAfterCheckReviewed, saveAfterCheck } from "@/lib/anywhere/after-check";
+import { markAfterCheckReviewed, markWeekReviewed, saveAfterCheck } from "@/lib/anywhere/after-check";
 import { AFTER_CHECK } from "@/lib/anywhere/after-check-questions";
 import { confirmLink, discardLinkPreview, refreshLinkNow, removeLink, setLinkEventKind, stageLink, stageReplacement, updateLink } from "@/lib/anywhere/calendar-links";
 import { saveCalendarSettings, setWeeklyTarget } from "@/lib/anywhere/calendar-settings";
@@ -92,9 +92,17 @@ export const saveAfterCheckAction = safeAction(async (_p: ActionState, fd: FormD
 
 export const reviewAfterCheckAction = safeAction(async (_p: ActionState, fd: FormData) => {
   const v = await requireViewer();
-  await db.transaction((tx) => markAfterCheckReviewed(tx, v, String(fd.get("checkId") ?? "")));
+  const note = fd.get("note");
+  const changed = await db.transaction((tx) => markAfterCheckReviewed(tx, v, String(fd.get("checkId") ?? ""), new Date(), { note: typeof note === "string" ? note : null }));
   refresh();
-  return { ok: true };
+  return { ok: true, message: changed ? "Marked reviewed." : "Already reviewed." };
+});
+
+export const reviewWeekAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const { marked } = await db.transaction((tx) => markWeekReviewed(tx, v, formToObject(fd)));
+  refresh();
+  return { ok: true, message: marked === 0 ? "Nothing was waiting for that week." : `${plural(marked, "check")} marked reviewed.` };
 });
 
 export const setWeeklyTargetAction = safeAction(async (_p: ActionState, fd: FormData) => {

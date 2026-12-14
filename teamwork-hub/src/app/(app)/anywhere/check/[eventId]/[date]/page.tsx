@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
+import { ReviewedLine } from "@/components/anywhere/activity-cards";
 import { AfterCheckForm } from "@/components/anywhere/after-check-form";
 import { longDay } from "@/components/anywhere/calendar-cards";
 import { Badge, Callout, Card, CardBody, CardHeader } from "@/components/ui";
@@ -85,6 +86,12 @@ export default async function AfterCheckPage({ params, searchParams }: { params:
       {t.state === "too_old" ? <Callout tone="info">This was more than 30 days ago, so it can no longer be answered or changed.</Callout> : null}
       {t.state === "not_allowed" ? (
         <Callout tone="info">{a === undefined ? "This check is not shared with this account." : `${t.firstName} answers this from their own login. You can read what was sent below.`}</Callout>
+      ) : null}
+
+      {a?.review ? (
+        <Callout tone="info" className="mb-4">
+          <ReviewedLine review={a.review} tz={tz} className="text-sm!" />
+        </Callout>
       ) : null}
 
       {t.state === "open" ? (

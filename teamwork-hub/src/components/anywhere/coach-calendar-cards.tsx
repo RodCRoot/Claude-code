@@ -10,6 +10,7 @@ import { orgCalendarSettings } from "@/lib/anywhere/calendar-settings";
 import { anywhereAccess, EVENT_KIND_LABEL } from "@/lib/anywhere/common";
 import { AuthzError, can, type Viewer } from "@/lib/authz/policy";
 import { addDaysYmd, fmtDate, localYmd } from "@/lib/time";
+import { ReviewedLine } from "./activity-cards";
 import { AgendaList, RecommendationsCard } from "./calendar-cards";
 
 /**
@@ -41,9 +42,19 @@ function Flags({ h }: { h: AfterCheckHistoryRow }) {
 /** Training, On Your Own: new after-activity checks for the coach's own athletes. */
 export async function AfterCheckReviewCard({ viewer }: { viewer: Viewer }) {
   const queue = await afterCheckReviewQueue(db, viewer, { limit: 30 });
+  const { settings } = await orgCalendarSettings(db, viewer.orgId);
+  const stale = queue.filter((c) => c.stale).length;
   return (
     <Card id="after-checks">
-      <CardHeader title="After-activity checks to review" kicker={`Outside practices, games and workouts · ${queue.length} new`} />
+      <CardHeader
+        title="After-activity checks to review"
+        kicker={`Outside practices, games and workouts · ${queue.length} new${stale ? ` · ${stale} waiting more than ${settings.afterCheck.reviewStaleDays} day${settings.afterCheck.reviewStaleDays === 1 ? "" : "s"}` : ""}`}
+        action={
+          <Link href="/training/anywhere/workload" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline">
+            Workload board
+          </Link>
+        }
+      />
       <CardBody>
         {queue.length === 0 ? (
           <p className="text-sm text-ink-3">Nothing waiting.</p>
@@ -71,6 +82,12 @@ export async function AfterCheckReviewCard({ viewer }: { viewer: Viewer }) {
                     ) : c.loggedAs === "staff" ? (
                       <Badge>Entered by staff</Badge>
                     ) : null}
+                    {c.stale ? (
+                      <Badge variant="yellow">
+                        <span aria-hidden>! </span>Waiting since {fmtDate(c.answeredAt)}
+                        {settings.saved ? "" : " (sample limit)"}
+                      </Badge>
+                    ) : null}
                     <Flags h={c} />
                   </div>
                   {notes(c).map((n) => (
@@ -79,9 +96,13 @@ export async function AfterCheckReviewCard({ viewer }: { viewer: Viewer }) {
                     </p>
                   ))}
                 </div>
-                <ActionForm action={reviewAfterCheckAction}>
+                <ActionForm action={reviewAfterCheckAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="checkId" value={c.id} />
-                  <SubmitButton variant="secondary" size="sm" pendingText="...">
+                  <label className="sr-only" htmlFor={`rq-note-${c.id}`}>
+                    Note to {c.athleteName} about {c.title}, {fmtDate(c.date)} (optional)
+                  </label>
+                  <Input id={`rq-note-${c.id}`} name="note" maxLength={300} placeholder="Note to the athlete (optional)" className="h-11 w-56 text-base" />
+                  <SubmitButton variant="secondary" size="sm" className="h-11!" pendingText="...">
                     Mark reviewed<span className="sr-only">: {c.athleteName}, {c.title}, {fmtDate(c.date)}</span>
                   </SubmitButton>
                 </ActionForm>
@@ -90,7 +111,7 @@ export async function AfterCheckReviewCard({ viewer }: { viewer: Viewer }) {
           </ul>
         )}
         <p className="mt-2 text-xs text-ink-3">
-          Minutes and effort that were not given stay unknown, never zero. Body answers show only for athletes whose health information you may see. A sharp pain report also opens the usual review task. These are the athlete&apos;s own words; they are not a diagnosis.
+          A check is marked reviewed only when you press the button; your first name and the date are then shown to the athlete and family, with the note if you write one. Minutes and effort that were not given stay unknown, never zero. Body answers show only for athletes whose health information you may see. A sharp pain report also opens the usual review task. These are the athlete&apos;s own words; they are not a diagnosis.
         </p>
       </CardBody>
     </Card>
@@ -152,7 +173,15 @@ export async function AthleteCalendarCards({ viewer, athleteId }: { viewer: View
 
         {access.canSeeTraining ? (
           <Card>
-            <CardHeader title="Recent after-activity checks" kicker="Last 30 days" />
+            <CardHeader
+              title="Recent after-activity checks"
+              kicker="Last 30 days"
+              action={
+                <Link href={`/training/anywhere/workload/${athleteId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline">
+                  All activity
+                </Link>
+              }
+            />
             <CardBody>
               {history.length === 0 ? (
                 <p className="text-sm text-ink-3">No checks sent in the last 30 days.</p>
@@ -183,6 +212,7 @@ export async function AthleteCalendarCards({ viewer, athleteId }: { viewer: View
                           <span className="font-semibold">{n.k}:</span> {n.v}
                         </p>
                       ))}
+                      <ReviewedLine review={h.review} tz={tz} />
                     </li>
                   ))}
                 </ul>

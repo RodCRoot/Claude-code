@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/db";
 import {
@@ -10,6 +10,7 @@ import {
   anywhereSportLogs,
   athletes,
   bodyRegionReports,
+  people,
   tasks,
   users,
   type AfterCheckParticipated,
@@ -143,7 +144,7 @@ export async function saveAfterCheck(tx: Tx, v: Viewer, raw: unknown, now = new 
   const [priorLog] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.eventId, e.id), eq(anywhereSportLogs.occurrenceDate, input.occurrenceDate), eq(anywhereSportLogs.orgId, v.orgId)));
   const [a] = await tx.select({ isDemo: athletes.isDemo }).from(athletes).where(and(eq(athletes.id, e.athleteId), eq(athletes.orgId, v.orgId)));
   const kind = e.kind as LoggableEventKind;
-  const base = { kind, title: eventLabel(e).slice(0, 120), questionSetVersion: AFTER_CHECK_VERSION, loggedBy: v.userId, loggedAs: sections.as, coachNote: input.coachNote ?? null, updatedAt: now, reviewedAt: null, reviewedBy: null };
+  const base = { kind, title: eventLabel(e).slice(0, 120), questionSetVersion: AFTER_CHECK_VERSION, loggedBy: v.userId, loggedAs: sections.as, coachNote: input.coachNote ?? null, updatedAt: now, reviewedAt: null, reviewedBy: null, reviewNote: null };
 
   type Answers = Omit<typeof anywhereAfterChecks.$inferInsert, "orgId" | "athleteId" | "eventId" | "occurrenceDate" | "isDemo" | "id" | "createdAt">;
   let values: Answers;
@@ -220,6 +221,8 @@ export type AfterCheckAnswers = {
   playedRating: number | null;
   coachNote: string | null;
   loggedAs: "athlete" | "guardian" | "staff";
+  /** Set only when a staff member marked this check reviewed. */
+  review: CheckReview | null;
   /** undefined = the viewer may not see health answers. */
   health: { hurt: boolean | null; soreness: number | null; fatigue: number | null; spot: { view: "front" | "back"; region: string; side: string; type: "ache" | "sharp"; level: number } | null } | undefined;
 };
@@ -286,6 +289,7 @@ export async function afterCheckTarget(tx: Tx, v: Viewer, eventId: string, date:
         playedRating: row?.playedRating ?? null,
         coachNote: row?.coachNote ?? null,
         loggedAs: row?.loggedAs ?? "athlete",
+        review: row ? reviewOf(row, await reviewerFirstNames(tx, v.orgId, [row.reviewedBy])) : null,
         health: canSeeHealth ? { hurt: row?.hurt ?? null, soreness: row?.soreness ?? null, fatigue: row?.fatigue ?? null, spot } : undefined,
       };
     }
@@ -374,13 +378,41 @@ export type AfterCheckHistoryRow = {
   coachNote: string | null;
   loggedAs: "athlete" | "guardian" | "staff";
   reviewedAt: Date | null;
+  /**
+   * Set only when a staff member marked the check reviewed (never by opening a page, never by a
+   * job). `by` is the reviewer's first name.
+   */
+  review: CheckReview | null;
   createdAt: Date;
+  /** When the answers shown here were sent (a changed check counts from the change). */
+  answeredAt: Date;
   /** undefined = the viewer may not see health answers for this athlete. */
   health: { hurt: boolean | null; soreness: number | null; fatigue: number | null; sharp: boolean } | undefined;
 };
 
+export type CheckReview = { at: Date; by: string; note: string | null };
+
+/** First names of the staff who reviewed, for "Reviewed by <first name>". Falls back to the account name without a title. */
+export async function reviewerFirstNames(tx: Tx, orgId: string, userIds: readonly (string | null)[]): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter((x): x is string => !!x))];
+  if (!ids.length) return new Map();
+  const rows = await tx
+    .select({ id: users.id, display: users.displayName, first: people.firstName, preferred: people.preferredName })
+    .from(users)
+    .leftJoin(people, eq(people.id, users.personId))
+    .where(and(eq(users.orgId, orgId), inArray(users.id, ids)));
+  return new Map(rows.map((r) => [r.id, r.preferred ?? r.first ?? (r.display.replace(/^coach\s+/i, "").split(/\s+/)[0] || "a coach")]));
+}
+
+/** Pure: the review of one check row, or null. A row with no reviewer is never shown as reviewed. */
+export function reviewOf(r: Pick<AfterCheckRow, "reviewedAt" | "reviewedBy" | "reviewNote">, names: ReadonlyMap<string, string>): CheckReview | null {
+  if (!r.reviewedAt || !r.reviewedBy) return null;
+  return { at: r.reviewedAt, by: names.get(r.reviewedBy) ?? "a coach", note: r.reviewNote };
+}
+
 async function toHistory(tx: Tx, orgId: string, rows: AfterCheckRow[], health: (athleteId: string) => boolean): Promise<AfterCheckHistoryRow[]> {
   if (!rows.length) return [];
+  const reviewers = await reviewerFirstNames(tx, orgId, rows.map((r) => r.reviewedBy));
   const logIds = rows.map((r) => r.sportLogId).filter((x): x is string => !!x);
   const logs = logIds.length
     ? await tx
@@ -414,7 +446,9 @@ async function toHistory(tx: Tx, orgId: string, rows: AfterCheckRow[], health: (
       coachNote: r.coachNote,
       loggedAs: r.loggedAs,
       reviewedAt: r.reviewedAt,
+      review: reviewOf(r, reviewers),
       createdAt: r.createdAt,
+      answeredAt: r.updatedAt,
       health: health(r.athleteId) ? { hurt: r.hurt, soreness: r.soreness, fatigue: r.fatigue, sharp: !!r.bodyReportId && sharp.has(r.bodyReportId) } : undefined,
     };
   });
@@ -455,34 +489,86 @@ export function afterCheckTrends(rows: readonly Pick<AfterCheckHistoryRow, "date
     .sort((a, b) => b.weekStart.localeCompare(a.weekStart) || a.kind.localeCompare(b.kind));
 }
 
-export type ReviewQueueRow = AfterCheckHistoryRow & { athleteName: string; loggedByName: string | null };
+export type ReviewQueueRow = AfterCheckHistoryRow & { athleteName: string; loggedByName: string | null; /** Waiting longer than the configured number of days. Shown first. */ stale: boolean };
 
-/** Coach review queue: new after-activity checks for athletes in the viewer's training scope. Staff only. */
-export async function afterCheckReviewQueue(tx: Tx, v: Viewer, opts: { includeReviewed?: boolean; limit?: number; now?: Date } = {}): Promise<ReviewQueueRow[]> {
+/**
+ * Coach review queue: after-activity checks for athletes in the viewer's training scope. Staff
+ * only. Checks that have waited longer than the configured number of days come first (longest
+ * wait first), then the rest, newest first. Reading the queue never marks anything reviewed.
+ */
+export async function afterCheckReviewQueue(tx: Tx, v: Viewer, opts: { includeReviewed?: boolean; limit?: number; now?: Date; athleteId?: string } = {}): Promise<ReviewQueueRow[]> {
   if (!isStaff(v)) throw new AuthzError();
   const scope = await accessibleAthleteIds(tx, v, "training.read");
-  const rows = await tx
+  const now = opts.now ?? new Date();
+  const limit = opts.limit ?? 30;
+  const { settings, tz } = await orgCalendarSettings(tx, v.orgId);
+  const staleBefore = new Date(now.getTime() - settings.afterCheck.reviewStaleDays * 86_400_000);
+  const base = and(eq(anywhereAfterChecks.orgId, v.orgId), athleteScopeFilter(scope, anywhereAfterChecks.athleteId), opts.athleteId ? eq(anywhereAfterChecks.athleteId, opts.athleteId) : undefined);
+  const staleRows = await tx
     .select()
     .from(anywhereAfterChecks)
-    .where(and(eq(anywhereAfterChecks.orgId, v.orgId), athleteScopeFilter(scope, anywhereAfterChecks.athleteId), opts.includeReviewed ? undefined : isNull(anywhereAfterChecks.reviewedAt)))
-    .orderBy(desc(anywhereAfterChecks.createdAt))
-    .limit(opts.limit ?? 30);
-  const { tz } = await orgCalendarSettings(tx, v.orgId);
-  const today = localYmd(opts.now ?? new Date(), tz);
+    .where(and(base, isNull(anywhereAfterChecks.reviewedAt), lt(anywhereAfterChecks.updatedAt, staleBefore)))
+    .orderBy(asc(anywhereAfterChecks.updatedAt), asc(anywhereAfterChecks.id))
+    .limit(limit);
+  const staleIds = new Set(staleRows.map((r) => r.id));
+  const recent = await tx
+    .select()
+    .from(anywhereAfterChecks)
+    .where(and(base, opts.includeReviewed ? undefined : isNull(anywhereAfterChecks.reviewedAt)))
+    .orderBy(desc(anywhereAfterChecks.updatedAt), desc(anywhereAfterChecks.id))
+    .limit(limit + staleRows.length);
+  const rows = [...staleRows, ...recent.filter((r) => !staleIds.has(r.id))].slice(0, limit);
+  const today = localYmd(now, tz);
   const healthOk = new Map<string, boolean>();
   for (const id of new Set(rows.map((r) => r.athleteId))) healthOk.set(id, (await athleteCapabilities(tx, v, id, { today })).has("health.read"));
   const names = await athleteNames(tx, v.orgId, rows.map((r) => r.athleteId));
   const parentIds = [...new Set(rows.filter((r) => r.loggedAs === "guardian" && r.loggedBy).map((r) => r.loggedBy!))];
   const parents = parentIds.length ? await tx.select({ id: users.id, name: users.displayName }).from(users).where(and(eq(users.orgId, v.orgId), inArray(users.id, parentIds))) : [];
   const history = await toHistory(tx, v.orgId, rows, (id) => healthOk.get(id) === true);
-  return history.map((h, i) => ({ ...h, athleteName: names.get(h.athleteId) ?? "Athlete", loggedByName: h.loggedAs === "guardian" ? (parents.find((p) => p.id === rows[i].loggedBy)?.name ?? null) : null }));
+  return history.map((h, i) => ({ ...h, athleteName: names.get(h.athleteId) ?? "Athlete", loggedByName: h.loggedAs === "guardian" ? (parents.find((p) => p.id === rows[i].loggedBy)?.name ?? null) : null, stale: staleIds.has(h.id) }));
 }
 
-export async function markAfterCheckReviewed(tx: Tx, v: Viewer, checkId: string, now = new Date()) {
-  const [c] = await tx.select().from(anywhereAfterChecks).where(and(eq(anywhereAfterChecks.id, checkId), eq(anywhereAfterChecks.orgId, v.orgId)));
+export const reviewNoteInput = z.preprocess((x) => (typeof x === "string" && x.trim() === "" ? null : x), z.string().trim().max(300, "Keep the note to 300 characters").nullable().optional());
+
+/**
+ * A staff member marks one check reviewed, with an optional short note to the athlete. This is
+ * the ONLY way a check becomes reviewed: it needs a signed-in staff member who may write training
+ * for that athlete, and it stores who and when. Opening a page, a scheduled job or a seed without
+ * a staff actor never sets it. Changing the answers afterwards clears the review (saveAfterCheck).
+ */
+export async function markAfterCheckReviewed(tx: Tx, v: Viewer, checkId: string, now = new Date(), opts: { note?: string | null } = {}): Promise<boolean> {
+  if (!isStaff(v)) throw new AuthzError();
+  const note = reviewNoteInput.parse(opts.note) ?? null;
+  const [c] = await tx.select().from(anywhereAfterChecks).where(and(eq(anywhereAfterChecks.id, checkId), eq(anywhereAfterChecks.orgId, v.orgId))).for("update");
   if (!c) throw new AuthzError();
   await requireOnAthlete(tx, v, c.athleteId, "training.write");
-  if (c.reviewedAt) return;
-  await tx.update(anywhereAfterChecks).set({ reviewedAt: now, reviewedBy: v.userId }).where(eq(anywhereAfterChecks.id, c.id));
-  await audit(tx, actorOf(v), "anywhere.after_check.review", "anywhere_after_check", c.id, { summary: `Reviewed the after-activity check for ${EVENT_KIND_LABEL[c.kind].toLowerCase()} on ${c.occurrenceDate}` });
+  // Already reviewed and nothing new to say: leave the first reviewer and time as they are.
+  if (c.reviewedAt && (note === null || note === c.reviewNote)) return false;
+  await tx.update(anywhereAfterChecks).set({ reviewedAt: now, reviewedBy: v.userId, reviewNote: note ?? c.reviewNote }).where(eq(anywhereAfterChecks.id, c.id));
+  await audit(tx, actorOf(v), "anywhere.after_check.review", "anywhere_after_check", c.id, {
+    summary: `Reviewed the after-activity check for ${EVENT_KIND_LABEL[c.kind].toLowerCase()} on ${c.occurrenceDate}${note ? " and left a note for the athlete" : ""}`,
+  });
+  return true;
+}
+
+export const reviewWeekInput = z.object({ athleteId: z.string().uuid(), weekStart: ymd, note: reviewNoteInput });
+
+/**
+ * "Mark all for this athlete this week": every unreviewed check of that athlete whose event day
+ * falls in the Monday-to-Sunday week. Each one is marked and audited on its own. A note, when
+ * given, goes on the newest check of the week only, so the athlete reads it once.
+ */
+export async function markWeekReviewed(tx: Tx, v: Viewer, raw: unknown, now = new Date()): Promise<{ marked: number }> {
+  if (!isStaff(v)) throw new AuthzError();
+  const input = reviewWeekInput.parse(raw);
+  await requireOnAthlete(tx, v, input.athleteId, "training.write");
+  const weekStart = startOfWeekYmd(input.weekStart);
+  const rows = await tx
+    .select({ id: anywhereAfterChecks.id })
+    .from(anywhereAfterChecks)
+    .where(and(eq(anywhereAfterChecks.orgId, v.orgId), eq(anywhereAfterChecks.athleteId, input.athleteId), isNull(anywhereAfterChecks.reviewedAt), gte(anywhereAfterChecks.occurrenceDate, weekStart), lte(anywhereAfterChecks.occurrenceDate, addDaysYmd(weekStart, 6))))
+    .orderBy(desc(anywhereAfterChecks.occurrenceDate), desc(anywhereAfterChecks.updatedAt));
+  let marked = 0;
+  for (const [i, r] of rows.entries()) if (await markAfterCheckReviewed(tx, v, r.id, now, { note: i === 0 ? input.note : null })) marked++;
+  return { marked };
 }

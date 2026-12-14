@@ -21,6 +21,7 @@ CREATE TABLE "anywhere_after_checks" (
 	"logged_as" text DEFAULT 'athlete' NOT NULL,
 	"reviewed_at" timestamp with time zone,
 	"reviewed_by" uuid,
+	"review_note" text,
 	"is_demo" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -107,4 +108,5 @@ ALTER TABLE "anywhere_after_checks" ADD CONSTRAINT "anywhere_after_checks_logged
 ALTER TABLE "anywhere_after_checks" ADD CONSTRAINT "anywhere_after_checks_text_ck" CHECK (("went_well" IS NULL OR char_length("went_well") <= 300) AND ("improve" IS NULL OR char_length("improve") <= 300) AND ("coach_note" IS NULL OR char_length("coach_note") <= 300));--> statement-breakpoint
 ALTER TABLE "anywhere_after_checks" ADD CONSTRAINT "anywhere_after_checks_absent_ck" CHECK ("participated" = 'yes' OR ("sport_log_id" IS NULL AND "played_rating" IS NULL AND "soreness" IS NULL AND "fatigue" IS NULL AND "hurt" IS NULL AND "body_report_id" IS NULL AND "went_well" IS NULL AND "improve" IS NULL));--> statement-breakpoint
 ALTER TABLE "anywhere_after_checks" ADD CONSTRAINT "anywhere_after_checks_spot_ck" CHECK ("body_report_id" IS NULL OR "hurt" IS TRUE);--> statement-breakpoint
-ALTER TABLE "anywhere_training_targets" ADD CONSTRAINT "anywhere_training_targets_ck" CHECK ("weekly_sessions" BETWEEN 0 AND 14);
+ALTER TABLE "anywhere_training_targets" ADD CONSTRAINT "anywhere_training_targets_ck" CHECK ("weekly_sessions" BETWEEN 0 AND 14);--> statement-breakpoint
+ALTER TABLE "anywhere_after_checks" ADD CONSTRAINT "anywhere_after_checks_review_ck" CHECK (("reviewed_at" IS NULL AND "reviewed_by" IS NULL AND "review_note" IS NULL) OR ("reviewed_at" IS NOT NULL AND "reviewed_by" IS NOT NULL AND ("review_note" IS NULL OR char_length("review_note") BETWEEN 1 AND 300)));

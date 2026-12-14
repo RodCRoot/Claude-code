@@ -1,5 +1,5 @@
 {
-  "id": "12949ce4-0e97-4dc9-9d7a-41ceb8da3c87",
+  "id": "8cec3421-6675-4d61-a87c-312319f754a1",
   "prevId": "6d0c2e6f-8bae-4a51-80ba-97a052ca4d7e",
   "version": "7",
   "dialect": "postgresql",
@@ -20912,6 +20912,12 @@
         "reviewed_by": {
           "name": "reviewed_by",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "review_note": {
+          "name": "review_note",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

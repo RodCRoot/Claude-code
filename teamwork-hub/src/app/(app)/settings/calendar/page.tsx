@@ -73,6 +73,13 @@ export default async function CalendarSettingsPage() {
             <Field label="Show on Athlete Home for (hours)" htmlFor="cs-window" hint="After that, the check can still be answered from the calendar for up to 30 days.">
               <Input id="cs-window" name="windowHours" type="number" min={1} max={168} defaultValue={a.windowHours} required className="max-w-40" />
             </Field>
+            <Field
+              label="Put a check at the top of the coach queue after it has waited (days)"
+              htmlFor="cs-stale"
+              hint={`An answered check no coach has reviewed after this many days is shown first and marked as waiting.${s.saved ? "" : " Sample value until you save."}`}
+            >
+              <Input id="cs-stale" name="reviewStaleDays" type="number" min={1} max={30} defaultValue={a.reviewStaleDays} required className="max-w-40" />
+            </Field>
             <fieldset className="space-y-2 rounded-lg border border-edge p-3">
               <legend className="px-1 text-sm font-semibold">Reminder message</legend>
               <label className="flex min-h-11 items-start gap-2 text-sm">

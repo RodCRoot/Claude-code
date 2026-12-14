@@ -368,6 +368,8 @@ export const anywhereAfterChecks = pgTable(
     loggedAs: text("logged_as").$type<"athlete" | "guardian" | "staff">().notNull().default("athlete"),
     reviewedAt: ts("reviewed_at"),
     reviewedBy: uuid("reviewed_by").references(() => users.id),
+    /** Optional short note from the reviewing coach to the athlete. Only ever set together with reviewedAt. */
+    reviewNote: text("review_note"),
     isDemo: isDemo(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

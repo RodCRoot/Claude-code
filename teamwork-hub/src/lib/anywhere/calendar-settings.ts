@@ -37,6 +37,8 @@ export type AfterCheckSettings = {
   reminderSms: boolean;
   reminderSubject: string;
   reminderBody: string;
+  /** An unreviewed check that has waited longer than this many days is shown first in the coach queue. */
+  reviewStaleDays: number;
 };
 
 export type CalendarSettings = { rules: RecommendationRules; afterCheck: AfterCheckSettings; /** False until an owner or admin saves: everything shown is a sample value. */ saved: boolean; /** True while the reminder wording is still the sample text. */ reminderTextIsSample: boolean };
@@ -46,7 +48,7 @@ export const SAMPLE_REMINDER_BODY = "Hi {first_name}, how did {activities} go fo
 
 export const DEFAULT_CALENDAR_SETTINGS: Omit<CalendarSettings, "saved" | "reminderTextIsSample"> = {
   rules: { primerLift: true, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 },
-  afterCheck: { windowHours: 48, reminderOn: false, reminderEmail: false, reminderSms: false, reminderSubject: SAMPLE_REMINDER_SUBJECT, reminderBody: SAMPLE_REMINDER_BODY },
+  afterCheck: { windowHours: 48, reminderOn: false, reminderEmail: false, reminderSms: false, reminderSubject: SAMPLE_REMINDER_SUBJECT, reminderBody: SAMPLE_REMINDER_BODY, reviewStaleDays: 3 },
 };
 
 const int = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : fallback);
@@ -64,6 +66,7 @@ export function calendarSettingsOf(settings: Record<string, unknown> | null | un
     reminderSms: a.reminderSms === true,
     reminderSubject: text(a.reminderSubject, 120, d.afterCheck.reminderSubject),
     reminderBody: text(a.reminderBody, 600, d.afterCheck.reminderBody),
+    reviewStaleDays: int(a.reviewStaleDays, 1, 30, d.afterCheck.reviewStaleDays),
   };
   return {
     rules: {
@@ -92,6 +95,8 @@ export const calendarSettingsInput = z.object({
   maxDaysInARow: z.coerce.number({ message: "Enter days" }).int("Whole days").min(1).max(14),
   weeklyTarget: z.coerce.number({ message: "Enter sessions" }).int("Whole sessions").min(0).max(7),
   windowHours: z.coerce.number({ message: "Enter hours" }).int("Whole hours").min(1).max(168),
+  /** Left out by an older form: the value on file stays. */
+  reviewStaleDays: z.preprocess((x) => (x === "" || x == null ? undefined : x), z.coerce.number({ message: "Enter days" }).int("Whole days").min(1, "1 to 30 days").max(30, "1 to 30 days").optional()),
   reminderOn: checkbox,
   reminderEmail: checkbox,
   reminderSms: checkbox,
@@ -111,7 +116,7 @@ export async function saveCalendarSettings(tx: Tx, v: Viewer, raw: unknown): Pro
   const before = calendarSettingsOf(org.settings as Record<string, unknown>);
   const stored = {
     rules: { primerLift: input.primerLift, minGapHours: input.minGapHours, maxDaysInARow: input.maxDaysInARow, weeklyTarget: input.weeklyTarget },
-    afterCheck: { windowHours: input.windowHours, reminderOn: input.reminderOn, reminderEmail: input.reminderEmail, reminderSms: input.reminderSms, reminderSubject: input.reminderSubject, reminderBody: input.reminderBody },
+    afterCheck: { windowHours: input.windowHours, reminderOn: input.reminderOn, reminderEmail: input.reminderEmail, reminderSms: input.reminderSms, reminderSubject: input.reminderSubject, reminderBody: input.reminderBody, reviewStaleDays: input.reviewStaleDays ?? before.afterCheck.reviewStaleDays },
   };
   await tx.update(organizations).set({ settings: { ...org.settings, anywhereCalendar: stored } }).where(eq(organizations.id, v.orgId));
   const after = calendarSettingsOf({ anywhereCalendar: stored });

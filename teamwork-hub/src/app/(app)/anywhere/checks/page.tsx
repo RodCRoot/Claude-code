@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db } from "@/db";
+import { ReviewedLine } from "@/components/anywhere/activity-cards";
 import { longDay } from "@/components/anywhere/calendar-cards";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, Table, Td, Th } from "@/components/ui";
 import { afterCheckHistory, afterCheckTrends, openAfterChecks } from "@/lib/anywhere/after-check";
@@ -168,6 +169,7 @@ export default async function ChecksPage({ searchParams }: { searchParams: Promi
                       <Th align="right">Effort</Th>
                       {showHealth ? <Th>Body</Th> : null}
                       <Th>Notes</Th>
+                      <Th>Coach</Th>
                       <Th>
                         <span className="sr-only">Open</span>
                       </Th>
@@ -204,6 +206,9 @@ export default async function ChecksPage({ searchParams }: { searchParams: Promi
                               {x}
                             </span>
                           ))}
+                        </Td>
+                        <Td className="min-w-40">
+                          <ReviewedLine review={h.review} tz={tz} />
                         </Td>
                         <Td>
                           {h.eventId ? (
