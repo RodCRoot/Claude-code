@@ -23,14 +23,18 @@ export class TokenDecryptError extends Error {
   }
 }
 
-/** Parse CALENDAR_TOKEN_KEY (base64 of exactly 32 bytes) and derive the AES key. */
-export function deriveTokenKey(base64Key: string | undefined | null): Buffer {
+/**
+ * Parse CALENDAR_TOKEN_KEY (base64 of exactly 32 bytes) and derive the AES key.
+ * `info` separates keys by purpose: another feature that stores secrets under the same
+ * CALENDAR_TOKEN_KEY passes its own label and gets a different key.
+ */
+export function deriveTokenKey(base64Key: string | undefined | null, info: string = HKDF_INFO): Buffer {
   if (!base64Key) throw new TokenKeyError("CALENDAR_TOKEN_KEY is not set.");
   const trimmed = base64Key.trim();
   if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(trimmed)) throw new TokenKeyError("CALENDAR_TOKEN_KEY must be base64.");
   const raw = Buffer.from(trimmed.replace(/-/g, "+").replace(/_/g, "/"), "base64");
   if (raw.length !== 32) throw new TokenKeyError("CALENDAR_TOKEN_KEY must decode to exactly 32 bytes (openssl rand -base64 32).");
-  return Buffer.from(hkdfSync("sha256", raw, Buffer.alloc(0), HKDF_INFO, 32));
+  return Buffer.from(hkdfSync("sha256", raw, Buffer.alloc(0), info, 32));
 }
 
 export function tokenKeyValid(base64Key: string | undefined | null): boolean {

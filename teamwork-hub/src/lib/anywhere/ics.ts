@@ -13,8 +13,9 @@ import { actorOf, anywhereAccess, orgAnywhere } from "./common";
  *
  * It is a plain text scan: nothing in the file is fetched, followed, included or executed.
  * URL, ATTACH, ALARM, ORGANIZER, ATTENDEE, DESCRIPTION and every other property are ignored. Only
- * UID, SUMMARY, LOCATION, DTSTART, DTEND, DURATION, RRULE (weekly only), STATUS and RECURRENCE-ID
- * of VEVENT blocks are read, each cut to a fixed length. Hard limits below; anything over them is
+ * UID, SUMMARY, LOCATION, DTSTART, DTEND, DURATION, RRULE (weekly only), EXDATE, STATUS and
+ * RECURRENCE-ID of VEVENT blocks are read, each cut to a fixed length. The same reader is used for
+ * an uploaded file and for the text of a linked calendar (src/lib/anywhere/calendar-links.ts). Hard limits below; anything over them is
  * rejected with a message the family can act on.
  */
 export const ICS_MAX_BYTES = 256 * 1024;
@@ -22,6 +23,8 @@ export const ICS_MAX_LINES = 20_000;
 export const ICS_MAX_EVENTS = 200;
 const MAX_LINE = 2_000;
 const MAX_TEXT = 120;
+/** Removed days kept per repeating event (EXDATE). More than this are ignored. */
+const MAX_EXDATES = 100;
 
 export class IcsError extends Error {
   constructor(message: string) {
@@ -90,11 +93,18 @@ function parseDuration(v: string): number | null {
   return min > 0 ? min : null;
 }
 
-/** A guess the family can change after import. Never uses anything but the event's own title. */
+/**
+ * A guess the family can change after import. Never uses anything but the event's own title.
+ * Order matters: a tournament first, then words that only a private session uses, then team
+ * practice words, then school weight-room words, then the general "training" and "workout".
+ */
 export function guessKind(summary: string | null): SeasonEventKind {
   const s = (summary ?? "").toLowerCase();
   if (/\btournament|tourney|invitational|showcase\b/.test(s)) return "tournament";
-  if (/\bpractice|training|workout|walk-?through|film\b/.test(s)) return "practice";
+  if (/\b(private|lessons?|1[- ]?on[- ]?1|one[- ]on[- ]one|personal train\w*|(hitting|pitching|skills|shooting|goalie|position|speed) coach)\b/.test(s)) return "private_training";
+  if (/\bpractice|walk-?through|film\b/.test(s)) return "practice";
+  if (/\b(weights?|lift|lifting|weight ?room|strength|s&c|conditioning)\b|\bschool (workout|training)/.test(s)) return "school_workout";
+  if (/\btraining|workout\b/.test(s)) return "practice";
   if (/\btravel|bus|flight|depart/.test(s)) return "travel";
   if (/\brest|off day|day off\b/.test(s)) return "rest";
   return "game";
@@ -110,7 +120,18 @@ function hashKey(s: string): string {
  * Parse calendar text into events clipped to a season. Pure: no I/O of any kind.
  * Throws IcsError for input that is not a calendar or is over a limit.
  */
-export function parseIcs(text: string, opts: { tz?: string; seasonStart: string; seasonEnd: string }): IcsParseResult {
+export function parseIcs(
+  text: string,
+  opts: {
+    tz?: string;
+    seasonStart: string;
+    seasonEnd: string;
+    /** Decides each event's kind from its title. Default: `guessKind`. */
+    kindFor?: (title: string | null) => SeasonEventKind;
+    /** Said when events fall outside the dates. Default speaks of the season. */
+    outsideWarning?: string;
+  },
+): IcsParseResult {
   const tz = opts.tz ?? DEFAULT_TZ;
   if (text.length > ICS_MAX_BYTES) throw new IcsError("That file is too large. Calendar files can be up to 256 KB.");
   const body = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).trimStart();
@@ -126,8 +147,10 @@ export function parseIcs(text: string, opts: { tz?: string; seasonStart: string;
   const warnings = new Set<string>();
   const warn = (m: string) => void warnings.add(m);
   const stack: string[] = [];
-  let cur: Record<string, { value: string; params: Record<string, string> }> | null = null;
-  const blocks: Record<string, { value: string; params: Record<string, string> }>[] = [];
+  type Prop = { value: string; params: Record<string, string> };
+  let cur: Record<string, Prop> | null = null;
+  const blocks: Record<string, Prop>[] = [];
+  const exdatesOf = new Map<Record<string, Prop>, Prop[]>();
   let sawEnd = false;
   for (const full of lines) {
     const line = full.length > MAX_LINE ? full.slice(0, MAX_LINE) : full;
@@ -159,11 +182,19 @@ export function parseIcs(text: string, opts: { tz?: string; seasonStart: string;
     }
     // Only properties directly inside a VEVENT are read (alarms and time zone blocks are skipped).
     if (!cur || stack.length !== 2) continue;
-    if (!["UID", "SUMMARY", "LOCATION", "DTSTART", "DTEND", "DURATION", "RRULE", "STATUS", "RECURRENCE-ID"].includes(name) || cur[name]) continue;
+    const isExdate = name === "EXDATE";
+    if (!isExdate && (!["UID", "SUMMARY", "LOCATION", "DTSTART", "DTEND", "DURATION", "RRULE", "STATUS", "RECURRENCE-ID"].includes(name) || cur[name])) continue;
     const params: Record<string, string> = {};
     for (const p of head.slice(1, 6)) {
       const eq = p.indexOf("=");
       if (eq > 0) params[p.slice(0, eq).trim().toUpperCase()] = p.slice(eq + 1).trim().slice(0, 80);
+    }
+    if (isExdate) {
+      // EXDATE may repeat and may list several values on one line. Bounded like everything else.
+      const list = exdatesOf.get(cur) ?? [];
+      exdatesOf.set(cur, list);
+      for (const part of value.slice(0, MAX_LINE).split(",")) if (list.length < MAX_EXDATES) list.push({ value: part, params });
+      continue;
     }
     cur[name] = { value: value.slice(0, MAX_LINE), params };
   }
@@ -225,8 +256,18 @@ export function parseIcs(text: string, opts: { tz?: string; seasonStart: string;
     }
     if (startsOn > endsOn || startsOn < opts.seasonStart || endsOn > opts.seasonEnd) {
       skipped++;
-      warn("Events outside the season dates were skipped.");
+      warn(opts.outsideWarning ?? "Events outside the season dates were skipped.");
       continue;
+    }
+    let skipDates: string[] | undefined;
+    const exdates = exdatesOf.get(b);
+    if (weekdays && exdates?.length) {
+      const days = new Set<string>();
+      for (const x of exdates) {
+        const w = parseWhen(x.value, x.params, tz, warn);
+        if (w && w.date >= startsOn && w.date <= endsOn) days.add(w.date);
+      }
+      if (days.size) skipDates = [...days].sort();
     }
     const rawUid = cleanText(b.UID?.value, 200);
     const uid = rawUid ?? `no-uid-${hashKey(`${start.date}|${start.time ?? ""}|${title ?? ""}`)}`;
@@ -235,7 +276,7 @@ export function parseIcs(text: string, opts: { tz?: string; seasonStart: string;
       continue;
     }
     seen.add(uid);
-    events.push({ uid, kind: guessKind(title), title, location: cleanText(b.LOCATION?.value), weekdays, startsOn, endsOn, startTimeLocal: start.time, durationMinutes: duration });
+    events.push({ uid, kind: (opts.kindFor ?? guessKind)(title), title, location: cleanText(b.LOCATION?.value), weekdays, startsOn, endsOn, startTimeLocal: start.time, durationMinutes: duration, ...(skipDates ? { skipDates } : {}) });
   }
   events.sort((a, b) => a.startsOn.localeCompare(b.startsOn) || (a.startTimeLocal ?? "").localeCompare(b.startTimeLocal ?? ""));
   return { events, warnings: [...warnings], skipped };
@@ -301,17 +342,23 @@ export async function importStaged(tx: Tx, v: Viewer, importId: string): Promise
   const { row, season } = await stagedById(tx, v, importId);
   if (row.status !== "staged") throw new UserError("That upload was already handled. Upload the file again to re-import.");
   const { tz } = await orgAnywhere(tx, v.orgId);
-  const existing = new Map((await tx.select({ id: anywhereSeasonEvents.id, uid: anywhereSeasonEvents.icsUid }).from(anywhereSeasonEvents).where(eq(anywhereSeasonEvents.seasonId, season.id))).filter((e) => e.uid).map((e) => [e.uid!, e.id]));
+  const existing = new Map(
+    (await tx.select({ id: anywhereSeasonEvents.id, uid: anywhereSeasonEvents.icsUid, skipDates: anywhereSeasonEvents.skipDates }).from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.seasonId, season.id), eq(anywhereSeasonEvents.orgId, v.orgId))))
+      .filter((e) => e.uid)
+      .map((e) => [e.uid!, e]),
+  );
   let added = 0;
   let updated = 0;
   for (const e of row.events.slice(0, ICS_MAX_EVENTS)) {
     const values = { kind: e.kind, title: e.title, location: e.location, weekdays: e.weekdays, startsOn: e.startsOn, endsOn: e.endsOn, startTimeLocal: e.startTimeLocal, durationMinutes: e.durationMinutes, timezone: tz };
-    const id = existing.get(e.uid);
-    if (id) {
-      await tx.update(anywhereSeasonEvents).set(values).where(eq(anywhereSeasonEvents.id, id));
+    const prior = existing.get(e.uid);
+    if (prior) {
+      // Days the family removed by hand stay removed; days the file removes are added to them.
+      const skipDates = [...new Set([...prior.skipDates, ...(e.skipDates ?? [])])].sort().slice(-200);
+      await tx.update(anywhereSeasonEvents).set({ ...values, skipDates }).where(eq(anywhereSeasonEvents.id, prior.id));
       updated++;
     } else {
-      await tx.insert(anywhereSeasonEvents).values({ orgId: v.orgId, seasonId: season.id, athleteId: season.athleteId, ...values, icsUid: e.uid, createdBy: v.userId, isDemo: season.isDemo });
+      await tx.insert(anywhereSeasonEvents).values({ orgId: v.orgId, seasonId: season.id, athleteId: season.athleteId, ...values, skipDates: e.skipDates ?? [], icsUid: e.uid, createdBy: v.userId, isDemo: season.isDemo });
       added++;
     }
   }

@@ -1,14 +1,14 @@
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/db";
-import { SEASON_EVENT_KINDS, activitySessions, anywhereSeasonEvents, anywhereSeasons, anywhereSportLogs, athletes, type SeasonEventKind } from "@/db/schema";
+import { SEASON_EVENT_KINDS, activitySessions, anywhereAfterChecks, anywhereCalendarLinks, anywhereSeasonEvents, anywhereSeasons, anywhereSportLogs, athletes, type AfterCheckParticipated, type SeasonEventKind } from "@/db/schema";
 import { accessibleAthleteIds, athleteScopeFilter, AuthzError, isStaff, type Viewer } from "@/lib/authz/policy";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/actions";
 import { seriesOccurrences } from "@/lib/scheduling/recurrence";
 import { addDaysYmd, daysBetween, isoWeekday, localYmd, todayLocal } from "@/lib/time";
 import { athleteNames } from "@/lib/training/common";
-import { actorOf, anywhereAccess, EVENT_KIND_LABEL, optText, orgAnywhere, ymd } from "./common";
+import { actorOf, anywhereAccess, EVENT_KIND_LABEL, isLoggableKind, optText, orgAnywhere, ymd } from "./common";
 
 export type Season = typeof anywhereSeasons.$inferSelect;
 export type SeasonEvent = typeof anywhereSeasonEvents.$inferSelect;
@@ -114,6 +114,10 @@ export async function addEvent(tx: Tx, v: Viewer, raw: unknown): Promise<SeasonE
 export async function removeEvent(tx: Tx, v: Viewer, eventId: string, date?: string | null): Promise<Season> {
   const [e] = await tx.select().from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.id, eventId), eq(anywhereSeasonEvents.orgId, v.orgId)));
   if (!e) throw new AuthzError("Event not found.");
+  if (!e.seasonId) {
+    await requireSeasonEdit(tx, v, e.athleteId);
+    throw new UserError("This event comes from a linked calendar. Change it in that calendar and it will update here, or remove the link.");
+  }
   const season = await seasonForEdit(tx, v, e.seasonId);
   if (date && e.weekdays) {
     if (!ymd.safeParse(date).success) throw new UserError("Use a valid date.");
@@ -127,7 +131,10 @@ export async function removeEvent(tx: Tx, v: Viewer, eventId: string, date?: str
 
 export type Occurrence = {
   eventId: string;
-  seasonId: string;
+  /** The season the family typed in, or null for an event from a linked calendar. */
+  seasonId: string | null;
+  /** The linked calendar the event came from, or null. */
+  linkId: string | null;
   kind: SeasonEventKind;
   title: string | null;
   opponent: string | null;
@@ -141,7 +148,7 @@ export type Occurrence = {
   weekly: boolean;
 };
 
-type EventShape = Pick<SeasonEvent, "id" | "seasonId" | "kind" | "title" | "opponent" | "location" | "weekdays" | "startsOn" | "endsOn" | "startTimeLocal" | "durationMinutes" | "timezone" | "skipDates">;
+type EventShape = Pick<SeasonEvent, "id" | "seasonId" | "kind" | "title" | "opponent" | "location" | "weekdays" | "startsOn" | "endsOn" | "startTimeLocal" | "durationMinutes" | "timezone" | "skipDates"> & { calendarLinkId?: string | null };
 
 /**
  * Pure: the occurrences of one event between two local dates (inclusive). Timed events go through
@@ -151,7 +158,7 @@ type EventShape = Pick<SeasonEvent, "id" | "seasonId" | "kind" | "title" | "oppo
 export function eventOccurrences(e: EventShape, fromYmd: string, toYmd: string): Occurrence[] {
   const weekdays = e.weekdays ?? [isoWeekday(e.startsOn)];
   const skip = new Set(e.skipDates);
-  const base = { eventId: e.id, seasonId: e.seasonId, kind: e.kind, title: e.title, opponent: e.opponent, location: e.location, durationMinutes: e.durationMinutes, weekly: !!e.weekdays };
+  const base = { eventId: e.id, seasonId: e.seasonId, linkId: e.calendarLinkId ?? null, kind: e.kind, title: e.title, opponent: e.opponent, location: e.location, durationMinutes: e.durationMinutes, weekly: !!e.weekdays };
   if (e.startTimeLocal) {
     return seriesOccurrences({ weekdays, startTimeLocal: e.startTimeLocal, durationMinutes: e.durationMinutes ?? 0, timezone: e.timezone, startsOn: e.startsOn, endsOn: e.endsOn }, fromYmd, toYmd)
       .filter((o) => !skip.has(o.date))
@@ -181,11 +188,14 @@ export async function seasonsForAthlete(tx: Tx, v: Viewer, athleteId: string): P
 
 export type SportLogView = { durationMinutes: number | null; rpe: number | null };
 export type CalendarItem = Occurrence & {
+  /** The season's team name, or the label of the linked calendar. */
   teamName: string;
-  /** Can this occurrence take a duration + RPE log (practice, game, tournament)? */
+  /** Can this occurrence take an after-activity check (practice, game, tournament, private training, school workout)? */
   loggable: boolean;
   /** undefined = the viewer may not see load data; null = not logged; otherwise the log. */
   log: SportLogView | null | undefined;
+  /** The "Did you take part?" answer of the after-activity check. undefined = may not see; null = no check yet. */
+  checked: AfterCheckParticipated | null | undefined;
 };
 
 /** Every occurrence for one athlete between two local dates, with log status the viewer may see. */
@@ -193,11 +203,12 @@ export async function calendarForAthlete(tx: Tx, v: Viewer, athleteId: string, f
   const access = await anywhereAccess(tx, v, athleteId);
   if (!access?.canSeeSeason) throw new AuthzError();
   const rows = await tx
-    .select({ e: anywhereSeasonEvents, team: anywhereSeasons.teamName })
+    .select({ e: anywhereSeasonEvents, team: anywhereSeasons.teamName, link: anywhereCalendarLinks.label })
     .from(anywhereSeasonEvents)
-    .innerJoin(anywhereSeasons, eq(anywhereSeasons.id, anywhereSeasonEvents.seasonId))
+    .leftJoin(anywhereSeasons, eq(anywhereSeasons.id, anywhereSeasonEvents.seasonId))
+    .leftJoin(anywhereCalendarLinks, eq(anywhereCalendarLinks.id, anywhereSeasonEvents.calendarLinkId))
     .where(and(eq(anywhereSeasonEvents.orgId, v.orgId), eq(anywhereSeasonEvents.athleteId, athleteId), lte(anywhereSeasonEvents.startsOn, toYmd), gte(anywhereSeasonEvents.endsOn, fromYmd)));
-  const teams = new Map(rows.map((r) => [r.e.id, r.team]));
+  const teams = new Map(rows.map((r) => [r.e.id, r.team ?? r.link ?? ""]));
   const occ = sortOccurrences(rows.flatMap((r) => eventOccurrences(r.e, fromYmd, toYmd)));
   const logs = new Map<string, SportLogView>();
   if (access.canSeeTraining && occ.length) {
@@ -208,10 +219,64 @@ export async function calendarForAthlete(tx: Tx, v: Viewer, athleteId: string, f
       .where(and(eq(anywhereSportLogs.orgId, v.orgId), eq(anywhereSportLogs.athleteId, athleteId), gte(anywhereSportLogs.occurrenceDate, fromYmd), lte(anywhereSportLogs.occurrenceDate, toYmd)));
     for (const l of lr) if (l.eventId) logs.set(`${l.eventId}:${l.date}`, { durationMinutes: l.min, rpe: l.rpe });
   }
-  return occ.map((o) => ({ ...o, teamName: teams.get(o.eventId) ?? "", loggable: LOGGABLE.includes(o.kind), log: access.canSeeTraining ? logs.get(`${o.eventId}:${o.date}`) ?? null : undefined }));
+  const checks = new Map<string, AfterCheckParticipated>();
+  if (access.canSeeTraining && occ.length) {
+    const cr = await tx
+      .select({ eventId: anywhereAfterChecks.eventId, date: anywhereAfterChecks.occurrenceDate, participated: anywhereAfterChecks.participated })
+      .from(anywhereAfterChecks)
+      .where(and(eq(anywhereAfterChecks.orgId, v.orgId), eq(anywhereAfterChecks.athleteId, athleteId), gte(anywhereAfterChecks.occurrenceDate, fromYmd), lte(anywhereAfterChecks.occurrenceDate, toYmd)));
+    for (const c of cr) if (c.eventId) checks.set(`${c.eventId}:${c.date}`, c.participated);
+  }
+  return occ.map((o) => ({
+    ...o,
+    teamName: teams.get(o.eventId) ?? "",
+    loggable: isLoggableKind(o.kind),
+    log: access.canSeeTraining ? logs.get(`${o.eventId}:${o.date}`) ?? null : undefined,
+    checked: access.canSeeTraining ? checks.get(`${o.eventId}:${o.date}`) ?? null : undefined,
+  }));
 }
 
-const LOGGABLE: SeasonEventKind[] = ["practice", "game", "tournament"];
+/** How an event kind is filed in the load tables. Source is always "sport" (logged from My Season). */
+export function loadKindsFor(kind: SeasonEventKind): { sportLogKind: "practice" | "game" | "private_training" | "school_workout"; activityKind: "practice" | "game" | "training" } {
+  if (kind === "practice") return { sportLogKind: "practice", activityKind: "practice" };
+  if (kind === "private_training") return { sportLogKind: "private_training", activityKind: "training" };
+  if (kind === "school_workout") return { sportLogKind: "school_workout", activityKind: "training" };
+  return { sportLogKind: "game", activityKind: "game" };
+}
+
+export const eventLabel = (e: Pick<SeasonEvent, "kind" | "title" | "opponent">) => e.title ?? (e.opponent ? `${EVENT_KIND_LABEL[e.kind]} vs ${e.opponent}` : EVENT_KIND_LABEL[e.kind]);
+
+/**
+ * The one load row for an event day: insert it, or update it in place when it exists. Callers
+ * have already checked access. Used by `logSport` and by the after-activity check, so both write
+ * the same `activity_sessions` row (source "sport") and nothing is stored twice.
+ */
+export async function upsertEventLoad(
+  tx: Tx,
+  v: Viewer,
+  input: { event: SeasonEvent; occurrenceDate: string; durationMinutes: number; rpe: number },
+): Promise<{ status: "applied" | "updated"; activitySessionId: string; sportLogId: string; load: number }> {
+  const e = input.event;
+  const load = input.durationMinutes * input.rpe;
+  const { sportLogKind, activityKind } = loadKindsFor(e.kind);
+  const [existing] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.eventId, e.id), eq(anywhereSportLogs.occurrenceDate, input.occurrenceDate), eq(anywhereSportLogs.orgId, v.orgId)));
+  if (existing) {
+    await tx.update(activitySessions).set({ durationMinutes: input.durationMinutes, sessionRpe: input.rpe }).where(and(eq(activitySessions.id, existing.activitySessionId), eq(activitySessions.orgId, v.orgId)));
+    await audit(tx, actorOf(v), "anywhere.sport.log_update", "activity_session", existing.activitySessionId, { summary: `Updated ${sportLogKind} log: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU` });
+    return { status: "updated", activitySessionId: existing.activitySessionId, sportLogId: existing.id, load };
+  }
+  const [a] = await tx.select({ isDemo: athletes.isDemo }).from(athletes).where(and(eq(athletes.id, e.athleteId), eq(athletes.orgId, v.orgId)));
+  const [act] = await tx
+    .insert(activitySessions)
+    .values({ orgId: v.orgId, athleteId: e.athleteId, activityDate: input.occurrenceDate, kind: activityKind, durationMinutes: input.durationMinutes, sessionRpe: input.rpe, notes: `Sport: ${eventLabel(e)}`.slice(0, 300), enteredBy: v.userId, source: "sport", isDemo: a?.isDemo ?? false })
+    .returning({ id: activitySessions.id });
+  const [log] = await tx
+    .insert(anywhereSportLogs)
+    .values({ orgId: v.orgId, athleteId: e.athleteId, eventId: e.id, occurrenceDate: input.occurrenceDate, kind: sportLogKind, clientKey: `event:${e.id}:${input.occurrenceDate}`, activitySessionId: act.id, loggedBy: v.userId, isDemo: a?.isDemo ?? false })
+    .returning({ id: anywhereSportLogs.id });
+  await audit(tx, actorOf(v), "anywhere.sport.log", "activity_session", act.id, { summary: `Logged ${sportLogKind}: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU (source sport)` });
+  return { status: "applied", activitySessionId: act.id, sportLogId: log.id, load };
+}
 
 /** The season that covers `today`, if any (the one ending soonest when seasons overlap). */
 export async function activeSeason(tx: Tx, v: Viewer, athleteId: string, today = todayLocal()): Promise<Season | null> {
@@ -257,39 +322,28 @@ export async function logSport(tx: Tx, v: Viewer, raw: unknown, now = new Date()
   const load = input.durationMinutes * input.rpe;
   const [a] = await tx.select({ isDemo: athletes.isDemo }).from(athletes).where(eq(athletes.id, input.athleteId));
 
-  let kind: "practice" | "game";
-  let label: string;
-  let key: string;
   if (input.eventId) {
     const [e] = await tx.select().from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.id, input.eventId), eq(anywhereSeasonEvents.orgId, v.orgId), eq(anywhereSeasonEvents.athleteId, input.athleteId)));
     if (!e) throw new AuthzError("Event not found.");
-    if (!LOGGABLE.includes(e.kind)) throw new UserError("Only practices, games and tournaments can be logged.");
+    if (!isLoggableKind(e.kind)) throw new UserError("Only practices, games, tournaments, private training and school workouts can be logged.");
     if (!eventOccurrences(e, input.occurrenceDate, input.occurrenceDate).length) throw new UserError("That event is not on that day.");
-    kind = e.kind === "practice" ? "practice" : "game";
-    label = e.title ?? (e.opponent ? `${EVENT_KIND_LABEL[e.kind]} vs ${e.opponent}` : EVENT_KIND_LABEL[e.kind]);
-    key = `event:${e.id}:${input.occurrenceDate}`;
-    const [existing] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.eventId, e.id), eq(anywhereSportLogs.occurrenceDate, input.occurrenceDate)));
-    if (existing) {
-      await tx.update(activitySessions).set({ durationMinutes: input.durationMinutes, sessionRpe: input.rpe }).where(and(eq(activitySessions.id, existing.activitySessionId), eq(activitySessions.orgId, v.orgId)));
-      await audit(tx, actorOf(v), "anywhere.sport.log_update", "activity_session", existing.activitySessionId, { summary: `Updated ${kind} log: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU` });
-      return { status: "updated", activitySessionId: existing.activitySessionId, load };
-    }
-  } else {
-    if (!input.kind || !input.clientKey) throw new UserError("Choose practice or game.");
-    kind = input.kind;
-    label = kind === "practice" ? "Practice" : "Game";
-    key = input.clientKey;
-    const [existing] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.orgId, v.orgId), eq(anywhereSportLogs.clientKey, key)));
-    if (existing) {
-      if (existing.athleteId !== input.athleteId) throw new AuthzError();
-      return { status: "duplicate", activitySessionId: existing.activitySessionId, load };
-    }
+    const r = await upsertEventLoad(tx, v, { event: e, occurrenceDate: input.occurrenceDate, durationMinutes: input.durationMinutes, rpe: input.rpe });
+    return { status: r.status, activitySessionId: r.activitySessionId, load: r.load };
+  }
+  if (!input.kind || !input.clientKey) throw new UserError("Choose practice or game.");
+  const kind = input.kind;
+  const label = kind === "practice" ? "Practice" : "Game";
+  const key = input.clientKey;
+  const [existing] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.orgId, v.orgId), eq(anywhereSportLogs.clientKey, key)));
+  if (existing) {
+    if (existing.athleteId !== input.athleteId) throw new AuthzError();
+    return { status: "duplicate", activitySessionId: existing.activitySessionId, load };
   }
   const [act] = await tx
     .insert(activitySessions)
     .values({ orgId: v.orgId, athleteId: input.athleteId, activityDate: input.occurrenceDate, kind, durationMinutes: input.durationMinutes, sessionRpe: input.rpe, notes: `Sport: ${label}`.slice(0, 300), enteredBy: v.userId, source: "sport", isDemo: a?.isDemo ?? false })
     .returning({ id: activitySessions.id });
-  await tx.insert(anywhereSportLogs).values({ orgId: v.orgId, athleteId: input.athleteId, eventId: input.eventId ?? null, occurrenceDate: input.occurrenceDate, kind, clientKey: key, activitySessionId: act.id, loggedBy: v.userId, isDemo: a?.isDemo ?? false });
+  await tx.insert(anywhereSportLogs).values({ orgId: v.orgId, athleteId: input.athleteId, eventId: null, occurrenceDate: input.occurrenceDate, kind, clientKey: key, activitySessionId: act.id, loggedBy: v.userId, isDemo: a?.isDemo ?? false });
   await audit(tx, actorOf(v), "anywhere.sport.log", "activity_session", act.id, { summary: `Logged ${kind}: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU (source sport)` });
   return { status: "applied", activitySessionId: act.id, load };
 }
@@ -309,9 +363,10 @@ export async function gamesInNext48h(tx: Tx, v: Viewer, now = new Date()): Promi
   const toYmd = localYmd(until, tz);
   const scope = await accessibleAthleteIds(tx, v, "training.read");
   const rows = await tx
-    .select({ e: anywhereSeasonEvents, team: anywhereSeasons.teamName })
+    .select({ e: anywhereSeasonEvents, team: sql<string>`coalesce(${anywhereSeasons.teamName}, ${anywhereCalendarLinks.label}, '')` })
     .from(anywhereSeasonEvents)
-    .innerJoin(anywhereSeasons, eq(anywhereSeasons.id, anywhereSeasonEvents.seasonId))
+    .leftJoin(anywhereSeasons, eq(anywhereSeasons.id, anywhereSeasonEvents.seasonId))
+    .leftJoin(anywhereCalendarLinks, eq(anywhereCalendarLinks.id, anywhereSeasonEvents.calendarLinkId))
     .innerJoin(athletes, eq(athletes.id, anywhereSeasonEvents.athleteId))
     .where(
       and(

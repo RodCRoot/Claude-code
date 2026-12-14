@@ -1,0 +1,324 @@
+import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import type { Tx } from "@/db";
+import { anywhereSeasonEvents, bookings, scheduleSessions, serviceTypes, type SeasonEventKind } from "@/db/schema";
+import { AuthzError, isStaff, type Viewer } from "@/lib/authz/policy";
+import { bookingSettings } from "@/lib/scheduling/common";
+import { checkEligibility } from "@/lib/scheduling/eligibility";
+import { addDaysYmd, daysBetween, fmt, isoWeekday, localYmd, startOfWeekYmd } from "@/lib/time";
+import { orgCalendarSettings, weeklyTargetFor, type RecommendationRules, type WeeklyTarget } from "./calendar-settings";
+import { anywhereAccess, EVENT_KIND_LABEL, isLoggableKind } from "./common";
+import { eventOccurrences } from "./season";
+
+/**
+ * training_slot_recommendation_v1: which bookable Teamwork sessions suit this athlete over the
+ * next 14 days, ranked, each with one plain reason.
+ *
+ * SCHEDULE ONLY. The inputs are the athlete's outside events, their existing Teamwork bookings,
+ * the sessions they could book that still have room, and a weekly target. Nothing in this file
+ * reads wellness answers, soreness, pain or body-map reports, injury notes or load numbers, and
+ * nothing here may start to: the app never diagnoses and never clears anyone to train. A coach or
+ * a parent decides. A test adds a severe pain report and checks the output does not change.
+ *
+ * Nothing here books, charges, requests or messages. Each result links into the existing booking
+ * flow, which keeps enforcing eligibility, credits, capacity and payment.
+ */
+export const RECOMMENDATION_FORMULA = "training_slot_recommendation_v1" as const;
+export const RECOMMENDATION_DAYS = 14;
+/** An outside event with a start time but no end time is treated as lasting this long. */
+export const ASSUMED_EVENT_MINUTES = 120;
+const MAX_SESSIONS_PER_DAY = 3;
+const MAX_ALTERNATIVES = 4;
+
+export type RecEvent = { date: string; kind: SeasonEventKind; title: string; startsAt: Date | null; endsAt: Date | null };
+export type RecBooking = { date: string };
+export type RecSlot = { sessionId: string; title: string; date: string; startsAt: Date; endsAt: Date; openSpots: number };
+export type RecInput = {
+  /** Facility-local date. Day 1 of the 14. */
+  today: string;
+  now: Date;
+  tz: string;
+  rules: RecommendationRules;
+  weeklyTarget: number;
+  /** Outside events from `maxDaysInARow + 1` days before today to as many days after the last day. */
+  events: RecEvent[];
+  /** Days with a Teamwork booking (booked or attended), from the Monday of this week on. */
+  bookings: RecBooking[];
+  /** Sessions the athlete could book: eligible, visible, open capacity, not already booked. */
+  slots: RecSlot[];
+};
+
+export type RecSession = { sessionId: string; title: string; startsAt: Date; endsAt: Date; openSpots: number };
+export type Recommendation = {
+  date: string;
+  /** 1 is the best fit. */
+  rank: number;
+  /** One plain line, for example "Nothing else on that day, two days before Saturday's game." */
+  reason: string;
+  /** Bookable sessions that fit, earliest first. Empty when nothing bookable fits that day. */
+  sessions: RecSession[];
+  /** When no session fits: the part of the day that keeps the gap from outside events. */
+  windows: string | null;
+};
+export type RecWeek = { weekStart: string; target: number; booked: number; stillNeeded: number };
+export type RecResult = {
+  formula: typeof RECOMMENDATION_FORMULA;
+  from: string;
+  to: string;
+  weeklyTarget: number;
+  weeks: RecWeek[];
+  recommendations: Recommendation[];
+  /** Other sessions that also fit the rules, after the recommended days. */
+  alternatives: Recommendation[];
+  /** Days that were ruled out, and the rule that did it. */
+  ruledOut: { date: string; reason: string }[];
+};
+
+const WEEKDAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const dayName = (ymd: string) => WEEKDAY[isoWeekday(ymd) - 1];
+const COUNT_WORD = ["zero", "one", "two", "three", "four", "five", "six", "seven"];
+const lower = (k: SeasonEventKind) => EVENT_KIND_LABEL[k].toLowerCase();
+const isGame = (k: SeasonEventKind) => k === "game" || k === "tournament";
+
+/** Pure. Same input, same output: every list is sorted on stable keys and no clock is read. */
+export function recommendTrainingSlots(input: RecInput): RecResult {
+  const { today, rules, tz } = input;
+  const last = addDaysYmd(today, RECOMMENDATION_DAYS - 1);
+  const eventsOn = new Map<string, RecEvent[]>();
+  for (const e of [...input.events].sort((a, b) => a.date.localeCompare(b.date) || (a.startsAt?.getTime() ?? 0) - (b.startsAt?.getTime() ?? 0) || a.title.localeCompare(b.title))) {
+    const list = eventsOn.get(e.date) ?? [];
+    list.push(e);
+    eventsOn.set(e.date, list);
+  }
+  const gymDays = new Set(input.bookings.map((b) => b.date));
+  const picked = new Set<string>();
+  const on = (d: string) => eventsOn.get(d) ?? [];
+  const activity = (d: string) => on(d).filter((e) => isLoggableKind(e.kind));
+  const active = (d: string) => activity(d).length > 0 || gymDays.has(d) || picked.has(d);
+  const gameOn = (d: string) => on(d).find((e) => isGame(e.kind)) ?? null;
+
+  /** Days in a row with activity if a gym session were added on `d`. */
+  const runWith = (d: string) => {
+    let n = 1;
+    for (let x = addDaysYmd(d, -1), i = 0; i < 30 && active(x); x = addDaysYmd(x, -1), i++) n++;
+    for (let x = addDaysYmd(d, 1), i = 0; i < 30 && active(x); x = addDaysYmd(x, 1), i++) n++;
+    return n;
+  };
+
+  const ruleOut = (d: string): string | null => {
+    const game = gameOn(d);
+    if (game) return `${EVENT_KIND_LABEL[game.kind]} day`;
+    if (on(d).some((e) => e.kind === "rest")) return "Rest day";
+    if (on(d).some((e) => e.kind === "travel")) return "Travel day";
+    if (gymDays.has(d)) return "Already booked at Teamwork that day";
+    const next = gameOn(addDaysYmd(d, 1));
+    if (next && rules.dayBeforeGame === "avoid") return `The day before a ${lower(next.kind)}`;
+    const run = runWith(d);
+    if (run > rules.maxDaysInARow) return `Would make ${run} days in a row with activity (the limit is ${rules.maxDaysInARow})`;
+    return null;
+  };
+
+  const span = (e: RecEvent) => (e.startsAt ? { from: e.startsAt.getTime(), to: (e.endsAt ?? new Date(e.startsAt.getTime() + ASSUMED_EVENT_MINUTES * 60_000)).getTime() } : null);
+  const gapMs = rules.minGapHours * 3_600_000;
+  const fits = (s: RecSlot) =>
+    s.startsAt > input.now &&
+    s.openSpots > 0 &&
+    activity(s.date).every((e) => {
+      const t = span(e);
+      if (!t) return true; // no time on the calendar: nothing to measure against
+      return s.startsAt.getTime() >= t.to + gapMs || s.endsAt.getTime() <= t.from - gapMs;
+    });
+  const slotsOn = new Map<string, RecSlot[]>();
+  for (const s of [...input.slots].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.sessionId.localeCompare(b.sessionId))) {
+    if (s.date < today || s.date > last || !fits(s)) continue;
+    const list = slotsOn.get(s.date) ?? [];
+    list.push(s);
+    slotsOn.set(s.date, list);
+  }
+
+  const windowsFor = (d: string): string => {
+    const blocks = activity(d)
+      .map(span)
+      .filter((x): x is { from: number; to: number } => !!x)
+      .sort((a, b) => a.from - b.from);
+    if (!blocks.length) return activity(d).length ? "Any time that leaves room around the day's other activity" : "Any time that day";
+    const first = blocks[0].from - gapMs;
+    const lastEnd = Math.max(...blocks.map((b) => b.to)) + gapMs;
+    const t = (ms: number) => fmt(new Date(ms), "h:mm a", tz);
+    const parts: string[] = [];
+    if (localYmd(new Date(first), tz) === d) parts.push(`before ${t(first)}`);
+    if (localYmd(new Date(lastEnd), tz) === d) parts.push(`after ${t(lastEnd)}`);
+    return parts.length ? parts.join(" or ").replace(/^b/, "B").replace(/^a/, "A") : "No time that day keeps the gap";
+  };
+
+  const reasonFor = (d: string): string => {
+    const parts: string[] = [];
+    const acts = activity(d);
+    if (!acts.length) parts.push("Nothing else on that day");
+    else {
+      const names = [...new Set(acts.map((e) => lower(e.kind)))].join(" and ");
+      const timed = acts.some((e) => e.startsAt);
+      parts.push(timed ? (rules.minGapHours > 0 ? `Same day as ${names}, with at least ${rules.minGapHours} ${rules.minGapHours === 1 ? "hour" : "hours"} between` : `Same day as ${names}`) : `Same day as ${names} (no time on the calendar, so check the gap yourself)`);
+    }
+    for (let g = 1; g <= 6; g++) {
+      const game = gameOn(addDaysYmd(d, g));
+      if (!game) continue;
+      const when = g === 1 ? "the day before" : `${COUNT_WORD[g]} days before`;
+      parts.push(`${when} ${dayName(addDaysYmd(d, g))}'s ${lower(game.kind)}`);
+      break;
+    }
+    return `${parts.join(", ")}.`;
+  };
+
+  const toRec = (d: string, rank: number): Recommendation => {
+    const sessions = (slotsOn.get(d) ?? []).slice(0, MAX_SESSIONS_PER_DAY).map((s) => ({ sessionId: s.sessionId, title: s.title, startsAt: s.startsAt, endsAt: s.endsAt, openSpots: s.openSpots }));
+    return { date: d, rank, reason: reasonFor(d), sessions, windows: sessions.length ? null : windowsFor(d) };
+  };
+
+  // Week by week (Monday to Sunday): how many gym sessions are still needed, then pick that many days.
+  const weeks: RecWeek[] = [];
+  const order: string[] = [];
+  for (let w = startOfWeekYmd(today); w <= last; w = addDaysYmd(w, 7)) {
+    const weekEnd = addDaysYmd(w, 6);
+    const booked = [...gymDays].filter((d) => d >= w && d <= weekEnd).length;
+    const stillNeeded = Math.max(0, input.weeklyTarget - booked);
+    weeks.push({ weekStart: w, target: input.weeklyTarget, booked, stillNeeded });
+    const days: string[] = [];
+    for (let d = w < today ? today : w; d <= weekEnd && d <= last; d = addDaysYmd(d, 1)) days.push(d);
+    for (let n = 0; n < stillNeeded; n++) {
+      const gym = [...gymDays, ...picked];
+      const candidates = days
+        .filter((d) => !picked.has(d) && ruleOut(d) === null)
+        .map((d) => ({
+          d,
+          // A day with a session to book comes first, then a day with nothing else on.
+          score: ((slotsOn.get(d) ?? []).length ? 2 : 0) + (activity(d).length ? 0 : 1),
+          // Between equal days, the one furthest from other gym days, so sessions spread over the week.
+          spread: gym.length ? Math.min(...gym.map((g) => Math.abs(daysBetween(g, d))), 7) : 7,
+        }))
+        .sort((a, b) => b.score - a.score || b.spread - a.spread || a.d.localeCompare(b.d));
+      if (!candidates.length) break;
+      picked.add(candidates[0].d);
+      order.push(candidates[0].d);
+    }
+  }
+  const recommendations = order.map((d, i) => toRec(d, i + 1));
+
+  // Everything else in the 14 days: either it also fits (an alternative) or a rule ruled it out.
+  const alternatives: Recommendation[] = [];
+  const ruledOut: { date: string; reason: string }[] = [];
+  for (let d = today; d <= last; d = addDaysYmd(d, 1)) {
+    if (picked.has(d)) continue;
+    // `picked` days count as activity here too, so an alternative never breaks the days-in-a-row rule.
+    const why = ruleOut(d);
+    if (why) ruledOut.push({ date: d, reason: why });
+    else if ((slotsOn.get(d) ?? []).length && alternatives.length < MAX_ALTERNATIVES) alternatives.push(toRec(d, recommendations.length + alternatives.length + 1));
+  }
+  return { formula: RECOMMENDATION_FORMULA, from: today, to: last, weeklyTarget: input.weeklyTarget, weeks, recommendations, alternatives, ruledOut };
+}
+
+// ---------------------------------------------------------------------------
+// Loader
+// ---------------------------------------------------------------------------
+
+export type TrainingRecommendations = RecResult & {
+  athleteId: string;
+  target: WeeklyTarget;
+  rules: RecommendationRules;
+  /** False while the rules are still the sample values nobody has saved. */
+  rulesSaved: boolean;
+  /** Where a session id goes to be booked: the existing family or staff booking page. */
+  bookingPath: (sessionId: string) => string;
+  /** The existing "message the front desk" page for this athlete. */
+  messageHref: string;
+  /** True when at least one recommended day has no bookable session that fits. */
+  needsFrontDesk: boolean;
+};
+
+/**
+ * Recommended training times for one athlete. Who may see the season calendar may see this
+ * (profile.read on the athlete). Reads schedule data only; see the top of the file.
+ */
+export async function trainingRecommendations(tx: Tx, v: Viewer, athleteId: string, now = new Date()): Promise<TrainingRecommendations> {
+  const access = await anywhereAccess(tx, v, athleteId);
+  if (!access?.canSeeSeason) throw new AuthzError();
+  const { settings, tz } = await orgCalendarSettings(tx, v.orgId);
+  const rules = settings.rules;
+  const target = await weeklyTargetFor(tx, v.orgId, athleteId, rules);
+  const today = localYmd(now, tz);
+  const last = addDaysYmd(today, RECOMMENDATION_DAYS - 1);
+  const pad = rules.maxDaysInARow + 1;
+  const from = addDaysYmd(startOfWeekYmd(today), -pad);
+  const to = addDaysYmd(last, pad);
+
+  const eventRows = await tx
+    .select()
+    .from(anywhereSeasonEvents)
+    .where(and(eq(anywhereSeasonEvents.orgId, v.orgId), eq(anywhereSeasonEvents.athleteId, athleteId), lte(anywhereSeasonEvents.startsOn, to), gte(anywhereSeasonEvents.endsOn, from)));
+  const events: RecEvent[] = eventRows.flatMap((e) => eventOccurrences(e, from, to).map((o) => ({ date: o.date, kind: o.kind, title: o.title ?? EVENT_KIND_LABEL[o.kind], startsAt: o.startsAt, endsAt: o.endsAt })));
+
+  const windowStart = new Date(now.getTime() - (daysBetween(from, today) + 1) * 86_400_000);
+  const windowEnd = new Date(now.getTime() + (RECOMMENDATION_DAYS + pad + 1) * 86_400_000);
+  const booked = await tx
+    .select({ startsAt: scheduleSessions.startsAt, sessionId: scheduleSessions.id, status: bookings.status })
+    .from(bookings)
+    .innerJoin(scheduleSessions, eq(scheduleSessions.id, bookings.sessionId))
+    .where(
+      and(
+        eq(bookings.orgId, v.orgId),
+        eq(bookings.athleteId, athleteId),
+        inArray(bookings.status, ["booked", "attended", "waitlisted"]),
+        ne(scheduleSessions.status, "cancelled"),
+        gte(scheduleSessions.startsAt, windowStart),
+        lte(scheduleSessions.startsAt, windowEnd),
+      ),
+    );
+  const mine = new Set(booked.map((b) => b.sessionId));
+  const gym: RecBooking[] = booked.filter((b) => b.status !== "waitlisted").map((b) => ({ date: localYmd(b.startsAt, tz) }));
+
+  // Sessions this athlete could book through the existing flow: visible to families, scheduled,
+  // inside the booking window, with room, not already theirs, and eligible.
+  const bs = await bookingSettings(tx, v.orgId);
+  const earliest = new Date(now.getTime() + (bs.familyBookingCutoffMinutes ?? 0) * 60_000);
+  const horizonEnd = new Date(now.getTime() + (RECOMMENDATION_DAYS + 1) * 86_400_000);
+  const latest = bs.bookingWindowDays != null ? new Date(Math.min(horizonEnd.getTime(), now.getTime() + bs.bookingWindowDays * 86_400_000)) : horizonEnd;
+  const sessionRows = await tx
+    .select({
+      id: scheduleSessions.id,
+      title: scheduleSessions.title,
+      startsAt: scheduleSessions.startsAt,
+      endsAt: scheduleSessions.endsAt,
+      capacity: scheduleSessions.capacity,
+      serviceTypeId: serviceTypes.id,
+      serviceName: serviceTypes.name,
+      eligibility: serviceTypes.eligibility,
+      taken: sql<number>`(select count(*) from bookings b where b.session_id = ${scheduleSessions.id} and b.status in ('booked','attended','no_show'))::int`,
+    })
+    .from(scheduleSessions)
+    .innerJoin(serviceTypes, eq(serviceTypes.id, scheduleSessions.serviceTypeId))
+    .where(and(eq(scheduleSessions.orgId, v.orgId), eq(scheduleSessions.status, "scheduled"), ne(scheduleSessions.visibility, "private"), gte(scheduleSessions.startsAt, earliest), lte(scheduleSessions.startsAt, latest)))
+    .orderBy(scheduleSessions.startsAt, scheduleSessions.id);
+  const eligible = new Map<string, boolean>();
+  const slots: RecSlot[] = [];
+  for (const s of sessionRows) {
+    if (mine.has(s.id) || s.capacity - s.taken <= 0) continue;
+    const date = localYmd(s.startsAt, tz);
+    if (date > last) continue;
+    const key = `${s.serviceTypeId}:${date}`;
+    if (!eligible.has(key)) eligible.set(key, (await checkEligibility(tx, { orgId: v.orgId, athleteId, serviceType: { eligibility: s.eligibility, name: s.serviceName }, at: s.startsAt, tz })).ok);
+    if (!eligible.get(key)) continue;
+    slots.push({ sessionId: s.id, title: s.title, date, startsAt: s.startsAt, endsAt: s.endsAt, openSpots: s.capacity - s.taken });
+  }
+
+  const result = recommendTrainingSlots({ today, now, tz, rules, weeklyTarget: target.sessions, events, bookings: gym, slots });
+  const staff = isStaff(v);
+  return {
+    ...result,
+    athleteId,
+    target,
+    rules,
+    rulesSaved: settings.saved,
+    bookingPath: (sessionId) => (staff ? `/schedule/sessions/${sessionId}` : `/schedule/classes/${sessionId}`),
+    messageHref: `/messages/new?athlete=${athleteId}`,
+    needsFrontDesk: result.recommendations.some((r) => !r.sessions.length),
+  };
+}

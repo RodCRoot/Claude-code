@@ -1,7 +1,7 @@
 import { boolean, date, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, isDemo, orgId, ts, updatedAt } from "./_common";
 import { athletes, groups, users } from "./core";
-import { activitySessions } from "./science";
+import { activitySessions, bodyRegionReports } from "./science";
 import { exercises } from "./training";
 
 /**
@@ -148,11 +148,69 @@ export const anywhereSeasons = pgTable(
   (t) => [index("anywhere_seasons_athlete_idx").on(t.orgId, t.athleteId, t.endsOn)],
 );
 
-export const SEASON_EVENT_KINDS = ["game", "practice", "tournament", "travel", "rest"] as const;
+export const SEASON_EVENT_KINDS = ["game", "practice", "tournament", "travel", "rest", "private_training", "school_workout"] as const;
 export type SeasonEventKind = (typeof SEASON_EVENT_KINDS)[number];
+/** Kinds an athlete takes part in, so they can carry an after-activity check and a load row. */
+export const LOGGABLE_EVENT_KINDS = ["practice", "game", "tournament", "private_training", "school_workout"] as const;
+export type LoggableEventKind = (typeof LOGGABLE_EVENT_KINDS)[number];
+
+export const CALENDAR_LINK_CONTENTS = ["team", "private_training", "school_workout", "mixed"] as const;
+export type CalendarLinkContent = (typeof CALENDAR_LINK_CONTENTS)[number];
+export type CalendarLinkStatus = "pending" | "active" | "removed";
+
+/** What a fetch of a linked calendar found, held until a person confirms it. */
+export type CalendarLinkStaged = { events: IcsStagedEvent[]; warnings: string[]; skipped: number; fetchedAt: string };
 
 /**
- * A season event. One-off when `weekdays` is null (happens on `startsOn`), otherwise weekly on
+ * A link to an online calendar (a team schedule, a school weights calendar, a private coach).
+ * The link owns its events directly (see `anywhereSeasonEvents.calendarLinkId`), with a rolling
+ * window instead of season dates, so adding a link never asks the family to invent a season.
+ *
+ * The address is a secret: these URLs carry private tokens. It is stored only encrypted
+ * (AES-256-GCM, key derived from CALENDAR_TOKEN_KEY, this row's id bound in). `urlHost` and
+ * `urlTail` are the only parts kept in clear, for display ("calendar.example ... 4f2a").
+ */
+export const anywhereCalendarLinks = pgTable(
+  "anywhere_calendar_links",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    label: text("label").notNull(),
+    content: text("content").$type<CalendarLinkContent>().notNull(),
+    /** pending = fetched and waiting for the family to confirm the preview. removed = kept only as the label of past, logged events. */
+    status: text("status").$type<CalendarLinkStatus>().notNull().default("pending"),
+    /** Encrypted address. Null once the link is removed (the secret is erased), or when the server has no key. */
+    urlEnc: text("url_enc"),
+    urlHost: text("url_host").notNull(),
+    /** Last four characters of the address, for telling two links apart. Never more. */
+    urlTail: text("url_tail").notNull(),
+    /** A replacement address that was fetched and is waiting for confirmation. */
+    pendingUrlEnc: text("pending_url_enc"),
+    pendingUrlHost: text("pending_url_host"),
+    pendingUrlTail: text("pending_url_tail"),
+    staged: jsonb("staged").$type<CalendarLinkStaged>(),
+    lastFetchedAt: ts("last_fetched_at"),
+    lastOkAt: ts("last_ok_at"),
+    /** Plain words for the family. Never contains the address. */
+    lastError: text("last_error"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    backoffUntil: ts("backoff_until"),
+    lastManualRefreshAt: ts("last_manual_refresh_at"),
+    createdBy: uuid("created_by").references(() => users.id),
+    removedAt: ts("removed_at"),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("anywhere_cal_links_athlete_idx").on(t.orgId, t.athleteId, t.status), index("anywhere_cal_links_due_idx").on(t.orgId, t.status, t.lastFetchedAt)],
+);
+
+/**
+ * An outside event. It belongs to exactly one container: a season the family typed in
+ * (`seasonId`) or a linked calendar (`calendarLinkId`). One-off when `weekdays` is null (happens on `startsOn`), otherwise weekly on
  * those ISO weekdays between `startsOn` and `endsOn`. Times are local to `timezone` and each
  * occurrence is converted on its own, so a 4:00 PM practice stays 4:00 PM across DST.
  * Opponent and location are free text the family typed. Never geocoded, never looked up.
@@ -162,13 +220,14 @@ export const anywhereSeasonEvents = pgTable(
   {
     id: id(),
     orgId: orgId(),
-    seasonId: uuid("season_id")
-      .notNull()
-      .references(() => anywhereSeasons.id, { onDelete: "cascade" }),
+    seasonId: uuid("season_id").references(() => anywhereSeasons.id, { onDelete: "cascade" }),
+    calendarLinkId: uuid("calendar_link_id").references(() => anywhereCalendarLinks.id, { onDelete: "cascade" }),
     athleteId: uuid("athlete_id")
       .notNull()
       .references(() => athletes.id),
     kind: text("kind").$type<SeasonEventKind>().notNull(),
+    /** A person chose this kind for an event from a linked calendar, so a refresh keeps it. */
+    kindPinned: boolean("kind_pinned").notNull().default(false),
     title: text("title"),
     opponent: text("opponent"),
     location: text("location"),
@@ -187,7 +246,11 @@ export const anywhereSeasonEvents = pgTable(
     isDemo: isDemo(),
     createdAt: createdAt(),
   },
-  (t) => [index("anywhere_events_athlete_idx").on(t.orgId, t.athleteId, t.startsOn), uniqueIndex("anywhere_events_uid_uq").on(t.seasonId, t.icsUid)],
+  (t) => [
+    index("anywhere_events_athlete_idx").on(t.orgId, t.athleteId, t.startsOn),
+    uniqueIndex("anywhere_events_uid_uq").on(t.seasonId, t.icsUid),
+    uniqueIndex("anywhere_events_link_uid_uq").on(t.calendarLinkId, t.icsUid),
+  ],
 );
 
 export type IcsStagedEvent = {
@@ -200,6 +263,8 @@ export type IcsStagedEvent = {
   endsOn: string;
   startTimeLocal: string | null;
   durationMinutes: number | null;
+  /** Local dates a weekly event does not happen on (EXDATE). */
+  skipDates?: string[];
 };
 
 /** An uploaded .ics file, parsed and held for preview. Nothing reaches the season until confirmed. */
@@ -235,7 +300,7 @@ export const anywhereSportLogs = pgTable(
       .references(() => athletes.id),
     eventId: uuid("event_id").references(() => anywhereSeasonEvents.id, { onDelete: "set null" }),
     occurrenceDate: date("occurrence_date").notNull(),
-    kind: text("kind").$type<"practice" | "game">().notNull(),
+    kind: text("kind").$type<"practice" | "game" | "private_training" | "school_workout">().notNull(),
     clientKey: text("client_key").notNull(),
     activitySessionId: uuid("activity_session_id")
       .notNull()
@@ -249,4 +314,74 @@ export const anywhereSportLogs = pgTable(
     uniqueIndex("anywhere_sport_logs_event_uq").on(t.eventId, t.occurrenceDate),
     index("anywhere_sport_logs_athlete_idx").on(t.orgId, t.athleteId, t.occurrenceDate),
   ],
+);
+
+export type AfterCheckParticipated = "yes" | "cancelled" | "did_not_go";
+
+/**
+ * The after-activity check for one outside event day. Nothing is stored twice: minutes and effort
+ * live in the one `activity_sessions` row behind `sportLogId` (so sRPE, ACWR, monotony and strain
+ * include it with no formula change), and a body spot lives in `body_region_reports` behind
+ * `bodyReportId`. Everything else is here. Unanswered is NULL, never 0.
+ *
+ * Access: `hurt`, `bodyReportId`, `soreness` and `fatigue` are health answers (health.read).
+ * The rest follows the capability session RPE uses (training.read).
+ */
+export const anywhereAfterChecks = pgTable(
+  "anywhere_after_checks",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    eventId: uuid("event_id").references(() => anywhereSeasonEvents.id, { onDelete: "set null" }),
+    occurrenceDate: date("occurrence_date").notNull(),
+    /** Snapshots, so history reads the same after the event changes or its calendar is removed. */
+    kind: text("kind").$type<LoggableEventKind>().notNull(),
+    title: text("title").notNull(),
+    participated: text("participated").$type<AfterCheckParticipated>().notNull(),
+    sportLogId: uuid("sport_log_id").references(() => anywhereSportLogs.id, { onDelete: "set null" }),
+    wentWell: text("went_well"),
+    improve: text("improve"),
+    /** Games and tournaments only: "How do you feel you played?" 1 to 5. */
+    playedRating: integer("played_rating"),
+    /** null = not answered. */
+    hurt: boolean("hurt"),
+    bodyReportId: uuid("body_report_id").references(() => bodyRegionReports.id, { onDelete: "set null" }),
+    soreness: integer("soreness"),
+    fatigue: integer("fatigue"),
+    coachNote: text("coach_note"),
+    questionSetVersion: integer("question_set_version").notNull(),
+    loggedBy: uuid("logged_by").references(() => users.id),
+    /** Who entered it: the athlete, a guardian on behalf of an athlete under 13, or staff. */
+    loggedAs: text("logged_as").$type<"athlete" | "guardian" | "staff">().notNull().default("athlete"),
+    reviewedAt: ts("reviewed_at"),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("anywhere_after_checks_event_uq").on(t.eventId, t.occurrenceDate),
+    index("anywhere_after_checks_athlete_idx").on(t.orgId, t.athleteId, t.occurrenceDate),
+    index("anywhere_after_checks_review_idx").on(t.orgId, t.reviewedAt),
+  ],
+);
+
+/** A coach's weekly gym-session target for one athlete. No row = the organization default applies. */
+export const anywhereTrainingTargets = pgTable(
+  "anywhere_training_targets",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    weeklySessions: integer("weekly_sessions").notNull(),
+    setBy: uuid("set_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("anywhere_training_targets_athlete_uq").on(t.orgId, t.athleteId)],
 );

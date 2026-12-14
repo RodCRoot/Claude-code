@@ -39,8 +39,14 @@ export type Capability =
   /**
    * Finish an On Your Own (at-home) session and enter its effort rating on behalf of an athlete
    * under 13. Guardians only, and only with BOTH training access and booking access on that
-   * child (see guardianMayLogAtHome). Never implies training.log: workouts, habits and practice
-   * or game logs stay with the athlete and coaches.
+   * child (see guardianMayLogAtHome). Never implies training.log: workouts, habits and the plain
+   * practice or game log stay with the athlete and coaches.
+   *
+   * Since 2026-12 the same rule also lets that guardian answer the after-activity check for an
+   * outside event (practice, game, private training, school workout) on the child's behalf
+   * (src/lib/anywhere/after-check.ts), stored and shown as "logged by a parent". The health
+   * answers in that check additionally need health.read. This extension of the 2026-11 owner
+   * decision is recorded in DECISIONS.md as awaiting the owner's confirmation.
    */
   | "training.log_at_home"
   | "health.read"

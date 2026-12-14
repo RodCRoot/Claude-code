@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/db";
-import { athletes, organizations, people, type AnywhereCategory, type AnywhereEquipment, type SeasonEventKind } from "@/db/schema";
+import { LOGGABLE_EVENT_KINDS, athletes, organizations, people, type AnywhereCategory, type AnywhereEquipment, type CalendarLinkContent, type LoggableEventKind, type SeasonEventKind } from "@/db/schema";
 import { assertCan, athleteCapabilities, type Capability, type Viewer } from "@/lib/authz/policy";
 import { audit, type AuditActor } from "@/lib/audit";
 import { DEFAULT_TZ, todayLocal } from "@/lib/time";
@@ -23,7 +23,25 @@ export const CATEGORY_LABEL: Record<AnywhereCategory, string> = {
 
 export const EQUIPMENT_LABEL: Record<AnywhereEquipment, string> = { none: "No equipment", band: "Band", ball: "Ball", field: "Field or open space" };
 
-export const EVENT_KIND_LABEL: Record<SeasonEventKind, string> = { game: "Game", practice: "Practice", tournament: "Tournament", travel: "Travel day", rest: "Rest day" };
+export const EVENT_KIND_LABEL: Record<SeasonEventKind, string> = {
+  game: "Game",
+  practice: "Practice",
+  tournament: "Tournament",
+  travel: "Travel day",
+  rest: "Rest day",
+  private_training: "Private training",
+  school_workout: "School workout",
+};
+
+/** Kinds an athlete takes part in: they can carry an after-activity check and a load row. */
+export const isLoggableKind = (k: SeasonEventKind): k is LoggableEventKind => (LOGGABLE_EVENT_KINDS as readonly string[]).includes(k);
+
+export const LINK_CONTENT_LABEL: Record<CalendarLinkContent, string> = {
+  team: "Team schedule (practices, games, tournaments)",
+  private_training: "Private training",
+  school_workout: "School workouts",
+  mixed: "A mix (guess from each title)",
+};
 
 export const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
