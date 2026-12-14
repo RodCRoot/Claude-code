@@ -19,7 +19,7 @@ import { addDaysYmd, isoWeekday, localDayBounds, localYmd, startOfWeekYmd } from
 import { AFTER_CHECK_MAX_DAYS_BACK, afterCheckSections, answerableFrom } from "./after-check";
 import { orgCalendarSettings } from "./calendar-settings";
 import { anywhereAccess, type AnywhereAccess } from "./common";
-import { trainingRecommendations, type Recommendation, type TrainingRecommendations } from "./recommend";
+import { isPrimerDay, trainingRecommendations, type Recommendation, type TrainingRecommendations } from "./recommend";
 import { calendarForAthlete, type CalendarItem } from "./season";
 
 /** What the calendar says about an outside event's after-activity check. Null = nothing to show. */
@@ -27,7 +27,7 @@ export type CheckState = "open" | "answered" | "cancelled" | "did_not_go" | null
 
 export type CalendarEntry =
   | { type: "event"; key: string; sort: number; item: CalendarItem; check: CheckState; checkHref: string | null }
-  | { type: "booking"; key: string; sort: number; sessionId: string; title: string; startsAt: Date; endsAt: Date; status: "booked" | "attended" | "waitlisted"; href: string }
+  | { type: "booking"; key: string; sort: number; sessionId: string; title: string; startsAt: Date; endsAt: Date; status: "booked" | "attended" | "waitlisted"; href: string; /** Booked or attended the day before a game, with the owner's primer switch on. Shown as "Primer lift". */ primer: boolean }
   | { type: "recommendation"; key: string; sort: number; rec: Recommendation };
 
 export type CalendarDay = { date: string; isToday: boolean; isPast: boolean; entries: CalendarEntry[] };
@@ -83,7 +83,10 @@ export async function athleteCalendar(tx: Tx, v: Viewer, athleteId: string, rang
   const from = range.from;
   const to = range.to < from ? from : range.to > addDaysYmd(from, 61) ? addDaysYmd(from, 61) : range.to;
 
-  const items = await calendarForAthlete(tx, v, athleteId, from, to);
+  // One day past the end, so a booking on the last day knows whether a game follows it.
+  const withNext = await calendarForAthlete(tx, v, athleteId, from, addDaysYmd(to, 1));
+  const items = withNext.filter((i) => i.date <= to);
+  const gameDays = new Set(withNext.filter((i) => i.kind === "game" || i.kind === "tournament").map((i) => i.date));
   const sections = access.canSeeTraining ? await afterCheckSections(tx, v, athleteId, today) : null;
   const recommendations = await trainingRecommendations(tx, v, athleteId, now);
 
@@ -139,6 +142,8 @@ export async function athleteCalendar(tx: Tx, v: Viewer, athleteId: string, rang
       startsAt: b.startsAt,
       endsAt: b.endsAt,
       status: b.status as "booked" | "attended" | "waitlisted",
+      // Read from the calendar each time, never stored: the booking is the day before a game.
+      primer: recommendations.rules.primerLift && b.status !== "waitlisted" && isPrimerDay(gameDays, date),
       href: staff ? `/schedule/sessions/${b.sessionId}` : `/schedule/classes/${b.sessionId}`,
     });
   }

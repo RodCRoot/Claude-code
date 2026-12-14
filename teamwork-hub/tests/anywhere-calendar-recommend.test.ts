@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { and, eq, sql } from "drizzle-orm";
-import { activitySessions, anywhereTrainingTargets, auditEvents, bodyRegionReports, bookings, invoices, jobs, memberRequests, messages, threads } from "@/db/schema";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { activitySessions, anywhereSeasons, anywhereTrainingTargets, auditEvents, bodyRegionReports, bookings, invoices, jobs, memberRequests, messages, scheduleSessions, threads } from "@/db/schema";
 import { AuthzError, type Viewer } from "@/lib/authz/policy";
 import { saveAfterCheck } from "@/lib/anywhere/after-check";
 import { athleteCalendar } from "@/lib/anywhere/calendar";
 import { DEFAULT_CALENDAR_SETTINGS, calendarSettingsOf, orgCalendarSettings, saveCalendarSettings, setWeeklyTarget, weeklyTargetFor, type RecommendationRules } from "@/lib/anywhere/calendar-settings";
-import { ASSUMED_EVENT_MINUTES, RECOMMENDATION_DAYS, RECOMMENDATION_FORMULA, recommendTrainingSlots, trainingRecommendations, type RecEvent, type RecInput, type RecSlot } from "@/lib/anywhere/recommend";
-import { addEvent, createSeason } from "@/lib/anywhere/season";
+import { ASSUMED_EVENT_MINUTES, PRIMER_LABEL, RECOMMENDATION_DAYS, RECOMMENDATION_FORMULA, isPrimerDay, recommendTrainingSlots, trainingRecommendations, type RecEvent, type RecInput, type RecSlot } from "@/lib/anywhere/recommend";
+import { addEvent, createSeason, removeEvent } from "@/lib/anywhere/season";
 import { FORMULAS } from "@/lib/science/formulas";
-import { addDaysYmd, DEFAULT_TZ, localToUtc, todayLocal } from "@/lib/time";
+import { addDaysYmd, DEFAULT_TZ, fmt, localToUtc, todayLocal } from "@/lib/time";
 import { closeTestDb, seedOrg, testDb, viewerFor } from "./helpers/db";
 
 /**
@@ -20,12 +20,16 @@ import { closeTestDb, seedOrg, testDb, viewerFor } from "./helpers/db";
 const MON = "2026-03-02";
 const day = (n: number) => addDaysYmd(MON, n);
 const at = (n: number, hhmm: string) => localToUtc(day(n), hhmm, DEFAULT_TZ);
-const RULES: RecommendationRules = { dayBeforeGame: "avoid", minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 };
+/** The other rules are tested with the primer switch off, so each one is seen on its own. The primer rule has its own block. */
+const RULES: RecommendationRules = { primerLift: false, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 };
+const PRIMER: RecommendationRules = { ...RULES, primerLift: true };
 
 const event = (n: number, kind: RecEvent["kind"], from: string | null = "16:00", to: string | null = "17:30", title?: string): RecEvent => ({ date: day(n), kind, title: title ?? kind, startsAt: from ? at(n, from) : null, endsAt: from && to ? at(n, to) : null });
 const slot = (n: number, from: string, to: string, id = `s-${n}-${from}`, openSpots = 4): RecSlot => ({ sessionId: id, title: `Session ${id}`, date: day(n), startsAt: at(n, from), endsAt: at(n, to), openSpots });
 const run = (over: Partial<RecInput> = {}) => recommendTrainingSlots({ today: MON, now: at(0, "05:00"), tz: DEFAULT_TZ, rules: RULES, weeklyTarget: 2, events: [], bookings: [], slots: [], ...over });
 const dates = (r: { date: string }[]) => r.map((x) => x.date);
+/** The recommended days of the first week only (the second week of the fortnight picks its own). */
+const week1 = (r: ReturnType<typeof run>) => r.recommendations.filter((x) => x.date <= day(6));
 const why = (r: ReturnType<typeof run>, n: number) => r.ruledOut.find((x) => x.date === day(n))?.reason ?? null;
 /** An evening slot on every one of the 14 days: late enough to keep 3 hours from a 4:00 to 5:30 PM practice. */
 const everyEvening = () => Array.from({ length: RECOMMENDATION_DAYS }, (_, n) => slot(n, "20:45", "21:45"));
@@ -64,16 +68,88 @@ describe("training_slot_recommendation_v1: the pure rules, one at a time", () =>
     }
   });
 
-  it("the day before a game: avoided by default, allowed when the setting says so", () => {
-    const base = { events: [event(2, "game", "10:00", "11:30")], slots: [slot(1, "17:00", "18:00")], weeklyTarget: 1 };
-    const avoid = run(base);
-    expect(why(avoid, 1)).toBe("The day before a game");
-    expect(dates(avoid.recommendations)).not.toContain(day(1));
-    const allow = run({ ...base, rules: { ...RULES, dayBeforeGame: "allow" } });
-    expect(why(allow, 1)).toBeNull();
-    expect(allow.recommendations[0]).toMatchObject({ date: day(1), reason: "Nothing else on that day, the day before Wednesday's game." });
-    // The same for a tournament.
-    expect(why(run({ events: [event(5, "tournament", null, null)] }), 4)).toBe("The day before a tournament");
+  it("primer lift: the day before a game outranks an otherwise equal day two days before, with the label and the reason", () => {
+    // Game on Thursday. Tuesday and Wednesday are both empty and both have one session to book.
+    const base = { events: [event(3, "game", "18:00", "19:30")], slots: [slot(1, "17:00", "18:00"), slot(2, "17:00", "18:00")], weeklyTarget: 1 };
+    const r = run({ ...base, rules: PRIMER });
+    expect(week1(r)).toHaveLength(1);
+    expect(r.recommendations[0]).toMatchObject({ date: day(2), rank: 1, primer: true, reason: "Primer lift: the day before Thursday's game. Nothing else on that day." });
+    expect(PRIMER_LABEL).toBe("Primer lift");
+    expect(r.recommendations[0].reason.startsWith(`${PRIMER_LABEL}: `)).toBe(true);
+    // The day two days before still fits, as an alternative without the label.
+    expect(r.alternatives.map((a) => [a.date, a.primer, a.reason])).toEqual([[day(1), false, "Nothing else on that day, two days before Thursday's game."]]);
+    // Nothing is ruled out for being the day before a game: that rule no longer exists.
+    expect(JSON.stringify(r.ruledOut)).not.toMatch(/day before/i);
+    // The wording names the slot. It never says the athlete is ready or cleared.
+    expect(JSON.stringify(r)).not.toMatch(/ready|cleared|clearance|safe to/i);
+  });
+
+  it("primer lift: with the switch off there is no boost and no label", () => {
+    const base = { events: [event(3, "game", "18:00", "19:30")], slots: [slot(1, "17:00", "18:00"), slot(2, "17:00", "18:00")], weeklyTarget: 1 };
+    const off = run({ ...base, rules: RULES });
+    // Equal days again, so the earlier date wins, as it did before the primer rule.
+    expect(week1(off).map((x) => [x.date, x.primer])).toEqual([[day(1), false]]);
+    expect(off.alternatives.map((x) => [x.date, x.primer, x.reason])).toEqual([[day(2), false, "Nothing else on that day, the day before Thursday's game."]]);
+    expect(JSON.stringify(off)).not.toContain(PRIMER_LABEL);
+    expect(why(off, 2)).toBeNull();
+  });
+
+  it("primer lift: a practice on the primer day does not mark it down against an empty day", () => {
+    // Wednesday has a practice at 4:00 PM and a late session that keeps the gap; Tuesday is empty.
+    const r = run({ rules: PRIMER, events: [event(3, "game", "18:00", "19:30"), event(2, "practice", "16:00", "17:30")], slots: [slot(1, "17:00", "18:00"), slot(2, "20:45", "21:45")], weeklyTarget: 1 });
+    expect(r.recommendations[0]).toMatchObject({ date: day(2), primer: true, reason: "Primer lift: the day before Thursday's game. Same day as practice, with at least 3 hours between." });
+    // The gap on the same day is still kept: a session too close to the practice is not offered, primer or not.
+    const close = run({ rules: PRIMER, events: [event(3, "game", "18:00", "19:30"), event(2, "practice", "16:00", "17:30")], slots: [slot(1, "17:00", "18:00"), slot(2, "18:00", "19:00")], weeklyTarget: 1 });
+    expect(week1(close).map((x) => [x.date, x.primer])).toEqual([[day(1), false]]);
+  });
+
+  it("primer lift: a session to book still comes first, and a primer day with none says when to come in", () => {
+    // Only Tuesday has a session. Wednesday is the primer day with nothing to book.
+    const r = run({ rules: PRIMER, events: [event(3, "game", "18:00", "19:30")], slots: [slot(1, "17:00", "18:00")], weeklyTarget: 2 });
+    expect(week1(r).map((x) => [x.date, x.primer, x.sessions.length])).toEqual([
+      [day(1), false, 1],
+      [day(2), true, 0],
+    ]);
+    expect(r.recommendations[1].windows).toBe("Any time that day");
+  });
+
+  it("primer lift: no primer on a rest day or a travel day before a game, and the game day itself stays out", () => {
+    const slots = everyEvening();
+    for (const kind of ["rest", "travel"] as const) {
+      const r = run({ rules: PRIMER, events: [event(3, "game", "18:00", "19:30"), event(2, kind, null, null)], slots, weeklyTarget: 7 });
+      expect(why(r, 2)).toBe(kind === "rest" ? "Rest day" : "Travel day");
+      expect([...r.recommendations, ...r.alternatives].filter((x) => x.primer)).toEqual([]);
+      expect(dates([...r.recommendations, ...r.alternatives])).not.toContain(day(2));
+    }
+    const r = run({ rules: PRIMER, events: [event(3, "game", "18:00", "19:30")], slots, weeklyTarget: 7 });
+    expect(why(r, 3)).toBe("Game day");
+    expect(dates([...r.recommendations, ...r.alternatives])).not.toContain(day(3));
+    // A day already booked at Teamwork is not recommended again, primer or not.
+    const booked = run({ rules: PRIMER, events: [event(3, "game", "18:00", "19:30")], bookings: [{ date: day(2) }], slots, weeklyTarget: 7 });
+    expect(why(booked, 2)).toBe("Already booked at Teamwork that day");
+    // The days-in-a-row limit still wins over the primer.
+    const busy = run({ rules: { ...PRIMER, maxDaysInARow: 2 }, events: [event(0, "practice"), event(1, "practice"), event(3, "game", "18:00", "19:30")], slots, weeklyTarget: 7 });
+    expect(why(busy, 2)).toMatch(/days in a row/);
+  });
+
+  it("primer lift: games on two days in a row have one primer, the day before the first; a tournament counts from its first day", () => {
+    const r = run({ rules: PRIMER, events: [event(4, "game", "18:00", "19:30"), event(5, "game", "10:00", "11:30")], slots: everyEvening(), weeklyTarget: 7 });
+    expect([...r.recommendations, ...r.alternatives].filter((x) => x.primer).map((x) => x.date)).toEqual([day(3)]);
+    expect(why(r, 4)).toBe("Game day");
+    expect(why(r, 5)).toBe("Game day");
+    const t = run({ rules: PRIMER, events: [event(5, "tournament", null, null), event(6, "tournament", null, null)], slots: everyEvening(), weeklyTarget: 1 });
+    expect(t.recommendations[0]).toMatchObject({ date: day(4), primer: true, reason: "Primer lift: the day before Saturday's tournament. Nothing else on that day." });
+    expect(why(t, 5)).toBe("Tournament day");
+    // The pure helper the calendar uses for a booked session.
+    const games = new Set([day(4), day(5)]);
+    expect([day(2), day(3), day(4), day(5)].map((d) => isPrimerDay(games, d))).toEqual([false, true, false, false]);
+  });
+
+  it("primer lift: primer days come first among the days that also fit", () => {
+    // Target met by bookings, so nothing is recommended; the list of days that also fit leads with the primer day.
+    const r = run({ rules: PRIMER, events: [event(5, "game", "10:00", "11:30")], bookings: [{ date: day(0) }, { date: day(2) }], slots: everyEvening(), weeklyTarget: 2 });
+    expect(r.recommendations.filter((x) => x.date <= day(6))).toEqual([]);
+    expect(r.alternatives[0]).toMatchObject({ date: day(4), primer: true });
   });
 
   it("keeps the minimum gap in hours between an outside event and a gym session on the same day", () => {
@@ -237,7 +313,7 @@ describe("settings: sample values until an owner saves them", () => {
     expect(d.rules).toEqual(DEFAULT_CALENDAR_SETTINGS.rules);
     expect(d.afterCheck).toMatchObject({ windowHours: 48, reminderOn: false, reminderEmail: false, reminderSms: false });
     expect(d.reminderTextIsSample).toBe(true);
-    const odd = calendarSettingsOf({ anywhereCalendar: { rules: { dayBeforeGame: "whatever", minGapHours: 99, maxDaysInARow: 0, weeklyTarget: 2.5 }, afterCheck: { windowHours: -1, reminderOn: "yes" } } });
+    const odd = calendarSettingsOf({ anywhereCalendar: { rules: { dayBeforeGame: "avoid", primerLift: "whatever", minGapHours: 99, maxDaysInARow: 0, weeklyTarget: 2.5 }, afterCheck: { windowHours: -1, reminderOn: "yes" } } });
     expect(odd.saved).toBe(true);
     expect(odd.rules).toEqual(DEFAULT_CALENDAR_SETTINGS.rules);
     expect(odd.afterCheck).toMatchObject({ windowHours: 48, reminderOn: false });
@@ -281,15 +357,22 @@ describe("trainingRecommendations: the loader", () => {
     for (const who of ["chris", "tess", "kiosk", "otherOwner", "dana"]) await expect(trainingRecommendations(db, V[who], ctx.athletes.maya, NOW)).rejects.toThrow(AuthzError);
   });
 
-  it("uses the schedule: the game day, the day before it, the rest day and booked days are ruled out", async () => {
+  it("uses the schedule: the game day, the marked rest day and booked days are ruled out; the day before the game is a primer day", async () => {
     const r = await trainingRecommendations(db, V.alex, ctx.athletes.maya, NOW);
     expect(r).toMatchObject({ formula: RECOMMENDATION_FORMULA, from: TODAY, to: addDaysYmd(TODAY, 13), rulesSaved: false, rules: DEFAULT_CALENDAR_SETTINGS.rules, target: { sessions: 2, source: "organization" } });
     const out = new Map(r.ruledOut.map((x) => [x.date, x.reason]));
     expect(out.get(addDaysYmd(TODAY, 5))).toBe("Game day");
-    expect(out.get(addDaysYmd(TODAY, 4))).toMatch(/^(The day before a game|Already booked at Teamwork that day)$/);
+    // The day before the game is never ruled out for being the day before a game.
+    expect(out.get(addDaysYmd(TODAY, 4)) ?? "").not.toMatch(/day before/i);
     expect(out.get(addDaysYmd(TODAY, 2))).toMatch(/^(Rest day|Already booked at Teamwork that day)$/);
     const suggested = [...r.recommendations, ...r.alternatives];
-    for (const d of [2, 4, 5]) expect(suggested.map((x) => x.date)).not.toContain(addDaysYmd(TODAY, d));
+    for (const d of [2, 5]) expect(suggested.map((x) => x.date)).not.toContain(addDaysYmd(TODAY, d));
+    // The sample default has the primer switch on: when that day is offered, it is offered as a primer lift.
+    expect(r.rules.primerLift).toBe(true);
+    for (const x of suggested) {
+      expect(x.primer).toBe(x.date === addDaysYmd(TODAY, 4));
+      expect(x.reason.startsWith(`${PRIMER_LABEL}: the day before`)).toBe(x.primer);
+    }
     // Every offered session is a real session in this organization, ahead of now, that Maya has not booked.
     const mine = new Set((await db.select({ id: bookings.sessionId }).from(bookings).where(and(eq(bookings.orgId, ctx.orgId), eq(bookings.athleteId, ctx.athletes.maya)))).map((b) => b.id));
     for (const s of suggested.flatMap((x) => x.sessions)) {
@@ -346,6 +429,41 @@ describe("trainingRecommendations: the loader", () => {
     expect((await athleteCalendar(db, V.alex, ctx.athletes.maya, { from: TODAY, to: addDaysYmd(TODAY, 90) }, NOW)).days).toHaveLength(62);
   });
 
+  it("a session booked for the day before a game shows as a primer lift on the shared calendar, read from the calendar each time", async () => {
+    // Any real session a few days out. Book Maya into it, then put a game on the next day by hand.
+    const [session] = await db
+      .select({ id: scheduleSessions.id, startsAt: scheduleSessions.startsAt })
+      .from(scheduleSessions)
+      .where(and(eq(scheduleSessions.orgId, ctx.orgId), eq(scheduleSessions.status, "scheduled"), gte(scheduleSessions.startsAt, localToUtc(addDaysYmd(TODAY, 8), "00:00", DEFAULT_TZ)), lte(scheduleSessions.startsAt, localToUtc(addDaysYmd(TODAY, 11), "23:59", DEFAULT_TZ))))
+      .orderBy(scheduleSessions.startsAt)
+      .limit(1);
+    expect(session).toBeDefined();
+    const date = fmt(session.startsAt, "yyyy-MM-dd", DEFAULT_TZ);
+    await db.delete(bookings).where(and(eq(bookings.sessionId, session.id), eq(bookings.athleteId, ctx.athletes.maya)));
+    const [b] = await db.insert(bookings).values({ orgId: ctx.orgId, sessionId: session.id, athleteId: ctx.athletes.maya, status: "booked" }).returning({ id: bookings.id });
+    const entry = async (who: string) => {
+      const cal = await athleteCalendar(db, V[who], ctx.athletes.maya, { from: date, to: date }, NOW);
+      return cal.days[0].entries.find((e) => e.type === "booking" && e.sessionId === session.id) as Extract<(typeof cal.days)[number]["entries"][number], { type: "booking" }>;
+    };
+    // No game the next day yet: an ordinary booking.
+    expect((await entry("maya")).primer).toBe(false);
+    const [season] = await db.select({ id: anywhereSeasons.id }).from(anywhereSeasons).where(and(eq(anywhereSeasons.orgId, ctx.orgId), eq(anywhereSeasons.athleteId, ctx.athletes.maya)));
+    const game = await db.transaction((tx) => addEvent(tx, V.maya, { seasonId: season.id, kind: "game", repeat: "once", date: addDaysYmd(date, 1), startTime: "18:00", durationMinutes: 90 }));
+    // Athlete, guardian and coach all see the same label. Nothing was written to the booking.
+    for (const who of ["maya", "alex", "jordan", "marcus"]) expect((await entry(who)).primer).toBe(true);
+    expect(Object.keys((await db.select().from(bookings).where(eq(bookings.id, b.id)))[0]).join(",")).not.toMatch(/primer/i);
+    // The day is booked, so it is not recommended again.
+    const r = await trainingRecommendations(db, V.maya, ctx.athletes.maya, NOW);
+    expect(r.ruledOut.find((x) => x.date === date)?.reason).toBe("Already booked at Teamwork that day");
+    // A waitlist place is not a booked primer, and the label goes when the game goes.
+    await db.update(bookings).set({ status: "waitlisted" }).where(eq(bookings.id, b.id));
+    expect((await entry("maya")).primer).toBe(false);
+    await db.update(bookings).set({ status: "booked" }).where(eq(bookings.id, b.id));
+    await db.transaction((tx) => removeEvent(tx, V.maya, game.id));
+    expect((await entry("maya")).primer).toBe(false);
+    await db.delete(bookings).where(eq(bookings.id, b.id));
+  });
+
   it("a coach with training.manage sets a per-athlete weekly target; it is audited and used", async () => {
     // Parents, athletes and operations cannot; Tess does not coach Maya; another organization cannot.
     for (const who of ["alex", "maya", "erin", "tess", "otherOwner", "kiosk"]) await expect(db.transaction((tx) => setWeeklyTarget(tx, V[who], { athleteId: ctx.athletes.maya, weeklySessions: 3 }))).rejects.toThrow(AuthzError);
@@ -371,17 +489,25 @@ describe("trainingRecommendations: the loader", () => {
   });
 
   it("an owner saves the rules; until then they are labelled as samples, and saving is audited", async () => {
-    const good = { dayBeforeGame: "allow", minGapHours: "2", maxDaysInARow: "5", weeklyTarget: "1", windowHours: "24", reminderOn: "", reminderEmail: "", reminderSms: "", reminderSubject: "How did it go?", reminderBody: "Tell us how {activities} went: {link}" };
+    const good = { primerLift: "on", minGapHours: "2", maxDaysInARow: "5", weeklyTarget: "1", windowHours: "24", reminderOn: "", reminderEmail: "", reminderSms: "", reminderSubject: "How did it go?", reminderBody: "Tell us how {activities} went: {link}" };
     for (const who of ["erin", "marcus", "alex", "maya"]) await expect(db.transaction((tx) => saveCalendarSettings(tx, V[who], good))).rejects.toThrow(AuthzError);
     expect((await orgCalendarSettings(db, ctx.orgId)).settings.saved).toBe(false);
     await expect(db.transaction((tx) => saveCalendarSettings(tx, V.rod, { ...good, minGapHours: "40" }))).rejects.toThrow();
     await expect(db.transaction((tx) => saveCalendarSettings(tx, V.rod, { ...good, reminderBody: "No way to open it" }))).rejects.toThrow();
     const saved = await db.transaction((tx) => saveCalendarSettings(tx, V.rod, good));
-    expect(saved).toMatchObject({ saved: true, reminderTextIsSample: false, rules: { dayBeforeGame: "allow", minGapHours: 2, maxDaysInARow: 5, weeklyTarget: 1 }, afterCheck: { windowHours: 24, reminderOn: false } });
+    expect(saved).toMatchObject({ saved: true, reminderTextIsSample: false, rules: { primerLift: true, minGapHours: 2, maxDaysInARow: 5, weeklyTarget: 1 }, afterCheck: { windowHours: 24, reminderOn: false } });
     const r = await trainingRecommendations(db, V.alex, ctx.athletes.maya, NOW);
     expect(r).toMatchObject({ rulesSaved: true, rules: saved.rules, target: { sessions: 1, source: "organization" } });
-    // With "allow", the day before the game is no longer ruled out for that reason.
-    expect(r.ruledOut.find((x) => x.date === addDaysYmd(TODAY, 4))?.reason ?? "").not.toBe("The day before a game");
+    expect(r.ruledOut.find((x) => x.date === addDaysYmd(TODAY, 4))?.reason ?? "").not.toMatch(/day before/i);
+    // The owner turns the primer switch off: the label goes everywhere, and nothing else changes shape.
+    const off = await db.transaction((tx) => saveCalendarSettings(tx, V.rod, { ...good, primerLift: "" }));
+    expect(off.rules.primerLift).toBe(false);
+    const without = await trainingRecommendations(db, V.alex, ctx.athletes.maya, NOW);
+    expect([...without.recommendations, ...without.alternatives].filter((x) => x.primer)).toEqual([]);
+    expect(plain(without)).not.toContain(PRIMER_LABEL);
+    const cal = await athleteCalendar(db, V.alex, ctx.athletes.maya, { from: TODAY, to: addDaysYmd(TODAY, 13) }, NOW);
+    expect(cal.days.flatMap((d) => d.entries).filter((e) => e.type === "booking" && e.primer)).toEqual([]);
+    await db.transaction((tx) => saveCalendarSettings(tx, V.rod, good));
     const [a] = await db.select().from(auditEvents).where(and(eq(auditEvents.orgId, ctx.orgId), eq(auditEvents.action, "org.anywhere_calendar_settings_update")));
     expect(a).toMatchObject({ entityId: ctx.orgId, summary: "Training calendar settings saved" });
     // The other organization still has the sample values.

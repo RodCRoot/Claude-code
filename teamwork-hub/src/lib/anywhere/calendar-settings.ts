@@ -14,8 +14,12 @@ import { actorOf } from "./common";
  * screen that uses them. Nothing here is policy until someone saves it.
  */
 export type RecommendationRules = {
-  /** The day before a game or tournament: keep it free of gym sessions, or allow one. */
-  dayBeforeGame: "avoid" | "allow";
+  /**
+   * Recommend a primer lift the day before a game (owner decision 2026-12-14: training the day
+   * before a game is encouraged). On: that day is ranked up and labelled "Primer lift". Off: the
+   * day is treated like any other day, with no label.
+   */
+  primerLift: boolean;
   /** Least time between an outside event and a gym session on the same day. */
   minGapHours: number;
   /** Most days in a row with any activity (outside event or gym session). */
@@ -41,7 +45,7 @@ export const SAMPLE_REMINDER_SUBJECT = "How did it go?";
 export const SAMPLE_REMINDER_BODY = "Hi {first_name}, how did {activities} go for {athlete_first_name}? The after-activity check takes about two minutes and helps the coaches plan the week: {link}";
 
 export const DEFAULT_CALENDAR_SETTINGS: Omit<CalendarSettings, "saved" | "reminderTextIsSample"> = {
-  rules: { dayBeforeGame: "avoid", minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 },
+  rules: { primerLift: true, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 },
   afterCheck: { windowHours: 48, reminderOn: false, reminderEmail: false, reminderSms: false, reminderSubject: SAMPLE_REMINDER_SUBJECT, reminderBody: SAMPLE_REMINDER_BODY },
 };
 
@@ -63,7 +67,8 @@ export function calendarSettingsOf(settings: Record<string, unknown> | null | un
   };
   return {
     rules: {
-      dayBeforeGame: r.dayBeforeGame === "allow" ? "allow" : "avoid",
+      // On unless an owner saved it off. (An older saved value, "avoid the day before a game", is not read any more.)
+      primerLift: r.primerLift !== false,
       minGapHours: int(r.minGapHours, 0, 12, d.rules.minGapHours),
       maxDaysInARow: int(r.maxDaysInARow, 1, 14, d.rules.maxDaysInARow),
       weeklyTarget: int(r.weeklyTarget, 0, 7, d.rules.weeklyTarget),
@@ -82,7 +87,7 @@ export async function orgCalendarSettings(tx: Tx, orgId: string): Promise<{ sett
 const checkbox = z.preprocess((x) => x === true || x === "on" || x === "true", z.boolean());
 
 export const calendarSettingsInput = z.object({
-  dayBeforeGame: z.enum(["avoid", "allow"]),
+  primerLift: checkbox,
   minGapHours: z.coerce.number({ message: "Enter hours" }).int("Whole hours").min(0).max(12),
   maxDaysInARow: z.coerce.number({ message: "Enter days" }).int("Whole days").min(1).max(14),
   weeklyTarget: z.coerce.number({ message: "Enter sessions" }).int("Whole sessions").min(0).max(7),
@@ -105,7 +110,7 @@ export async function saveCalendarSettings(tx: Tx, v: Viewer, raw: unknown): Pro
   const [org] = await tx.select().from(organizations).where(eq(organizations.id, v.orgId)).for("update");
   const before = calendarSettingsOf(org.settings as Record<string, unknown>);
   const stored = {
-    rules: { dayBeforeGame: input.dayBeforeGame, minGapHours: input.minGapHours, maxDaysInARow: input.maxDaysInARow, weeklyTarget: input.weeklyTarget },
+    rules: { primerLift: input.primerLift, minGapHours: input.minGapHours, maxDaysInARow: input.maxDaysInARow, weeklyTarget: input.weeklyTarget },
     afterCheck: { windowHours: input.windowHours, reminderOn: input.reminderOn, reminderEmail: input.reminderEmail, reminderSms: input.reminderSms, reminderSubject: input.reminderSubject, reminderBody: input.reminderBody },
   };
   await tx.update(organizations).set({ settings: { ...org.settings, anywhereCalendar: stored } }).where(eq(organizations.id, v.orgId));

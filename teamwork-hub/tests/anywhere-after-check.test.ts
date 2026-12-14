@@ -504,7 +504,7 @@ describe("reminder", () => {
       .from(messages)
       .innerJoin(threads, eq(threads.id, messages.threadId))
       .where(and(eq(threads.orgId, rem.orgId), like(messages.clientMutationId, athleteKey ? `anywhere.aftercheck:${rem.athletes[athleteKey]}:%` : "anywhere.aftercheck:%")));
-  const settings = (over: Record<string, unknown> = {}) => ({ dayBeforeGame: "avoid", minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2, windowHours: 48, reminderOn: "on", reminderEmail: "", reminderSms: "", reminderSubject: SAMPLE_REMINDER_SUBJECT, reminderBody: SAMPLE_REMINDER_BODY, ...over });
+  const settings = (over: Record<string, unknown> = {}) => ({ primerLift: "on", minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2, windowHours: 48, reminderOn: "on", reminderEmail: "", reminderSms: "", reminderSubject: SAMPLE_REMINDER_SUBJECT, reminderBody: SAMPLE_REMINDER_BODY, ...over });
 
   beforeAll(async () => {
     rem = await seedOrg(TODAY, { modules: ["scheduling", "training", "science"] });

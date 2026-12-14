@@ -1,7 +1,8 @@
 import { saveCalendarSettingsAction } from "@/app/(app)/anywhere/calendar/actions";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { SettingsTabs } from "@/components/settings-tabs";
-import { Callout, Card, CardBody, CardHeader, Field, Input, NotConfigured, PageHeader, Select, Textarea } from "@/components/ui";
+import { Callout, Card, CardBody, CardHeader, Field, Input, NotConfigured, PageHeader, Textarea } from "@/components/ui";
+import { PRIMER_LABEL } from "@/lib/anywhere/recommend";
 import { calendarLinksConfigured } from "@/lib/anywhere/calendar-links";
 import { calendarSettingsOf } from "@/lib/anywhere/calendar-settings";
 import { getOrg, requireCap } from "@/lib/auth/viewer";
@@ -41,12 +42,16 @@ export default async function CalendarSettingsPage() {
             <p className="text-sm text-ink-2">
               The recommendation looks at the schedule only: outside events, Teamwork bookings and open sessions the athlete may book. It never reads wellness answers, soreness, pain reports or load numbers, and it never books anything. A game or tournament day, a rest day and a travel day never get a gym session; that part is fixed.
             </p>
-            <Field label="The day before a game" htmlFor="cs-dbg">
-              <Select id="cs-dbg" name="dayBeforeGame" defaultValue={r.dayBeforeGame}>
-                <option value="avoid">Avoid a gym session</option>
-                <option value="allow">Allow a gym session</option>
-              </Select>
-            </Field>
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input type="checkbox" name="primerLift" defaultChecked={r.primerLift} className="mt-1" />
+              <span>
+                Recommend a primer lift the day before a game
+                <span className="block text-xs text-ink-3">
+                  On by default. A session on the day before a game, or before the first day of a tournament, is moved up the list and shown with the label &quot;{PRIMER_LABEL}&quot;. The label comes from the calendar only. It does not say what the workout is, and it does not say anyone is ready or cleared to train. The game day itself, rest
+                  days and travel days still never get a gym session.
+                </span>
+              </span>
+            </label>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Gap on the same day (hours)" htmlFor="cs-gap" hint="Least time between an outside event and a gym session.">
                 <Input id="cs-gap" name="minGapHours" type="number" min={0} max={12} defaultValue={r.minGapHours} required />
@@ -58,7 +63,7 @@ export default async function CalendarSettingsPage() {
                 <Input id="cs-target" name="weeklyTarget" type="number" min={0} max={7} defaultValue={r.weeklyTarget} required />
               </Field>
             </div>
-            <p className="text-xs text-ink-3">Days with nothing else on are preferred. Formula: training_slot_recommendation_v1.</p>
+            <p className="text-xs text-ink-3">Order inside a week: a day with a session to book, then a primer day, then a day with nothing else on, then the day furthest from other gym days. Formula: training_slot_recommendation_v1.</p>
           </CardBody>
         </Card>
 

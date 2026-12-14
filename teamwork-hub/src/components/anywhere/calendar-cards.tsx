@@ -5,7 +5,7 @@ import { Badge, ButtonLink, Card, CardBody, CardHeader, type BadgeVariant } from
 import { SEASON_EVENT_KINDS, type SeasonEventKind } from "@/db/schema";
 import { weekdayName, type AthleteCalendar, type CalendarDay, type CalendarEntry } from "@/lib/anywhere/calendar";
 import { EVENT_KIND_LABEL } from "@/lib/anywhere/common";
-import type { Recommendation, TrainingRecommendations } from "@/lib/anywhere/recommend";
+import { PRIMER_LABEL, type Recommendation, type TrainingRecommendations } from "@/lib/anywhere/recommend";
 import { fmt, fmtTime, localToUtc, startOfWeekYmd } from "@/lib/time";
 
 /**
@@ -106,6 +106,7 @@ export function RecommendationsCard({ recs, tz, firstName, isAthlete, limit, cal
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold leading-snug">
                   <span className="tabular">{longDay(r.date, tz)}</span>
                   <Badge variant="green">{firstOfWeek.has(r.date) ? "Best fit that week" : "Also fits"}</Badge>
+                  {r.primer ? <Badge variant="blue">{PRIMER_LABEL}</Badge> : null}
                 </p>
                 <RecommendationBody rec={r} recs={recs} tz={tz} bookLabel={staff ? "Open" : "Book"} />
               </li>
@@ -139,6 +140,7 @@ function EntryRow({ e, cal, athleteParam, editable, staff }: { e: CalendarEntry;
             {e.title}
           </Link>
           <Badge variant="green">Teamwork session</Badge>
+          {e.primer ? <Badge variant="blue">{PRIMER_LABEL}</Badge> : null}
           <span className="text-sm text-ink-2">{e.status === "waitlisted" ? "On the waitlist" : e.status === "attended" ? "Attended" : "Booked"}</span>
         </p>
       </li>
@@ -151,6 +153,7 @@ function EntryRow({ e, cal, athleteParam, editable, staff }: { e: CalendarEntry;
           <span className="w-20 shrink-0 text-sm font-semibold text-ink-3">Idea</span>
           <span className="font-semibold">Good day for the gym</span>
           <Badge variant="green">Recommended</Badge>
+          {e.rec.primer ? <Badge variant="blue">{PRIMER_LABEL}</Badge> : null}
         </p>
         <div className="sm:pl-[5.375rem]">
           <RecommendationBody rec={e.rec} recs={cal.recommendations} tz={tz} bookLabel={staff ? "Open" : "Book"} />
@@ -239,8 +242,8 @@ export function AgendaList({ cal, days, athleteParam, editable, staff, hideEmpty
 }
 
 const chipText = (e: CalendarEntry, tz: string): { time: string | null; kind: string; title: string } => {
-  if (e.type === "booking") return { time: fmtTime(e.startsAt, tz), kind: "Teamwork", title: e.title };
-  if (e.type === "recommendation") return { time: null, kind: "Recommended", title: "Good gym day" };
+  if (e.type === "booking") return { time: fmtTime(e.startsAt, tz), kind: e.primer ? `Teamwork · ${PRIMER_LABEL}` : "Teamwork", title: e.title };
+  if (e.type === "recommendation") return { time: null, kind: "Recommended", title: e.rec.primer ? PRIMER_LABEL : "Good gym day" };
   return { time: e.item.startsAt ? fmtTime(e.item.startsAt, tz) : null, kind: EVENT_KIND_LABEL[e.item.kind], title: e.item.title ?? e.item.opponent ?? "" };
 };
 

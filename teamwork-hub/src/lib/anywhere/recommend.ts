@@ -21,6 +21,20 @@ import { eventOccurrences } from "./season";
  *
  * Nothing here books, charges, requests or messages. Each result links into the existing booking
  * flow, which keeps enforcing eligibility, credits, capacity and payment.
+ *
+ * Primer lift (owner decision 2026-12-14): training the day before a game is encouraged. With the
+ * owner's switch on (the default), the calendar day before a game or the first day of a
+ * tournament is ranked up and carries the label "Primer lift". The label comes from the calendar
+ * alone. It names the slot; it does not say what the workout contains and it does not say the
+ * athlete is ready or cleared. The hard rules still win: no primer on a game day, a rest day, a
+ * travel day, a day already booked, or a day that would break the days-in-a-row limit.
+ *
+ * How a day is ranked inside its week, most important first:
+ *   1. it has a session the athlete can book that keeps the gap from outside events
+ *   2. it is a primer day (switch on)
+ *   3. nothing else is on that day (a primer day is not marked down for having a practice)
+ *   4. it is furthest from the other gym days of the week
+ *   5. it is the earlier date
  */
 export const RECOMMENDATION_FORMULA = "training_slot_recommendation_v1" as const;
 export const RECOMMENDATION_DAYS = 14;
@@ -28,6 +42,13 @@ export const RECOMMENDATION_DAYS = 14;
 export const ASSUMED_EVENT_MINUTES = 120;
 const MAX_SESSIONS_PER_DAY = 3;
 const MAX_ALTERNATIVES = 4;
+/** The label for a gym session the day before a game. Fixed wording: owners switch it on or off, they do not rename it. */
+export const PRIMER_LABEL = "Primer lift" as const;
+
+/** Pure: is `date` the calendar day before a game or tournament day, and not a game day itself? */
+export function isPrimerDay(gameDays: ReadonlySet<string>, date: string): boolean {
+  return gameDays.has(addDaysYmd(date, 1)) && !gameDays.has(date);
+}
 
 export type RecEvent = { date: string; kind: SeasonEventKind; title: string; startsAt: Date | null; endsAt: Date | null };
 export type RecBooking = { date: string };
@@ -54,6 +75,8 @@ export type Recommendation = {
   rank: number;
   /** One plain line, for example "Nothing else on that day, two days before Saturday's game." */
   reason: string;
+  /** The day before a game, with the owner's primer switch on. Shown as the text label "Primer lift". */
+  primer: boolean;
   /** Bookable sessions that fit, earliest first. Empty when nothing bookable fits that day. */
   sessions: RecSession[];
   /** When no session fits: the part of the day that keeps the gap from outside events. */
@@ -95,6 +118,9 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
   const activity = (d: string) => on(d).filter((e) => isLoggableKind(e.kind));
   const active = (d: string) => activity(d).length > 0 || gymDays.has(d) || picked.has(d);
   const gameOn = (d: string) => on(d).find((e) => isGame(e.kind)) ?? null;
+  const gameDays = new Set(input.events.filter((e) => isGame(e.kind)).map((e) => e.date));
+  /** Schedule only: the day before a game, when the owner's switch is on. */
+  const primer = (d: string) => rules.primerLift && isPrimerDay(gameDays, d);
 
   /** Days in a row with activity if a gym session were added on `d`. */
   const runWith = (d: string) => {
@@ -110,8 +136,6 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
     if (on(d).some((e) => e.kind === "rest")) return "Rest day";
     if (on(d).some((e) => e.kind === "travel")) return "Travel day";
     if (gymDays.has(d)) return "Already booked at Teamwork that day";
-    const next = gameOn(addDaysYmd(d, 1));
-    if (next && rules.dayBeforeGame === "avoid") return `The day before a ${lower(next.kind)}`;
     const run = runWith(d);
     if (run > rules.maxDaysInARow) return `Would make ${run} days in a row with activity (the limit is ${rules.maxDaysInARow})`;
     return null;
@@ -159,6 +183,10 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
       const timed = acts.some((e) => e.startsAt);
       parts.push(timed ? (rules.minGapHours > 0 ? `Same day as ${names}, with at least ${rules.minGapHours} ${rules.minGapHours === 1 ? "hour" : "hours"} between` : `Same day as ${names}`) : `Same day as ${names} (no time on the calendar, so check the gap yourself)`);
     }
+    if (primer(d)) {
+      const game = gameOn(addDaysYmd(d, 1))!;
+      return `${PRIMER_LABEL}: the day before ${dayName(addDaysYmd(d, 1))}'s ${lower(game.kind)}. ${parts[0]}.`;
+    }
     for (let g = 1; g <= 6; g++) {
       const game = gameOn(addDaysYmd(d, g));
       if (!game) continue;
@@ -171,7 +199,7 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
 
   const toRec = (d: string, rank: number): Recommendation => {
     const sessions = (slotsOn.get(d) ?? []).slice(0, MAX_SESSIONS_PER_DAY).map((s) => ({ sessionId: s.sessionId, title: s.title, startsAt: s.startsAt, endsAt: s.endsAt, openSpots: s.openSpots }));
-    return { date: d, rank, reason: reasonFor(d), sessions, windows: sessions.length ? null : windowsFor(d) };
+    return { date: d, rank, reason: reasonFor(d), primer: primer(d), sessions, windows: sessions.length ? null : windowsFor(d) };
   };
 
   // Week by week (Monday to Sunday): how many gym sessions are still needed, then pick that many days.
@@ -190,8 +218,10 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
         .filter((d) => !picked.has(d) && ruleOut(d) === null)
         .map((d) => ({
           d,
-          // A day with a session to book comes first, then a day with nothing else on.
-          score: ((slotsOn.get(d) ?? []).length ? 2 : 0) + (activity(d).length ? 0 : 1),
+          // A day with a session to book comes first, then a primer day, then a day with nothing
+          // else on. A primer day takes the "nothing else on" point too, so a practice that day
+          // does not mark it down.
+          score: ((slotsOn.get(d) ?? []).length ? 4 : 0) + (primer(d) ? 2 : 0) + (primer(d) || !activity(d).length ? 1 : 0),
           // Between equal days, the one furthest from other gym days, so sessions spread over the week.
           spread: gym.length ? Math.min(...gym.map((g) => Math.abs(daysBetween(g, d))), 7) : 7,
         }))
@@ -204,15 +234,20 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
   const recommendations = order.map((d, i) => toRec(d, i + 1));
 
   // Everything else in the 14 days: either it also fits (an alternative) or a rule ruled it out.
-  const alternatives: Recommendation[] = [];
+  const alsoFits: string[] = [];
   const ruledOut: { date: string; reason: string }[] = [];
   for (let d = today; d <= last; d = addDaysYmd(d, 1)) {
     if (picked.has(d)) continue;
     // `picked` days count as activity here too, so an alternative never breaks the days-in-a-row rule.
     const why = ruleOut(d);
     if (why) ruledOut.push({ date: d, reason: why });
-    else if ((slotsOn.get(d) ?? []).length && alternatives.length < MAX_ALTERNATIVES) alternatives.push(toRec(d, recommendations.length + alternatives.length + 1));
+    else if ((slotsOn.get(d) ?? []).length) alsoFits.push(d);
   }
+  // Primer days first, then by date (the sort is stable and the list is already in date order).
+  const alternatives = alsoFits
+    .sort((a, b) => Number(primer(b)) - Number(primer(a)))
+    .slice(0, MAX_ALTERNATIVES)
+    .map((d, i) => toRec(d, recommendations.length + i + 1));
   return { formula: RECOMMENDATION_FORMULA, from: today, to: last, weeklyTarget: input.weeklyTarget, weeks, recommendations, alternatives, ruledOut };
 }
 
