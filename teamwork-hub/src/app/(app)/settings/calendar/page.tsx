@@ -1,0 +1,114 @@
+import { saveCalendarSettingsAction } from "@/app/(app)/anywhere/calendar/actions";
+import { ActionForm, SubmitButton } from "@/components/forms";
+import { SettingsTabs } from "@/components/settings-tabs";
+import { Callout, Card, CardBody, CardHeader, Field, Input, NotConfigured, PageHeader, Select, Textarea } from "@/components/ui";
+import { calendarLinksConfigured } from "@/lib/anywhere/calendar-links";
+import { calendarSettingsOf } from "@/lib/anywhere/calendar-settings";
+import { getOrg, requireCap } from "@/lib/auth/viewer";
+
+export const metadata = { title: "Calendar settings" };
+
+export default async function CalendarSettingsPage() {
+  const v = await requireCap("settings.manage");
+  const org = (await getOrg(v.orgId))!;
+  const s = calendarSettingsOf(org.settings as Record<string, unknown>);
+  const r = s.rules;
+  const a = s.afterCheck;
+  return (
+    <>
+      <PageHeader
+        kicker="Settings"
+        title="Calendar and after-activity checks"
+        description="The rules behind the recommended training days, how long an after-activity check stays on Athlete Home, and the optional reminder. Changes are audited."
+      />
+      <SettingsTabs current="calendar" />
+      {!s.saved ? (
+        <Callout tone="warn" title="Sample values" className="mb-4">
+          Nothing has been saved yet. Every number below is a sample value, not Teamwork&apos;s policy. The recommended training days already use them, so check them and save your own.
+        </Callout>
+      ) : null}
+      {!calendarLinksConfigured() ? (
+        <div className="mb-4">
+          <NotConfigured provider="Calendar links" envVars={["CALENDAR_TOKEN_KEY"]}>
+            Families cannot link an online calendar yet: addresses are stored encrypted and this server has no key for that. Seasons typed in by hand and uploaded calendar files work as before.
+          </NotConfigured>
+        </div>
+      ) : null}
+      <ActionForm action={saveCalendarSettingsAction} className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
+        <Card>
+          <CardHeader title="Recommended training days" kicker={s.saved ? "Your rules" : "Sample values"} />
+          <CardBody className="space-y-4">
+            <p className="text-sm text-ink-2">
+              The recommendation looks at the schedule only: outside events, Teamwork bookings and open sessions the athlete may book. It never reads wellness answers, soreness, pain reports or load numbers, and it never books anything. A game or tournament day, a rest day and a travel day never get a gym session; that part is fixed.
+            </p>
+            <Field label="The day before a game" htmlFor="cs-dbg">
+              <Select id="cs-dbg" name="dayBeforeGame" defaultValue={r.dayBeforeGame}>
+                <option value="avoid">Avoid a gym session</option>
+                <option value="allow">Allow a gym session</option>
+              </Select>
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Gap on the same day (hours)" htmlFor="cs-gap" hint="Least time between an outside event and a gym session.">
+                <Input id="cs-gap" name="minGapHours" type="number" min={0} max={12} defaultValue={r.minGapHours} required />
+              </Field>
+              <Field label="Most days in a row" htmlFor="cs-row" hint="Days with any activity before a day off.">
+                <Input id="cs-row" name="maxDaysInARow" type="number" min={1} max={14} defaultValue={r.maxDaysInARow} required />
+              </Field>
+              <Field label="Weekly target (sessions)" htmlFor="cs-target" hint="A coach can set a different number for one athlete.">
+                <Input id="cs-target" name="weeklyTarget" type="number" min={0} max={7} defaultValue={r.weeklyTarget} required />
+              </Field>
+            </div>
+            <p className="text-xs text-ink-3">Days with nothing else on are preferred. Formula: training_slot_recommendation_v1.</p>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="After-activity check" kicker={a.reminderOn ? "Reminder is on" : "Reminder is off"} />
+          <CardBody className="space-y-4">
+            <Field label="Show on Athlete Home for (hours)" htmlFor="cs-window" hint="After that, the check can still be answered from the calendar for up to 30 days.">
+              <Input id="cs-window" name="windowHours" type="number" min={1} max={168} defaultValue={a.windowHours} required className="max-w-40" />
+            </Field>
+            <fieldset className="space-y-2 rounded-lg border border-edge p-3">
+              <legend className="px-1 text-sm font-semibold">Reminder message</legend>
+              <label className="flex min-h-11 items-start gap-2 text-sm">
+                <input type="checkbox" name="reminderOn" defaultChecked={a.reminderOn} className="mt-1" />
+                <span>
+                  Send a reminder when a check is still open
+                  <span className="block text-xs text-ink-3">
+                    Off by default. One message per athlete per day at most, after that day&apos;s outside events are over. It always appears in the Hub&apos;s Messages. It goes to the people the messaging rules already pick: guardians for a minor, the athlete for an adult.
+                  </span>
+                </span>
+              </label>
+              <label className="flex min-h-11 items-start gap-2 text-sm">
+                <input type="checkbox" name="reminderEmail" defaultChecked={a.reminderEmail} className="mt-1" />
+                <span>Also by email</span>
+              </label>
+              <label className="flex min-h-11 items-start gap-2 text-sm">
+                <input type="checkbox" name="reminderSms" defaultChecked={a.reminderSms} className="mt-1" />
+                <span>
+                  Also by text
+                  <span className="block text-xs text-ink-3">Email and text follow each person&apos;s consent, quiet hours and STOP, and only leave when a provider is connected in Settings, Integrations. Until then they show as not configured and nothing is sent.</span>
+                </span>
+              </label>
+            </fieldset>
+            {s.reminderTextIsSample ? (
+              <Callout tone="warn" title="Sample text">
+                The wording below is sample text. Edit it so it sounds like Teamwork before turning the reminder on.
+              </Callout>
+            ) : null}
+            <Field label="Subject" htmlFor="cs-subject">
+              <Input id="cs-subject" name="reminderSubject" maxLength={120} defaultValue={a.reminderSubject} required />
+            </Field>
+            <Field label="Message" htmlFor="cs-body" hint="You can use {first_name}, {athlete_first_name}, {activities} and {link}. Keep {link}.">
+              <Textarea id="cs-body" name="reminderBody" rows={5} maxLength={600} defaultValue={a.reminderBody} required />
+            </Field>
+          </CardBody>
+        </Card>
+
+        <div className="lg:col-span-2">
+          <SubmitButton size="lg">Save calendar settings</SubmitButton>
+        </div>
+      </ActionForm>
+    </>
+  );
+}

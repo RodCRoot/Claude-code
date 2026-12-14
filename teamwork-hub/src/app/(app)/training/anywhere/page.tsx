@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Field, Input, Select, StatusBadge, Table, Td, Th } from "@/components/ui";
 import { ANYWHERE_CATEGORIES } from "@/db/schema";
+import { AfterCheckReviewCard } from "@/components/anywhere/coach-calendar-cards";
 import { assignmentBoard } from "@/lib/anywhere/assignments";
 import { CATEGORY_LABEL, EQUIPMENT_LABEL, orgAnywhere, SAFETY_COPY } from "@/lib/anywhere/common";
 import { completionReviewQueue, listSessionsForStaff } from "@/lib/anywhere/sessions";
@@ -197,6 +198,8 @@ export default async function AnywhereCoachPage() {
               <p className="mt-2 text-xs text-ink-3">A dash means the athlete did not give minutes or effort. Only sessions with both count in training load (source: on your own).</p>
             </CardBody>
           </Card>
+
+          <AfterCheckReviewCard viewer={viewer} />
         </div>
 
         <div className="space-y-5">

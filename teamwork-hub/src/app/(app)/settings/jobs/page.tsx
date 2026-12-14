@@ -22,7 +22,7 @@ export default async function ScheduledJobsPage() {
       <PageHeader
         kicker="Settings"
         title="Scheduled jobs"
-        description="Work the Hub does on its own each night so results do not wait for someone to open a page. These jobs never send email or text messages."
+        description="Work the Hub does on its own each night so results do not wait for someone to open a page. One job can write messages, the after-activity check reminder, and only while an owner has switched it on in Settings, Calendar. It goes through Messages, so consent, quiet hours and STOP apply. No other job here sends anything."
       />
       <SettingsTabs current="jobs" />
       {neverRan ? (

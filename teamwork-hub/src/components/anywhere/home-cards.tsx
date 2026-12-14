@@ -6,11 +6,12 @@ import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, ButtonLink, Card, CardBody, CardHeader } from "@/components/ui";
 import { EVENT_KIND_LABEL } from "@/lib/anywhere/common";
 import { anywhereHome, type AnywhereHome } from "@/lib/anywhere/home";
+import { trainingRecommendations, type TrainingRecommendations } from "@/lib/anywhere/recommend";
 import type { CalendarItem } from "@/lib/anywhere/season";
 import { requireViewer } from "@/lib/auth/viewer";
 import { AuthzError } from "@/lib/authz/policy";
-import { fmtDate, fmtTime } from "@/lib/time";
-import { SportLogForm } from "./sport-log-form";
+import { DEFAULT_TZ, fmtDate, fmtTime } from "@/lib/time";
+import { longDay, RecommendationsCard } from "./calendar-cards";
 
 /**
  * Anywhere cards for Athlete Home. Two small mounts in today/_components/athlete-home.tsx:
@@ -21,6 +22,17 @@ const load = cache(async (athleteId: string, tz: string | undefined): Promise<An
   const v = await requireViewer();
   try {
     return await anywhereHome(db, v, athleteId, { tz });
+  } catch (e) {
+    if (e instanceof AuthzError) return null;
+    throw e;
+  }
+});
+
+/** Recommended gym days. Schedule data only; null when the calendar is not shared with this viewer. */
+const loadRecs = cache(async (athleteId: string): Promise<TrainingRecommendations | null> => {
+  const v = await requireViewer();
+  try {
+    return await trainingRecommendations(db, v, athleteId);
   } catch (e) {
     if (e instanceof AuthzError) return null;
     throw e;
@@ -68,15 +80,21 @@ export async function AnywhereGameDay({ athleteId, tz, isAthlete, multi }: Props
             Logged: {i.log.durationMinutes ?? "?"} min, effort {i.log.rpe ?? "?"}. Nice work today.
           </p>
         ) : null}
-        {g.started && i.log === null && home.access.canLog ? (
-          <div>
-            <p className="kicker">After the game</p>
-            <p className="mb-2 font-bold leading-snug">How did it go? Log it so your coach can plan your week.</p>
-            <SportLogForm athleteId={athleteId} eventId={i.eventId} date={i.date} defaultMinutes={i.durationMinutes} idPrefix="gd-log" submitLabel="Log it" />
+        {g.started && i.log === null && i.checked === "cancelled" ? <p className="text-sm text-ink-2">Marked as cancelled. Nothing is added to the training load.</p> : null}
+        {g.started && i.log === null && i.checked === "did_not_go" ? <p className="text-sm text-ink-2">Marked as not attended. Nothing is added to the training load.</p> : null}
+        {g.started && i.log === null && i.checked == null && home.afterChecks?.canAnswer ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="kicker">After the game</p>
+              <p className="font-bold leading-snug">{isAthlete ? "How did it go? Two minutes, so your coach can plan your week." : `How did it go for ${home.firstName}? Two minutes, so the coach can plan the week.`}</p>
+            </div>
+            <ButtonLink href={`/anywhere/check/${i.eventId}/${i.date}${q}`} size="lg" className="w-full sm:w-auto">
+              Start the after-game check
+            </ButtonLink>
           </div>
         ) : null}
-        {g.started && i.log === null && !home.access.canLog ? <p className="text-sm text-ink-2">Not logged yet. {home.firstName} can log it from their own login.</p> : null}
-        {!g.started && home.access.canLog ? <p className="text-xs text-ink-3">After the game, this card will ask how it went.</p> : null}
+        {g.started && i.log === null && i.checked == null && home.afterChecks && !home.afterChecks.canAnswer ? <p className="text-sm text-ink-2">No check yet. {home.firstName} can answer it from their own login.</p> : null}
+        {!g.started && home.afterChecks?.canAnswer ? <p className="text-xs text-ink-3">After the game, this card will ask how it went.</p> : null}
       </div>
     </section>
   );
@@ -86,7 +104,9 @@ export async function AnywhereHomeCards({ athleteId, tz, isAthlete, multi }: Pro
   const home = await load(athleteId, tz);
   if (!home) return null;
   const q = multi ? `?athlete=${athleteId}` : "";
-  const first = home.toLog?.[0];
+  const checks = home.afterChecks?.canAnswer ? home.afterChecks.items : [];
+  const first = checks[0];
+  const recs = home.access.canSeeSeason ? await loadRecs(athleteId) : null;
   const open = home.assignments?.filter((a) => !a.complete) ?? [];
   const closed = home.assignments?.filter((a) => a.complete) ?? [];
   return (
@@ -94,21 +114,30 @@ export async function AnywhereHomeCards({ athleteId, tz, isAthlete, multi }: Pro
       {first ? (
         <Card className="border-l-4 border-l-info">
           <CardHeader
-            title={`How was ${first.kind === "practice" ? "practice" : `the ${EVENT_KIND_LABEL[first.kind].toLowerCase()}`}?`}
-            kicker={`${first.date === home.today ? "Today" : "Yesterday"} · ${first.teamName}`}
+            title={isAthlete ? `How was ${first.kind === "practice" ? "practice" : first.kind === "private_training" ? "your session" : first.kind === "school_workout" ? "your school workout" : `the ${EVENT_KIND_LABEL[first.kind].toLowerCase()}`}?` : `How did ${first.title} go for ${home.firstName}?`}
+            kicker={`${first.date === home.today ? "Today" : longDay(first.date, tz ?? DEFAULT_TZ)}${first.source ? ` · ${first.source}` : ""}`}
             action={
-              home.toLog!.length > 1 ? (
-                <Link href={`/anywhere/season${q}`} className="text-sm font-semibold text-brand underline">
-                  {home.toLog!.length - 1} more to log
+              checks.length > 1 ? (
+                <Link href={`/anywhere/checks${q}`} className="text-sm font-semibold text-brand underline">
+                  {checks.length - 1} more to answer
                 </Link>
               ) : null
             }
           />
           <CardBody>
-            <SportLogForm athleteId={athleteId} eventId={first.eventId} date={first.date} defaultMinutes={first.durationMinutes} idPrefix="hp-log" submitLabel="Log it" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 text-sm text-ink-2">
+                <span className="font-semibold text-ink">{first.title}.</span> Two minutes: how long, how hard, what went well and what to work on.
+              </p>
+              <ButtonLink href={`/anywhere/check/${first.eventId}/${first.date}${q}`} size="lg" className="w-full sm:w-auto">
+                Start the check
+              </ButtonLink>
+            </div>
           </CardBody>
         </Card>
       ) : null}
+
+      {recs && recs.recommendations.length ? <RecommendationsCard recs={recs} tz={tz ?? DEFAULT_TZ} firstName={home.firstName} isAthlete={isAthlete} limit={2} calendarHref={`/anywhere/calendar${q}`} /> : null}
 
       {home.assignments && home.assignments.length ? (
         <Card>

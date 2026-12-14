@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { db } from "@/db";
+import { KIND_BADGE } from "@/components/anywhere/calendar-cards";
 import { SportLogForm } from "@/components/anywhere/sport-log-form";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Badge, Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, Select } from "@/components/ui";
+import { Badge, ButtonLink, Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, Select } from "@/components/ui";
 import { SEASON_EVENT_KINDS } from "@/db/schema";
 import { anywhereAccess, EVENT_KIND_LABEL, orgAnywhere, WEEKDAY_SHORT } from "@/lib/anywhere/common";
+import { afterCheckSections } from "@/lib/anywhere/after-check";
 import { stagedImport } from "@/lib/anywhere/ics";
 import { calendarForAthlete, seasonsForAthlete, type CalendarItem, type SeasonEvent } from "@/lib/anywhere/season";
 import { getOrg } from "@/lib/auth/viewer";
@@ -15,8 +17,6 @@ import { addEventAction, createSeasonAction, deleteSeasonAction, importIcsAction
 import { AnywhereTabs, AthletePills, familyContext } from "../_shared";
 
 export const metadata = { title: "My Season" };
-
-const KIND_BADGE: Record<string, "brand" | "blue" | "neutral" | "yellow"> = { game: "brand", tournament: "brand", practice: "blue", travel: "yellow", rest: "neutral" };
 
 const eventWhat = (i: Pick<CalendarItem, "kind" | "title" | "opponent">) => i.title ?? (i.opponent ? `${EVENT_KIND_LABEL[i.kind]} vs ${i.opponent}` : EVENT_KIND_LABEL[i.kind]);
 
@@ -31,7 +31,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
   const { v, children, child, isAthlete } = await familyContext(sp.athlete);
   const first = child?.name.split(" ")[0];
   const hero = (
-    <ModuleHero kicker="On Your Own" title={isAthlete || !first ? "My Season" : `${first}'s season`} description="Add your team's practices and games. Log how they went so your coaches can plan gym days around them.">
+    <ModuleHero kicker="On Your Own" title={isAthlete || !first ? "My Season" : `${first}'s season`} description="Add your team's practices and games by hand, or upload a calendar file. Linked calendars and everything else are on the Calendar tab.">
       <AthletePills base="/anywhere/season" items={children} current={child?.athleteId} />
     </ModuleHero>
   );
@@ -59,6 +59,8 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
   const [seasons, org] = await Promise.all([seasonsForAthlete(db, v, child.athleteId), orgAnywhere(db, v.orgId)]);
   const season = seasons.find((s) => s.startsOn <= today && s.endsOn >= today) ?? seasons.find((s) => s.startsOn > today) ?? seasons[0];
   const items = season ? await calendarForAthlete(db, v, child.athleteId, addDaysYmd(today, -14), addDaysYmd(today, 28)) : [];
+  const sections = access.canSeeTraining ? await afterCheckSections(db, v, child.athleteId, today) : null;
+  const q = multi ? `?athlete=${child.athleteId}` : "";
   const started = (i: CalendarItem) => i.date < today || (i.date === today && (!i.startsAt || i.startsAt <= now));
   const past = items.filter(started).reverse();
   const upcoming = items.filter((i) => !started(i));
@@ -132,7 +134,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
                     {upcoming.slice(0, 14).map((i) => (
                       <li key={`${i.eventId}-${i.date}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0">
                         <OccurrenceLine i={i} tz={tz} today={today} />
-                        {access.canEditSeason && i.weekly ? (
+                        {access.canEditSeason && i.weekly && !i.linkId ? (
                           <ActionForm action={removeEventAction}>
                             <input type="hidden" name="eventId" value={i.eventId} />
                             <input type="hidden" name="date" value={i.date} />
@@ -149,7 +151,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
             </Card>
 
             <Card>
-              <CardHeader title="Last 2 weeks" kicker={access.canSeeTraining ? "Log how it went" : undefined} />
+              <CardHeader title="Last 2 weeks" kicker={access.canSeeTraining ? "The after check asks how it went" : undefined} />
               <CardBody>
                 {past.length === 0 ? (
                   <p className="text-sm text-ink-3">Nothing in the last two weeks.</p>
@@ -159,7 +161,11 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
                       <li key={`${i.eventId}-${i.date}`} className="py-2.5 first:pt-0 last:pb-0">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <OccurrenceLine i={i} tz={tz} today={today} />
-                          {i.loggable && i.log ? (
+                          {i.loggable && i.checked === "cancelled" ? (
+                            <span className="text-sm text-ink-2">Cancelled</span>
+                          ) : i.loggable && i.checked === "did_not_go" ? (
+                            <span className="text-sm text-ink-2">Did not go</span>
+                          ) : i.loggable && i.log ? (
                             <span className="text-sm font-semibold text-ok tabular">
                               Logged: {i.log.durationMinutes ?? "?"} min, effort {i.log.rpe ?? "?"}
                             </span>
@@ -167,18 +173,23 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
                             <span className="text-sm text-ink-3">Not logged</span>
                           ) : null}
                         </div>
-                        {i.loggable && access.canLog && i.date >= addDaysYmd(today, -30) ? (
-                          <details className="mt-1">
-                            <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-brand underline">
-                              {i.log ? "Change" : "Log it"}
+                        {i.loggable && sections?.effort && i.date >= addDaysYmd(today, -30) ? (
+                          i.log || i.checked ? (
+                            <Link href={`/anywhere/check/${i.eventId}/${i.date}${q}`} className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-brand underline">
+                              View or change the check
                               <span className="sr-only">
                                 : {eventWhat(i)} on {fmtDate(i.date)}
                               </span>
-                            </summary>
-                            <div className="mt-2 rounded-md border border-edge bg-surface-2 p-3">
-                              <SportLogForm athleteId={child.athleteId} eventId={i.eventId} date={i.date} defaultMinutes={i.log?.durationMinutes ?? i.durationMinutes} defaultRpe={i.log?.rpe} idPrefix={`sl-${i.eventId.slice(0, 8)}-${i.date}`} />
-                            </div>
-                          </details>
+                            </Link>
+                          ) : (
+                            <ButtonLink href={`/anywhere/check/${i.eventId}/${i.date}${q}`} variant="secondary" className="mt-1 h-11!">
+                              How did it go?
+                              <span className="sr-only">
+                                {" "}
+                                {eventWhat(i)} on {fmtDate(i.date)}
+                              </span>
+                            </ButtonLink>
+                          )
                         ) : null}
                       </li>
                     ))}
@@ -306,7 +317,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
                   ) : (
                     <ActionForm action={uploadIcsAction} resetOnSuccess className="space-y-3">
                       <input type="hidden" name="seasonId" value={season.id} />
-                      <Field label="Calendar file" htmlFor="ics-file" hint="Export an .ics file from your team's calendar app. You will see a preview before anything is added. Links to online calendars are not supported.">
+                      <Field label="Calendar file" htmlFor="ics-file" hint="Export an .ics file from your team's calendar app. You will see a preview before anything is added. To keep a calendar up to date on its own, link it on the Calendar tab instead.">
                         <input id="ics-file" name="file" type="file" accept=".ics,text/calendar" required className="block w-full text-sm file:mr-3 file:h-11 file:rounded-md file:border file:border-edge file:bg-surface file:px-3 file:font-semibold" />
                       </Field>
                       <SubmitButton variant="secondary" size="lg" className="w-full" pendingText="Reading...">

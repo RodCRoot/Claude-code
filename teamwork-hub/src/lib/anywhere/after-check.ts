@@ -309,7 +309,7 @@ export async function afterCheckTarget(tx: Tx, v: Viewer, eventId: string, date:
   };
 }
 
-export type OpenCheck = { eventId: string; date: string; kind: LoggableEventKind; title: string; source: string; startsAt: Date | null; endedAt: Date; /** Inside the configured window (shown on Athlete Home). Later ones stay answerable from the calendar. */ inWindow: boolean };
+export type OpenCheck = { eventId: string; date: string; kind: LoggableEventKind; title: string; source: string; startsAt: Date | null; endedAt: Date; /** When the last loggable event of that event day is over (the reminder waits for it). */ dayEndsAt: Date; /** Inside the configured window (shown on Athlete Home). Later ones stay answerable from the calendar. */ inWindow: boolean };
 
 /**
  * Event days that are over and have no check and no load row yet, newest first, back to the
@@ -342,13 +342,17 @@ export async function dueChecksFor(tx: Tx, orgId: string, athleteId: string, now
   const logs = await tx.select({ eventId: anywhereSportLogs.eventId, date: anywhereSportLogs.occurrenceDate }).from(anywhereSportLogs).where(and(eq(anywhereSportLogs.orgId, orgId), eq(anywhereSportLogs.athleteId, athleteId), gte(anywhereSportLogs.occurrenceDate, from)));
   for (const r of [...checks, ...logs]) if (r.eventId) done.add(`${r.eventId}:${r.date}`);
   const out: OpenCheck[] = [];
+  const dayEnd = new Map<string, Date>();
   for (const r of loggable) {
     for (const o of eventOccurrences(r.e, from, today)) {
-      if (done.has(`${o.eventId}:${o.date}`) || answerableFrom(o, tz) > now) continue;
       const ended = endedAt(o, tz);
-      out.push({ eventId: o.eventId, date: o.date, kind: o.kind as LoggableEventKind, title: eventLabel(r.e), source: r.team ?? r.link ?? "", startsAt: o.startsAt, endedAt: ended, inWindow: now.getTime() - ended.getTime() <= windowHours * 3_600_000 });
+      const prev = dayEnd.get(o.date);
+      if (!prev || ended > prev) dayEnd.set(o.date, ended);
+      if (done.has(`${o.eventId}:${o.date}`) || answerableFrom(o, tz) > now) continue;
+      out.push({ eventId: o.eventId, date: o.date, kind: o.kind as LoggableEventKind, title: eventLabel(r.e), source: r.team ?? r.link ?? "", startsAt: o.startsAt, endedAt: ended, dayEndsAt: ended, inWindow: now.getTime() - ended.getTime() <= windowHours * 3_600_000 });
     }
   }
+  for (const o of out) o.dayEndsAt = dayEnd.get(o.date) ?? o.endedAt;
   return out.sort((a, b) => b.date.localeCompare(a.date) || (b.startsAt?.getTime() ?? 0) - (a.startsAt?.getTime() ?? 0) || a.eventId.localeCompare(b.eventId));
 }
 
