@@ -211,7 +211,7 @@ describe("adding a link: fetch, preview, confirm", () => {
   it("manual seasons keep working next to a link, and the two new kinds can be typed in by hand", async () => {
     const season = await db.transaction((tx) => createSeason(tx, V.alex, { athleteId: ctx.athletes.eli, sport: "Soccer", teamName: "Sample FC", startsOn: addDaysYmd(TODAY, -20), endsOn: addDaysYmd(TODAY, 60) }));
     for (const kind of ["private_training", "school_workout"] as const) {
-      const e = await db.transaction((tx) => addEvent(tx, V.alex, { seasonId: season.id, kind, repeat: "once", date: addDaysYmd(TODAY, 2), startTimeLocal: "07:00", durationMinutes: 45 }));
+      const e = await db.transaction((tx) => addEvent(tx, V.alex, { seasonId: season.id, kind, repeat: "once", date: addDaysYmd(TODAY, 2), startTime: "07:00", durationMinutes: 45 }));
       expect(e).toMatchObject({ kind, seasonId: season.id, calendarLinkId: null });
     }
     const kinds = (await calendarForAthlete(db, V.alex, ctx.athletes.eli, TODAY, addDaysYmd(TODAY, 7))).map((i) => i.kind).sort();
