@@ -31,7 +31,7 @@ const URL = "https://calendar.example/team/marked-days.ics?key=sample-0000-mark"
 const feed = () => cal(allDay("m-travel", "Travel to Sample City", D(3)), allDay("m-rest", "Rest day", D(4)), allDay("m-off", "Off day", D(5)), allDay("m-bus", "Bus departs 2:00 PM", D(6)), allDay("m-game", "Game vs Sample Opponent", D(9)));
 const fetcher: CalendarFetcher = async () => ({ ok: true, text: feed(), requests: 1 });
 const events = (linkId: string) => db.select().from(anywhereSeasonEvents).where(eq(anywhereSeasonEvents.calendarLinkId, linkId)).orderBy(anywhereSeasonEvents.icsUid);
-const kinds = async (linkId: string) => Object.fromEntries((await events(linkId)).map((e) => [e.icsUid, [e.kind, e.kindPinned]]));
+const kinds = async (linkId: string): Promise<Record<string, [string, boolean]>> => Object.fromEntries((await events(linkId)).map((e) => [e.icsUid!, [e.kind, e.kindPinned] as [string, boolean]]));
 const ruledOut = async () => new Map((await trainingRecommendations(db, V.dana, ctx.athletes.dana, NOW)).ruledOut.map((x) => [x.date, x.reason]));
 
 beforeAll(async () => {
