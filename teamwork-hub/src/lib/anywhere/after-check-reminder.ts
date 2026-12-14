@@ -19,7 +19,7 @@
  */
 import { and, eq, gte, like, sql } from "drizzle-orm";
 import type { DB, Tx } from "@/db";
-import { anywhereSeasonEvents, athletes, messages } from "@/db/schema";
+import { anywhereSeasonEvents, athletes, messages, threads } from "@/db/schema";
 import type { Channel } from "@/lib/messaging/delivery";
 import { messagingSettings, routeForAthlete } from "@/lib/messaging/routing";
 import { systemSend } from "@/lib/messaging/threads";
@@ -73,7 +73,8 @@ async function remindAthlete(tx: Tx, orgId: string, athleteId: string, now: Date
     const [today] = await tx
       .select({ id: messages.id })
       .from(messages)
-      .where(and(like(messages.clientMutationId, `${prefix}%:${r.personId}`), gte(messages.createdAt, dayStart)))
+      .innerJoin(threads, eq(threads.id, messages.threadId))
+      .where(and(eq(threads.orgId, orgId), like(messages.clientMutationId, `${prefix}%:${r.personId}`), gte(messages.createdAt, dayStart)))
       .limit(1);
     if (today) continue;
     const vars = { first_name: r.firstName, athlete_first_name: routing.athleteFirstName, activities, link };
