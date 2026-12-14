@@ -240,7 +240,7 @@ const optInt = (min: number, max: number) => z.preprocess((x) => (x === "" || x 
 const bool3 = z.preprocess((x) => (x === "yes" || x === "true" || x === true ? true : x === "no" || x === "false" || x === false ? false : null), z.boolean().nullable());
 const text = (max: number) => z.preprocess((x) => (typeof x === "string" && x.trim() ? x.trim() : null), z.string().max(max, `Keep it under ${max} characters`).nullable());
 
-const spotSchema = z
+export const spotSchema = z
   .object({
     view: z.enum(["front", "back"]),
     region: z.string().min(1).max(40),
