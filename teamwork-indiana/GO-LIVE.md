@@ -1,6 +1,6 @@
 # Teamwork Indiana — Go-Live Critical Path
 
-Last updated: 2026-08-31
+Last updated: 2026-12-14
 
 **Site:** WordPress.com blog_id `256688996` — https://rodf6940d88459c-qwrkz.wordpress.com
 **Plan:** Premium (renews 2027-07-11) · **Theme:** Assembler
@@ -14,31 +14,29 @@ Last updated: 2026-08-31
 
 ---
 
-## Hard deadline
+## Domain
 
-**Renew teamworkindiana.com at GoDaddy — expires 2026-09-16.**
-Registrar GoDaddy, registered 2019-09-16, GoDaddy nameservers. Turn on
-auto-renew while you're in there. Nothing else on this list matters if the
-domain lapses.
+**Renewed — teamworkindiana.com now expires 2027-09-16** (RDAP, checked
+2026-12-14). It still points at the old Circle City site (159.89.239.43)
+until step 8.
 
 ---
 
 ## The critical path, in order
 
-### 1. Rod: renew the domain (5 min) — blocking everything
-GoDaddy → My Products → Domains → teamworkindiana.com → Renew + auto-renew ON.
+### 1. ~~Rod: renew the domain~~ — DONE (expires 2027-09-16)
 
 ### 2. Rod: review the three drafts (30 min)
 Open the three preview links above, mark anything wrong, send edits.
 Known content gap: **6-month and 12-month training block prices.** Until you
 give me those numbers the FAQ says "ask us" instead of quoting a price.
 
-### 3. Rod: upload the photos (5 min)
-Drag the contents of `teamwork-photos.zip` into
-**WP Admin → Media → Add New**. Full quality, no re-compression.
-Once they're in, I place them into the pages — hero background, coach
-headshots, the photo grid on Home.
-The logo is already uploaded (media ID 10).
+### 3. ~~Upload the photos~~ — DONE 2026-12-14
+All 18 site photos uploaded at original quality (media IDs 19–36; logo is 10).
+No athlete names in titles or alt text.
+On the Home draft: hero photo (ID 19) behind the headline with a dark
+overlay, and a new "Inside Teamwork." 6-photo gallery between the Five F's
+and pricing (IDs 34, 25, 26, 35, 27, 30).
 
 ### 4. Rod: photo releases — before launch, not after
 Several photos include minors. Confirm you have releases on file for
@@ -50,7 +48,7 @@ WordPress created a sample page (id 1, slug `about`) that is already
 `/about/` with default filler text. Say the word and I'll trash it, or
 tell me what you want on it.
 
-### 6. Me: place images + set Home as the static homepage
+### 6. Me: set Home as the static homepage
 **Settings → Reading → A static page → Homepage: Home.**
 Has to happen after the pages are published (WordPress won't let a draft
 be the front page).
