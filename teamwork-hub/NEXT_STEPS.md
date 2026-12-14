@@ -1,6 +1,6 @@
 # Next steps (resume here)
 
-Current state: all modules merged on branch `claude/teamwork-hub` (draft PR #12). Everything in FEATURE_MATRIX.md marked "verified locally" passes. No provider is sandbox-verified.
+Current state: all modules merged on branch `claude/teamwork-hub` (draft PR #12). Everything in FEATURE_MATRIX.md marked "verified locally" passes. Stripe is checked in test mode by script (PROGRESS.md, Checkpoint 18); no other provider is sandbox-verified. A private staging copy runs on Render at https://teamwork-hub-staging-po8r.onrender.com (PROGRESS.md, Checkpoint 20; `docs/DEPLOY.md`).
 
 ## Resume commands
 ```bash
@@ -21,7 +21,11 @@ pnpm build && PORT=3000 pnpm start &            # then: PW_CHROMIUM=<chromium pa
 3. **Google Calendar (needs console setup):** create OAuth client per `docs/modules/scheduling.md`, set env, connect one coach, verify push + free/busy.
 4. **Email/SMS provider (needs keys):** enables family self-signing (email codes), automations, invites by email; then register the inbound/bounce/STOP webhooks (`docs/modules/crm-messaging.md` → Provider setup) and verify one round trip per provider.
    - **Phone line (needs the ported number in Twilio):** built and tested with signed fixtures only. Follow "Twilio setup" in `docs/modules/crm-messaging.md` → "Phone line (Twilio voice)", make the three test calls, and work through "Not verified" there. Get the missed-call text confirmed by a lawyer before turning it on (DECISIONS.md, 2026-12-09). Possible follow-ups: a recorded greeting in the owner's voice, business hours, deleting recordings from the hub.
-5. **Staging deploy (needs Rod's Render + bucket):** follow `docs/DEPLOY.md`; rehearse managed-Postgres and S3 restores.
+5. **Staging (live, private):** deploys are manual (Render dashboard, Manual Deploy, or the Render tools). Still to do there, all needing Rod:
+   - Stripe: paste the `sk_test_` key as `STRIPE_SECRET_KEY` in Render (service, Environment); create the dashboard webhook endpoint `<staging address>/api/webhooks/stripe` at API version `2026-11-18.endive` with the events listed on Billing > Providers; paste its signing secret as `STRIPE_WEBHOOK_SECRET`; then pay one test bill by hand on Stripe's hosted page and save a card.
+   - Hawkin: paste `HAWKIN_REFRESH_TOKEN` in Render and run the read-only sync (`docs/HAWKIN-CONNECTORS.md`).
+   - Phone: enter the greeting and missed-call text in Settings > Phone (wording in PROGRESS.md, Checkpoint 20); leave the text off until the lawyer confirms.
+   - Not rehearsed: restoring the managed database or the uploads disk. Staging has no real member data; keep it that way until restores are rehearsed.
 6. **Open decisions:** see the three "Open decisions for Rod" sections in DECISIONS.md (security review, 13 membership/payroll policy questions, 11 from the athlete experience wave). Answers are mostly Settings changes, not code.
 7. **VBT follow-ups (unblocked):** the four surfaces are built (`docs/modules/training.md` → "Bar speed"). Left: verify the GymAware header mapping against a real export; decide whether the live %1RM should use the athlete's own load-velocity line instead of the published curves; a body-weight entry field for staff (today it comes from Hawkin trials or the Showcase seed); an FMS movement screen (7 tests, 0 to 3, total out of 21, flag under 14) needs its own small form and health-access gating because the KPI entry form takes 3 metrics per session and has no derived totals.
 8. **Product depth (unblocked):** Playwright coverage for payroll, member requests and membership audit pages; Settings screen for member-request SLAs; verify the Zen Planner payroll paste format against a real export; kiosk QR; series weekday moves; offline beyond today's workout.

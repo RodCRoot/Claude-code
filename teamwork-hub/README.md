@@ -88,7 +88,7 @@ Key guarantees:
 
 ## Deployment
 
-No hosting was configured or changed during the build. [`docs/DEPLOY.md`](docs/DEPLOY.md) has the exact steps for a private staging on Render using [`render.yaml`](render.yaml) (web + worker + Postgres 16, `APP_MODE=staging`, sandbox payments, `DELIVERY_ENABLED=false`, basic-auth gate) and the production [`Dockerfile`](Dockerfile), plus the health check (`GET /api/health`) and the pre-launch checklist. Do not point the existing Teamwork domain at staging.
+A private staging copy runs on Render (created 2026-12-14 from [`render.yaml`](render.yaml)): one web service that also runs the job worker, Postgres 16, a 1 GB disk for uploads, `APP_MODE=staging`, payments in test mode, `DELIVERY_ENABLED=false`, and a password gate in front of every page. [`docs/DEPLOY.md`](docs/DEPLOY.md) has what is running, how it differs from the fuller production layout, the health check (`GET /api/health`) and the pre-launch checklist. Nothing else was configured or changed: no production domain, no live payments. Do not point the existing Teamwork domain at staging.
 
 Production hardening in place: nonce-based CSP and security headers (`src/proxy.ts`), structured redacted JSON logs + optional server-side Sentry (`src/lib/observability.ts`, `src/instrumentation.ts`), private SSE-encrypted S3-compatible object storage (`src/lib/storage-s3.ts`), and a scripted restore rehearsal (`scripts/restore-check.sh`).
 
