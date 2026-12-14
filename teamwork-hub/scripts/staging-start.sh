@@ -9,6 +9,14 @@ if [ -z "${APP_URL:-}" ] && [ -n "${RENDER_EXTERNAL_URL:-}" ]; then
   export APP_URL="$RENDER_EXTERNAL_URL"
 fi
 
+# First boot only: create the organization and the owner invite when asked to by the environment.
+# The script refuses once any organization exists, so leaving the variable set is harmless.
+if [ -n "${BOOTSTRAP_OWNER_EMAIL:-}" ]; then
+  pnpm -s bootstrap:owner --org "${BOOTSTRAP_ORG_NAME:-Teamwork Bloomington (staging)}" \
+    --slug "${BOOTSTRAP_ORG_SLUG:-teamwork-staging}" \
+    --email "$BOOTSTRAP_OWNER_EMAIL" --name "${BOOTSTRAP_OWNER_NAME:-Owner}" || true
+fi
+
 # Job worker in the background, restarted if it exits. The web server is the main process, so the
 # service's health follows the web server.
 (
