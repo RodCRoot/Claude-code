@@ -484,6 +484,23 @@ describe("replacing and removing a link", () => {
     expect(await linkRow(l.id)).toBeUndefined();
     expect(await events(l.id)).toEqual([]);
   });
+
+  it("linking the same calendar again takes the logged day back: no second event, no second check for that day", async () => {
+    const [removed] = await db.select().from(anywhereCalendarLinks).where(and(eq(anywhereCalendarLinks.athleteId, ctx.athletes.ava), eq(anywhereCalendarLinks.status, "removed")));
+    const [kept] = await events(removed.id);
+    expect(kept.icsUid).toBe("u-old");
+    const l = await linked("chris", "ava", "https://calendar.example/team/again.ics", cal(one("u-old", "Scrimmage practice", AGO), one("u-next", "Team practice", SOON)), "team", "Ava team again");
+    // One event was new. The day that already has a check kept its event, now under the new link.
+    expect(l.counts).toMatchObject({ added: 1, removed: 0 });
+    const now = await events(l.id);
+    expect(now.map((e) => e.icsUid)).toEqual(["u-next", "u-old"]);
+    expect(now.find((e) => e.icsUid === "u-old")!.id).toBe(kept.id);
+    // The removed link was only the label of that day, so it is gone now.
+    expect(await linkRow(removed.id)).toBeUndefined();
+    const days = await calendarForAthlete(db, V.chris, ctx.athletes.ava, addDaysYmd(TODAY, -7), addDaysYmd(TODAY, 30));
+    expect(days.filter((i) => i.date === AGO).map((i) => [i.teamName, i.checked])).toEqual([["Ava team again", "yes"]]);
+    await db.transaction((tx) => removeLink(tx, V.chris, l.id, NOW));
+  });
 });
 
 describe("the nightly job", () => {

@@ -51,7 +51,8 @@ export default async function AnywhereCoachPage() {
       <TrainingNav viewer={viewer} current="anywhere" />
 
       <div className="grid gap-5 xl:grid-cols-3">
-        <div className="space-y-5 xl:col-span-2">
+        {/* min-w-0: a wide table scrolls inside its card instead of pushing the page off a phone screen. */}
+        <div className="min-w-0 space-y-5 xl:col-span-2">
           <Card>
             <CardHeader title="Library" kicker={`Every session shows: "${SAFETY_COPY}"`} />
             <CardBody>
@@ -202,7 +203,7 @@ export default async function AnywhereCoachPage() {
           <AfterCheckReviewCard viewer={viewer} />
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {canManage ? (
             <Card>
               <CardHeader title="Assign" kicker="For specific days" />

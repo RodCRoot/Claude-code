@@ -73,6 +73,7 @@ const OUTSIDE_WARNING = "Events more than 30 days back or more than 6 months ahe
 export const linkBackoffMinutes = (failures: number) => Math.min(7 * 24 * 60, 6 * 60 * 2 ** Math.max(0, failures - 1));
 
 export type CalendarLink = typeof anywhereCalendarLinks.$inferSelect;
+type SeasonEventRow = typeof anywhereSeasonEvents.$inferSelect;
 export type LinkDeps = { fetcher?: CalendarFetcher; key?: Buffer | null; now?: Date };
 
 /** The AES key for link addresses, or null when CALENDAR_TOKEN_KEY is missing or malformed. */
@@ -358,11 +359,32 @@ export async function applyFeed(tx: Tx, link: Pick<CalendarLink, "id" | "orgId" 
   const existing = await tx.select().from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.calendarLinkId, link.id), eq(anywhereSeasonEvents.orgId, link.orgId)));
   const byUid = new Map(existing.filter((e) => e.icsUid).map((e) => [e.icsUid!, e]));
   const logged = await loggedEventIds(tx, link.orgId, existing.map((e) => e.id));
+  // Logged days a removed link left behind for this athlete. When the same calendar is linked
+  // again its events carry the same UIDs, and they take those days back instead of making a second
+  // event for a day that already has a check and a load row.
+  const leftBehind = await tx
+    .select({ event: anywhereSeasonEvents })
+    .from(anywhereSeasonEvents)
+    .innerJoin(anywhereCalendarLinks, eq(anywhereCalendarLinks.id, anywhereSeasonEvents.calendarLinkId))
+    .where(and(eq(anywhereSeasonEvents.orgId, link.orgId), eq(anywhereSeasonEvents.athleteId, link.athleteId), eq(anywhereCalendarLinks.orgId, link.orgId), eq(anywhereCalendarLinks.status, "removed"), isNotNull(anywhereSeasonEvents.icsUid)));
+  const adoptable = new Map<string, SeasonEventRow>();
+  for (const r of leftBehind) if (!adoptable.has(r.event.icsUid!)) adoptable.set(r.event.icsUid!, r.event);
+  const emptied = new Set<string>();
   const counts: SyncCounts = { added: 0, updated: 0, removed: 0 };
   const inFeed = new Set<string>();
   for (const e of feed.slice(0, ICS_MAX_EVENTS)) {
     inFeed.add(e.uid);
-    const prior = byUid.get(e.uid);
+    let prior = byUid.get(e.uid);
+    if (!prior) {
+      const kept = adoptable.get(e.uid);
+      if (kept) {
+        await tx.update(anywhereSeasonEvents).set({ calendarLinkId: link.id }).where(and(eq(anywhereSeasonEvents.id, kept.id), eq(anywhereSeasonEvents.orgId, link.orgId)));
+        adoptable.delete(e.uid);
+        if (kept.calendarLinkId) emptied.add(kept.calendarLinkId);
+        logged.add(kept.id);
+        prior = { ...kept, calendarLinkId: link.id };
+      }
+    }
     if (!prior) {
       await tx.insert(anywhereSeasonEvents).values({
         orgId: link.orgId,
@@ -427,6 +449,11 @@ export async function applyFeed(tx: Tx, link: Pick<CalendarLink, "id" | "orgId" 
     if (logged.has(prior.id)) continue; // today's event, already logged
     await tx.delete(anywhereSeasonEvents).where(eq(anywhereSeasonEvents.id, prior.id));
     counts.removed++;
+  }
+  // A removed link is kept only as the label of its logged days. With none left it goes.
+  for (const oldId of emptied) {
+    const [left] = await tx.select({ id: anywhereSeasonEvents.id }).from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.calendarLinkId, oldId), eq(anywhereSeasonEvents.orgId, link.orgId))).limit(1);
+    if (!left) await tx.delete(anywhereCalendarLinks).where(and(eq(anywhereCalendarLinks.id, oldId), eq(anywhereCalendarLinks.orgId, link.orgId), eq(anywhereCalendarLinks.status, "removed")));
   }
   return counts;
 }
