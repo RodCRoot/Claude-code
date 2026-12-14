@@ -86,7 +86,7 @@ ALTER TABLE "anywhere_season_events" ADD CONSTRAINT "anywhere_season_events_cale
 CREATE UNIQUE INDEX "anywhere_events_link_uid_uq" ON "anywhere_season_events" USING btree ("calendar_link_id","ics_uid");--> statement-breakpoint
 -- ===== Hand-written calendar constraints (re-append after regenerating this file) =====
 ALTER TABLE "anywhere_season_events" DROP CONSTRAINT "anywhere_events_kind_ck";--> statement-breakpoint
-ALTER TABLE "anywhere_season_events" ADD CONSTRAINT "anywhere_events_kind_ck" CHECK ("kind" IN ('game','practice','tournament','travel','rest','private_training','school_workout'));--> statement-breakpoint
+ALTER TABLE "anywhere_season_events" ADD CONSTRAINT "anywhere_events_kind_ck" CHECK ("kind" IN ('game','practice','tournament','travel','rest','private_training','school_workout','other'));--> statement-breakpoint
 ALTER TABLE "anywhere_season_events" ADD CONSTRAINT "anywhere_events_owner_ck" CHECK (num_nonnulls("season_id", "calendar_link_id") = 1);--> statement-breakpoint
 ALTER TABLE "anywhere_sport_logs" DROP CONSTRAINT "anywhere_sport_logs_kind_ck";--> statement-breakpoint
 ALTER TABLE "anywhere_sport_logs" ADD CONSTRAINT "anywhere_sport_logs_kind_ck" CHECK ("kind" IN ('practice','game','private_training','school_workout'));--> statement-breakpoint

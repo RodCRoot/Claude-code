@@ -14,6 +14,7 @@ import {
   type CalendarLinkContent,
   type CalendarLinkStaged,
   type IcsStagedEvent,
+  type MarkedDayKind,
   type SeasonEventKind,
 } from "@/db/schema";
 import { AuthzError, type Viewer } from "@/lib/authz/policy";
@@ -26,7 +27,7 @@ import { addDaysYmd, DEFAULT_TZ, localYmd } from "@/lib/time";
 import { defaultCalendarFetcher } from "./calendar-demo-feed";
 import { checkCalendarUrl, fetchFailureMessage, maskCalendarUrl, type CalendarFetcher } from "./calendar-fetch";
 import { actorOf, anywhereAccess, EVENT_KIND_LABEL } from "./common";
-import { guessKind, IcsError, ICS_MAX_EVENTS, parseIcs } from "./ics";
+import { applyMarkedDays, guessKind, IcsError, ICS_MAX_EVENTS, parseIcs } from "./ics";
 
 /**
  * Calendar links: a family pastes the address of an online calendar (a team schedule, a school
@@ -97,7 +98,7 @@ export function kindForContent(content: CalendarLinkContent): (title: string | n
   if (content === "private_training") return () => "private_training";
   if (content === "school_workout") return () => "school_workout";
   if (content === "team") {
-    // A team schedule holds practices, games, tournaments, travel and rest days, as today.
+    // A team schedule holds practices, games and tournaments. Travel and rest days are never guessed.
     return (title) => {
       const k = guessKind(title);
       return k === "private_training" || k === "school_workout" ? "practice" : k;
@@ -242,12 +243,19 @@ export async function stageReplacement(db: DB, v: Viewer, raw: { linkId: string;
 export type SyncCounts = { added: number; updated: number; removed: number };
 
 /** Step 2: the family looked at the preview and said yes. Events appear now, from what was fetched. */
-export async function confirmLink(tx: Tx, v: Viewer, linkId: string, now = new Date()): Promise<SyncCounts & { link: CalendarLink }> {
+export async function confirmLink(tx: Tx, v: Viewer, linkId: string, now = new Date(), opts: { mark?: readonly string[] } = {}): Promise<SyncCounts & { link: CalendarLink; marked: number }> {
   const link = await linkForEdit(tx, v, linkId, true);
   if (!link.staged) throw new UserError("There is nothing waiting to be confirmed for this calendar.");
   const replacing = !!link.pendingUrlEnc;
   const tz = await orgTz(tx, v.orgId);
   const counts = await applyFeed(tx, link, link.staged.events, localYmd(now, tz), tz, v.userId);
+  // Travel and rest days: only the suggestions this person ticked. They are pinned, so a refresh keeps them.
+  const picked = applyMarkedDays(link.staged.events, new Set(opts.mark ?? []));
+  for (const e of picked.events) {
+    if (!picked.markedUids.has(e.uid)) continue;
+    await tx.update(anywhereSeasonEvents).set({ kind: e.kind, kindPinned: true }).where(and(eq(anywhereSeasonEvents.calendarLinkId, link.id), eq(anywhereSeasonEvents.orgId, v.orgId), eq(anywhereSeasonEvents.icsUid, e.uid)));
+  }
+  const marked = picked.markedUids.size;
   const fetchedAt = new Date(link.staged.fetchedAt);
   const [row] = await tx
     .update(anywhereCalendarLinks)
@@ -268,9 +276,9 @@ export async function confirmLink(tx: Tx, v: Viewer, linkId: string, now = new D
     .where(eq(anywhereCalendarLinks.id, link.id))
     .returning();
   await audit(tx, actorOf(v), replacing ? "anywhere.calendar_link.replace" : "anywhere.calendar_link.add", "anywhere_calendar_link", link.id, {
-    summary: `${replacing ? "Replaced the address of" : "Added"} linked calendar "${link.label}": ${counts.added} events added, ${counts.updated} updated, ${counts.removed} removed`,
+    summary: `${replacing ? "Replaced the address of" : "Added"} linked calendar "${link.label}": ${counts.added} events added, ${counts.updated} updated, ${counts.removed} removed${marked ? `, ${marked} marked as travel or rest days by the person confirming` : ""}`,
   });
-  return { ...counts, link: row };
+  return { ...counts, link: row, marked };
 }
 
 /** Throw the preview away. A link that was never confirmed disappears with its stored address. */
@@ -530,14 +538,17 @@ export async function refreshLinkNow(db: DB, v: Viewer, linkId: string, deps: Li
 // Read
 // ---------------------------------------------------------------------------
 
-export type LinkPreview = { total: number; byKind: { kind: SeasonEventKind; label: string; count: number }[]; first: { title: string; kind: SeasonEventKind; kindLabel: string; date: string; time: string | null; weekly: boolean }[]; warnings: string[]; skipped: number; fetchedAt: string };
+/** A title that looks like a travel or rest day. Offered as an unticked box; nothing is marked unless the person ticks it. */
+export type DaySuggestion = { uid: string; title: string; date: string; weekly: boolean; suggest: MarkedDayKind };
+export type LinkPreview = { suggestions: DaySuggestion[]; total: number; byKind: { kind: SeasonEventKind; label: string; count: number }[]; first: { title: string; kind: SeasonEventKind; kindLabel: string; date: string; time: string | null; weekly: boolean }[]; warnings: string[]; skipped: number; fetchedAt: string };
 
 export function previewOf(staged: CalendarLinkStaged, today: string): LinkPreview {
   const counts = new Map<SeasonEventKind, number>();
   for (const e of staged.events) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
   const upcoming = staged.events.filter((e) => e.endsOn >= today);
   const first = (upcoming.length ? upcoming : staged.events).slice(0, 8).map((e) => ({ title: e.title ?? EVENT_KIND_LABEL[e.kind], kind: e.kind, kindLabel: EVENT_KIND_LABEL[e.kind], date: e.startsOn < today && e.weekdays ? today : e.startsOn, time: e.startTimeLocal, weekly: !!e.weekdays }));
-  return { total: staged.events.length, byKind: SEASON_EVENT_KINDS.filter((k) => counts.has(k)).map((k) => ({ kind: k, label: EVENT_KIND_LABEL[k], count: counts.get(k)! })), first, warnings: staged.warnings, skipped: staged.skipped, fetchedAt: staged.fetchedAt };
+  const suggestions: DaySuggestion[] = staged.events.filter((e) => e.suggest).slice(0, 40).map((e) => ({ uid: e.uid, title: e.title ?? "Untitled event", date: e.startsOn < today && e.weekdays ? today : e.startsOn, weekly: !!e.weekdays, suggest: e.suggest! }));
+  return { suggestions, total: staged.events.length, byKind: SEASON_EVENT_KINDS.filter((k) => counts.has(k)).map((k) => ({ kind: k, label: EVENT_KIND_LABEL[k], count: counts.get(k)! })), first, warnings: staged.warnings, skipped: staged.skipped, fetchedAt: staged.fetchedAt };
 }
 
 /** What the page may show about a link. The address itself is never part of this. */

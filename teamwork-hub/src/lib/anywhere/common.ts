@@ -24,6 +24,7 @@ export const CATEGORY_LABEL: Record<AnywhereCategory, string> = {
 export const EQUIPMENT_LABEL: Record<AnywhereEquipment, string> = { none: "No equipment", band: "Band", ball: "Ball", field: "Field or open space" };
 
 export const EVENT_KIND_LABEL: Record<SeasonEventKind, string> = {
+  other: "Other",
   game: "Game",
   practice: "Practice",
   tournament: "Tournament",

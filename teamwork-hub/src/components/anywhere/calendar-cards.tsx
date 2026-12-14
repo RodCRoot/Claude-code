@@ -15,6 +15,7 @@ import { fmt, fmtTime, localToUtc, startOfWeekYmd } from "@/lib/time";
  */
 
 export const KIND_BADGE: Record<SeasonEventKind, BadgeVariant> = {
+  other: "neutral",
   game: "brand",
   tournament: "brand",
   practice: "blue",

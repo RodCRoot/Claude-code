@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import type { Tx } from "@/db";
-import { anywhereIcsImports, anywhereSeasonEvents, anywhereSeasons, type IcsStagedEvent, type SeasonEventKind } from "@/db/schema";
+import { anywhereIcsImports, anywhereSeasonEvents, anywhereSeasons, type IcsStagedEvent, type MarkedDayKind, type SeasonEventKind } from "@/db/schema";
 import { AuthzError, type Viewer } from "@/lib/authz/policy";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/actions";
@@ -105,9 +105,32 @@ export function guessKind(summary: string | null): SeasonEventKind {
   if (/\bpractice|walk-?through|film\b/.test(s)) return "practice";
   if (/\b(weights?|lift|lifting|weight ?room|strength|s&c|conditioning)\b|\bschool (workout|training)/.test(s)) return "school_workout";
   if (/\btraining|workout\b/.test(s)) return "practice";
-  if (/\btravel|bus|flight|depart/.test(s)) return "travel";
-  if (/\brest|off day|day off\b/.test(s)) return "rest";
+  // Travel and rest days are only ever marked by a person. A title that looks like one comes in
+  // as the neutral kind, with a suggestion the person can tick in the preview (suggestDayKind).
+  if (suggestDayKind(summary)) return "other";
   return "game";
+}
+
+/**
+ * Does the title look like a travel day or a rest day? Used only to offer a tick box in the
+ * import preview. Nothing is marked from this alone.
+ */
+export function suggestDayKind(summary: string | null): MarkedDayKind | null {
+  const s = (summary ?? "").toLowerCase();
+  if (/\btravel|\bbus\b|\bflight|\bdepart/.test(s)) return "travel";
+  if (/\brest\b|\boff day\b|\bday off\b|\brecovery day\b/.test(s)) return "rest";
+  return null;
+}
+
+/** Pure: the staged events with the ticked suggestions applied. `marked` holds the UIDs a person ticked. */
+export function applyMarkedDays(events: readonly IcsStagedEvent[], marked: ReadonlySet<string>): { events: IcsStagedEvent[]; markedUids: Set<string> } {
+  const markedUids = new Set<string>();
+  const out = events.map((e) => {
+    if (!e.suggest || !marked.has(e.uid)) return e;
+    markedUids.add(e.uid);
+    return { ...e, kind: e.suggest };
+  });
+  return { events: out, markedUids };
 }
 
 function hashKey(s: string): string {
@@ -276,7 +299,11 @@ export function parseIcs(
       continue;
     }
     seen.add(uid);
-    events.push({ uid, kind: (opts.kindFor ?? guessKind)(title), title, location: cleanText(b.LOCATION?.value), weekdays, startsOn, endsOn, startTimeLocal: start.time, durationMinutes: duration, ...(skipDates ? { skipDates } : {}) });
+    const suggest = suggestDayKind(title);
+    const guessed = (opts.kindFor ?? guessKind)(title);
+    // Whatever a caller's classifier says, an import never produces a travel or rest day by itself.
+    const kind: SeasonEventKind = guessed === "travel" || guessed === "rest" ? "other" : guessed;
+    events.push({ uid, kind, ...(suggest ? { suggest } : {}), title, location: cleanText(b.LOCATION?.value), weekdays, startsOn, endsOn, startTimeLocal: start.time, durationMinutes: duration, ...(skipDates ? { skipDates } : {}) });
   }
   events.sort((a, b) => a.startsOn.localeCompare(b.startsOn) || (a.startTimeLocal ?? "").localeCompare(b.startTimeLocal ?? ""));
   return { events, warnings: [...warnings], skipped };
@@ -338,24 +365,28 @@ async function stagedById(tx: Tx, v: Viewer, importId: string) {
 }
 
 /** Add the previewed events. Idempotent by UID: importing the same file again updates, never duplicates. */
-export async function importStaged(tx: Tx, v: Viewer, importId: string): Promise<{ added: number; updated: number; athleteId: string }> {
+export async function importStaged(tx: Tx, v: Viewer, importId: string, opts: { mark?: readonly string[] } = {}): Promise<{ added: number; updated: number; marked: number; athleteId: string }> {
   const { row, season } = await stagedById(tx, v, importId);
   if (row.status !== "staged") throw new UserError("That upload was already handled. Upload the file again to re-import.");
   const { tz } = await orgAnywhere(tx, v.orgId);
   const existing = new Map(
-    (await tx.select({ id: anywhereSeasonEvents.id, uid: anywhereSeasonEvents.icsUid, skipDates: anywhereSeasonEvents.skipDates }).from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.seasonId, season.id), eq(anywhereSeasonEvents.orgId, v.orgId))))
+    (await tx.select({ id: anywhereSeasonEvents.id, uid: anywhereSeasonEvents.icsUid, skipDates: anywhereSeasonEvents.skipDates, kind: anywhereSeasonEvents.kind, kindPinned: anywhereSeasonEvents.kindPinned }).from(anywhereSeasonEvents).where(and(eq(anywhereSeasonEvents.seasonId, season.id), eq(anywhereSeasonEvents.orgId, v.orgId))))
       .filter((e) => e.uid)
       .map((e) => [e.uid!, e]),
   );
   let added = 0;
   let updated = 0;
-  for (const e of row.events.slice(0, ICS_MAX_EVENTS)) {
-    const values = { kind: e.kind, title: e.title, location: e.location, weekdays: e.weekdays, startsOn: e.startsOn, endsOn: e.endsOn, startTimeLocal: e.startTimeLocal, durationMinutes: e.durationMinutes, timezone: tz };
+  // Travel and rest days: only the ones this person ticked in the preview.
+  const picked = applyMarkedDays(row.events.slice(0, ICS_MAX_EVENTS), new Set(opts.mark ?? []));
+  for (const e of picked.events) {
+    const byHand = picked.markedUids.has(e.uid);
+    const values = { kind: e.kind, ...(byHand ? { kindPinned: true } : {}), title: e.title, location: e.location, weekdays: e.weekdays, startsOn: e.startsOn, endsOn: e.endsOn, startTimeLocal: e.startTimeLocal, durationMinutes: e.durationMinutes, timezone: tz };
     const prior = existing.get(e.uid);
     if (prior) {
       // Days the family removed by hand stay removed; days the file removes are added to them.
       const skipDates = [...new Set([...prior.skipDates, ...(e.skipDates ?? [])])].sort().slice(-200);
-      await tx.update(anywhereSeasonEvents).set({ ...values, skipDates }).where(eq(anywhereSeasonEvents.id, prior.id));
+      // A kind a person set by hand stays, unless this person ticks a new one now.
+      await tx.update(anywhereSeasonEvents).set({ ...values, ...(prior.kindPinned && !byHand ? { kind: prior.kind } : {}), skipDates }).where(eq(anywhereSeasonEvents.id, prior.id));
       updated++;
     } else {
       await tx.insert(anywhereSeasonEvents).values({ orgId: v.orgId, seasonId: season.id, athleteId: season.athleteId, ...values, skipDates: e.skipDates ?? [], icsUid: e.uid, createdBy: v.userId, isDemo: season.isDemo });
@@ -363,8 +394,9 @@ export async function importStaged(tx: Tx, v: Viewer, importId: string): Promise
     }
   }
   await tx.update(anywhereIcsImports).set({ status: "imported" }).where(eq(anywhereIcsImports.id, row.id));
-  await audit(tx, actorOf(v), "anywhere.season.ics_import", "anywhere_ics_import", row.id, { summary: `Imported calendar for ${season.teamName}: ${added} added, ${updated} updated` });
-  return { added, updated, athleteId: season.athleteId };
+  const marked = picked.markedUids.size;
+  await audit(tx, actorOf(v), "anywhere.season.ics_import", "anywhere_ics_import", row.id, { summary: `Imported calendar for ${season.teamName}: ${added} added, ${updated} updated${marked ? `, ${marked} marked as travel or rest days by the person importing` : ""}` });
+  return { added, updated, marked, athleteId: season.athleteId };
 }
 
 export async function discardStaged(tx: Tx, v: Viewer, importId: string) {

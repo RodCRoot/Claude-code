@@ -13,6 +13,7 @@ import { calendarForAthlete, seasonsForAthlete, type CalendarItem, type SeasonEv
 import { getOrg } from "@/lib/auth/viewer";
 import { addDaysYmd, fmtDate, fmtTime, localToUtc, fmt, todayLocal } from "@/lib/time";
 import { ModuleHero } from "../../training/_components/tb";
+import { DaySuggestions } from "@/components/anywhere/day-suggestions";
 import { addEventAction, createSeasonAction, deleteSeasonAction, importIcsAction, removeEventAction, uploadIcsAction } from "../actions";
 import { AnywhereTabs, AthletePills, familyContext } from "../_shared";
 
@@ -303,6 +304,7 @@ export default async function SeasonPage({ searchParams }: { searchParams: Promi
                       </ul>
                       <ActionForm action={importIcsAction} className="mt-3">
                         <input type="hidden" name="importId" value={staged.id} />
+                        <DaySuggestions items={staged.events.filter((e) => e.suggest).slice(0, 40).map((e) => ({ uid: e.uid, title: e.title ?? "Untitled event", when: `${e.weekdays ? "weekly from " : ""}${fmtDate(e.startsOn)}`, suggest: e.suggest! }))} />
                         <div className="flex flex-wrap gap-2">
                           <SubmitButton name="do" value="import" size="lg" className="flex-1">
                             Import these

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/db";
 import { AgendaList, MonthGrid, RecommendationsCard } from "@/components/anywhere/calendar-cards";
+import { DaySuggestions } from "@/components/anywhere/day-suggestions";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, NotConfigured, Select } from "@/components/ui";
 import { CALENDAR_LINK_CONTENTS } from "@/db/schema";
@@ -79,6 +80,7 @@ function LinkCard({ l, tz }: { l: LinkView; tz: string }) {
           )}
           <ActionForm action={confirmLinkAction} className="mt-3">
             <input type="hidden" name="linkId" value={l.id} />
+            <DaySuggestions items={p.suggestions.map((x) => ({ uid: x.uid, title: x.title, when: `${x.weekly ? "weekly, next on " : ""}${fmtDate(x.date)}`, suggest: x.suggest }))} />
             <div className="flex flex-wrap gap-2">
               <SubmitButton name="do" value="confirm" size="lg" className="flex-1">
                 {p.replacing ? "Use the new address" : "Add these to the calendar"}

@@ -45,9 +45,11 @@ export const confirmLinkAction = safeAction(async (_p: ActionState, fd: FormData
     refresh();
     return { ok: true, message: "Preview discarded. Nothing was added." };
   }
-  const r = await db.transaction((tx) => confirmLink(tx, v, id));
+  // Travel and rest days are only the boxes this person ticked in the preview.
+  const mark = fd.getAll("mark").map(String).slice(0, 200);
+  const r = await db.transaction((tx) => confirmLink(tx, v, id, new Date(), { mark }));
   refresh();
-  return { ok: true, message: `Calendar linked: ${r.added} added, ${r.updated} updated, ${r.removed} removed. It refreshes about once a day.` };
+  return { ok: true, message: `Calendar linked: ${r.added} added, ${r.updated} updated, ${r.removed} removed${r.marked ? `, ${r.marked} marked as travel or rest` : ""}. It refreshes about once a day.` };
 });
 
 export const refreshLinkAction = safeAction(async (_p: ActionState, fd: FormData) => {

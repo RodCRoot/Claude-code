@@ -148,7 +148,15 @@ export const anywhereSeasons = pgTable(
   (t) => [index("anywhere_seasons_athlete_idx").on(t.orgId, t.athleteId, t.endsOn)],
 );
 
-export const SEASON_EVENT_KINDS = ["game", "practice", "tournament", "travel", "rest", "private_training", "school_workout"] as const;
+/**
+ * "travel" and "rest" exist only when a person marks them (owner decision 2026-12-14): an import
+ * or a calendar refresh never produces them. "other" is the neutral kind for an imported event
+ * that is none of the rest: it is shown, it is not an activity and it blocks nothing.
+ */
+export const SEASON_EVENT_KINDS = ["game", "practice", "tournament", "travel", "rest", "private_training", "school_workout", "other"] as const;
+/** The two kinds only a person can set. */
+export const MARKED_DAY_KINDS = ["travel", "rest"] as const;
+export type MarkedDayKind = (typeof MARKED_DAY_KINDS)[number];
 export type SeasonEventKind = (typeof SEASON_EVENT_KINDS)[number];
 /** Kinds an athlete takes part in, so they can carry an after-activity check and a load row. */
 export const LOGGABLE_EVENT_KINDS = ["practice", "game", "tournament", "private_training", "school_workout"] as const;
@@ -265,6 +273,8 @@ export type IcsStagedEvent = {
   durationMinutes: number | null;
   /** Local dates a weekly event does not happen on (EXDATE). */
   skipDates?: string[];
+  /** The title looks like a travel or rest day. Only a suggestion: it is applied when a person ticks it at confirm. */
+  suggest?: MarkedDayKind;
 };
 
 /** An uploaded .ics file, parsed and held for preview. Nothing reaches the season until confirmed. */
