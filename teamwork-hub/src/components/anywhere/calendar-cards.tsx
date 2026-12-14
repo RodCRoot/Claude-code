@@ -240,7 +240,7 @@ export function AgendaList({ cal, days, athleteParam, editable, staff, hideEmpty
 
 const chipText = (e: CalendarEntry, tz: string): { time: string | null; kind: string; title: string } => {
   if (e.type === "booking") return { time: fmtTime(e.startsAt, tz), kind: "Teamwork", title: e.title };
-  if (e.type === "recommendation") return { time: null, kind: "Recommended", title: "gym day" };
+  if (e.type === "recommendation") return { time: null, kind: "Recommended", title: "Good gym day" };
   return { time: e.item.startsAt ? fmtTime(e.item.startsAt, tz) : null, kind: EVENT_KIND_LABEL[e.item.kind], title: e.item.title ?? e.item.opponent ?? "" };
 };
 
@@ -257,7 +257,7 @@ const CHIP: Record<CalendarEntry["type"], string> = {
  */
 export function MonthGrid({ cal, weeks, month, dayHref }: { cal: AthleteCalendar; weeks: string[][]; month: string; dayHref: (date: string) => string }) {
   const byDate = new Map(cal.days.map((d) => [d.date, d]));
-  const MAX = 4;
+  const MAX = 3;
   return (
     <table className="w-full table-fixed border-collapse text-left text-xs">
       <caption className="sr-only">
@@ -282,7 +282,7 @@ export function MonthGrid({ cal, weeks, month, dayHref }: { cal: AthleteCalendar
               const inMonth = date.startsWith(month);
               const n = d?.entries.length ?? 0;
               return (
-                <td key={date} className={`h-28 border border-edge p-1 align-top ${d?.isToday ? "bg-brand/5 outline-2 -outline-offset-2 outline-brand" : inMonth ? "bg-surface" : "bg-surface-2"}`}>
+                <td key={date} className={`h-32 border border-edge p-1 align-top ${d?.isToday ? "bg-brand/5 outline-2 -outline-offset-2 outline-brand" : inMonth ? "bg-surface" : "bg-surface-2"}`}>
                   <div className="flex items-center justify-between gap-1">
                     <Link
                       href={dayHref(date)}
@@ -297,10 +297,12 @@ export function MonthGrid({ cal, weeks, month, dayHref }: { cal: AthleteCalendar
                     {(d?.entries ?? []).slice(0, MAX).map((e) => {
                       const c = chipText(e, cal.tz);
                       return (
-                        <li key={e.key} className={`truncate rounded border px-1 py-0.5 leading-tight text-ink ${CHIP[e.type]}`}>
-                          {c.time ? <span className="tabular">{c.time.replace(":00", "").replace(" ", "").toLowerCase()} </span> : null}
-                          <span className="font-semibold">{c.kind}</span>
-                          {c.title && c.title !== c.kind ? <span className="text-ink-2"> {c.title}</span> : null}
+                        <li key={e.key} className={`rounded border px-1 py-0.5 leading-tight text-ink ${CHIP[e.type]}`}>
+                          <span className="block truncate font-semibold">{c.kind}</span>
+                          <span className="block truncate text-ink-2">
+                            {c.time ? <span className="tabular">{c.time.replace(":00", "").replace(" ", "").toLowerCase()}</span> : null}
+                            {c.title && c.title !== c.kind ? `${c.time ? " " : ""}${c.title}` : ""}
+                          </span>
                         </li>
                       );
                     })}

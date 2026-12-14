@@ -215,8 +215,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       {hero}
       <AnywhereTabs current="calendar" athleteId={child.athleteId} multi={multi} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="min-w-0 space-y-4 lg:col-span-2">
+      <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <nav aria-label="Calendar view" className="flex flex-wrap items-center gap-2">
             <Link href={q({ view: "list" })} aria-current={view === "list" ? "true" : undefined} className={navLink}>
               List by day
@@ -265,7 +265,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               </div>
             </div>
             <div className="overflow-x-auto rounded-md border border-edge bg-surface">
-              <div className="min-w-[44rem]">
+              <div className="min-w-[46rem]">
                 <MonthGrid cal={cal} weeks={grid.weeks} month={month} dayHref={(date) => `${q({ week: startOfWeekYmd(date) })}#day-${date}`} />
               </div>
             </div>
@@ -273,7 +273,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           </section>
         </div>
 
-        <div className="min-w-0 space-y-4">
+        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
           <RecommendationsCard recs={cal.recommendations} tz={tz} firstName={cal.firstName} isAthlete={isAthlete} />
 
           {editable ? (
@@ -326,7 +326,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             </Card>
           ) : null}
 
-          <Card>
+          <Card className={editable ? "lg:col-span-2" : ""}>
             <CardBody className="text-sm text-ink-2">
               <p>
                 To type in a season by hand or upload a calendar file, use{" "}

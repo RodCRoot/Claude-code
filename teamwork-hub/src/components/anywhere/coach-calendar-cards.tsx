@@ -2,7 +2,7 @@ import Link from "next/link";
 import { reviewAfterCheckAction, setWeeklyTargetAction } from "@/app/(app)/anywhere/calendar/actions";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Badge, Card, CardBody, CardHeader, Field, Input, Table, Td, Th } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, Input } from "@/components/ui";
 import { afterCheckHistory, afterCheckReviewQueue, type AfterCheckHistoryRow } from "@/lib/anywhere/after-check";
 import { AFTER_CHECK, PARTICIPATED_LABEL, playedWord } from "@/lib/anywhere/after-check-questions";
 import { athleteCalendar } from "@/lib/anywhere/calendar";
@@ -48,68 +48,49 @@ export async function AfterCheckReviewCard({ viewer }: { viewer: Viewer }) {
         {queue.length === 0 ? (
           <p className="text-sm text-ink-3">Nothing waiting.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <Table caption="After-activity checks awaiting review">
-              <thead>
-                <tr>
-                  <Th>Athlete</Th>
-                  <Th>What</Th>
-                  <Th>Took part</Th>
-                  <Th align="right">Min</Th>
-                  <Th align="right">sRPE</Th>
-                  <Th>Of note</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody>
-                {queue.map((c) => (
-                  <tr key={c.id}>
-                    <Td>
-                      <Link href={`/training/athletes/${c.athleteId}`} className="font-semibold hover:underline">
-                        {c.athleteName}
-                      </Link>
-                    </Td>
-                    <Td>
-                      <span className="font-semibold">{c.title}</span>
-                      <span className="block text-xs text-ink-2">
-                        {EVENT_KIND_LABEL[c.kind]} · {fmtDate(c.date)}
-                      </span>
-                      {c.loggedAs === "guardian" ? (
-                        <Badge variant="blue">
-                          {AFTER_CHECK.loggedByParent}
-                          {c.loggedByName ? `: ${c.loggedByName}` : ""}
-                        </Badge>
-                      ) : c.loggedAs === "staff" ? (
-                        <Badge>Entered by staff</Badge>
-                      ) : null}
-                    </Td>
-                    <Td>{PARTICIPATED_LABEL[c.participated]}</Td>
-                    <Td align="right">{c.durationMinutes ?? "—"}</Td>
-                    <Td align="right">{c.rpe ?? "—"}</Td>
-                    <Td className="max-w-72 text-xs">
-                      <Flags h={c} />
-                      {notes(c).map((n) => (
-                        <span key={n.k} className="block">
-                          <span className="font-semibold">{n.k}:</span> {n.v}
-                        </span>
-                      ))}
-                    </Td>
-                    <Td>
-                      <ActionForm action={reviewAfterCheckAction}>
-                        <input type="hidden" name="checkId" value={c.id} />
-                        <SubmitButton variant="secondary" size="sm" pendingText="...">
-                          Mark reviewed<span className="sr-only">: {c.athleteName}, {c.title}, {fmtDate(c.date)}</span>
-                        </SubmitButton>
-                      </ActionForm>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
+          <ul className="divide-y divide-edge" aria-label="After-activity checks awaiting review">
+            {queue.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1 basis-64 text-sm">
+                  <p>
+                    <Link href={`/training/athletes/${c.athleteId}`} className="font-semibold text-brand underline">
+                      {c.athleteName}
+                    </Link>
+                    <span className="font-semibold">, {c.title}</span>
+                  </p>
+                  <p className="text-xs text-ink-2">
+                    {EVENT_KIND_LABEL[c.kind]} · {fmtDate(c.date)} · {PARTICIPATED_LABEL[c.participated]}
+                    {c.participated === "yes" ? ` · ${c.durationMinutes != null ? `${c.durationMinutes} min` : "minutes not given"} · ${c.rpe != null ? `effort ${c.rpe} of 10` : "effort not given"}` : ""}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {c.loggedAs === "guardian" ? (
+                      <Badge variant="blue">
+                        {AFTER_CHECK.loggedByParent}
+                        {c.loggedByName ? `: ${c.loggedByName}` : ""}
+                      </Badge>
+                    ) : c.loggedAs === "staff" ? (
+                      <Badge>Entered by staff</Badge>
+                    ) : null}
+                    <Flags h={c} />
+                  </div>
+                  {notes(c).map((n) => (
+                    <p key={n.k} className="mt-1 text-xs">
+                      <span className="font-semibold">{n.k}:</span> {n.v}
+                    </p>
+                  ))}
+                </div>
+                <ActionForm action={reviewAfterCheckAction}>
+                  <input type="hidden" name="checkId" value={c.id} />
+                  <SubmitButton variant="secondary" size="sm" pendingText="...">
+                    Mark reviewed<span className="sr-only">: {c.athleteName}, {c.title}, {fmtDate(c.date)}</span>
+                  </SubmitButton>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
         )}
         <p className="mt-2 text-xs text-ink-3">
-          A dash means no minutes or effort (cancelled, did not go, or not answered). Body answers show only for athletes whose health information you may see. A sharp pain report also opens the usual review task. These are the athlete&apos;s own words; they are not a diagnosis.
+          Minutes and effort that were not given stay unknown, never zero. Body answers show only for athletes whose health information you may see. A sharp pain report also opens the usual review task. These are the athlete&apos;s own words; they are not a diagnosis.
         </p>
       </CardBody>
     </Card>

@@ -11,7 +11,7 @@ import { EVENT_KIND_LABEL } from "@/lib/anywhere/common";
 import { requireViewer } from "@/lib/auth/viewer";
 import { AuthzError, isStaff } from "@/lib/authz/policy";
 import { sorenessWord } from "@/lib/checkins/questions";
-import { fmtTime } from "@/lib/time";
+import { addDaysYmd, fmtTime, localYmd } from "@/lib/time";
 import { ModuleHero } from "../../../../training/_components/tb";
 
 export const metadata = { title: "After-activity check" };
@@ -65,7 +65,12 @@ export default async function AfterCheckPage({ params, searchParams }: { params:
   const back = staff ? { href: `/training/athletes/${t.athleteId}`, label: `Back to ${t.firstName}'s training page` } : { href: `/anywhere/calendar${q}`, label: "Back to the calendar" };
   const about = t.sections.as === "athlete" ? null : t.firstName;
   const a = t.answers;
-  const others = t.state === "open" ? ((await openAfterChecks(db, v, t.athleteId))?.items.filter((o) => !(o.eventId === t.eventId && o.date === t.date)) ?? []) : [];
+  // Only the last week is offered here; older days stay reachable from the calendar.
+  const recentFrom = addDaysYmd(localYmd(new Date(), tz), -7);
+  const others =
+    t.state === "open"
+      ? ((await openAfterChecks(db, v, t.athleteId))?.items.filter((o) => o.date >= recentFrom && !(o.eventId === t.eventId && o.date === t.date)) ?? [])
+      : [];
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -133,7 +138,7 @@ export default async function AfterCheckPage({ params, searchParams }: { params:
 
       {others.length ? (
         <Card className="mt-4">
-          <CardHeader title="Other checks still open" kicker={`${others.length} more`} />
+          <CardHeader title="Other checks still open" kicker={`${others.length} more from the last 7 days`} />
           <CardBody>
             <ul className="divide-y divide-edge">
               {others.slice(0, 6).map((o) => (
