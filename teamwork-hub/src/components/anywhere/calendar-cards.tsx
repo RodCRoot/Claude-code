@@ -6,7 +6,7 @@ import { SEASON_EVENT_KINDS, type SeasonEventKind } from "@/db/schema";
 import { weekdayName, type AthleteCalendar, type CalendarDay, type CalendarEntry } from "@/lib/anywhere/calendar";
 import { EVENT_KIND_LABEL } from "@/lib/anywhere/common";
 import type { Recommendation, TrainingRecommendations } from "@/lib/anywhere/recommend";
-import { fmt, fmtTime, localToUtc } from "@/lib/time";
+import { fmt, fmtTime, localToUtc, startOfWeekYmd } from "@/lib/time";
 
 /**
  * Shared calendar pieces for the athlete and guardian calendar, Athlete Home and the coach's
@@ -64,6 +64,14 @@ function RecommendationBody({ rec, recs, tz, bookLabel }: { rec: Recommendation;
 export function RecommendationsCard({ recs, tz, firstName, isAthlete, limit, calendarHref, staff }: { recs: TrainingRecommendations; tz: string; firstName: string; isAthlete: boolean; limit?: number; calendarHref?: string; staff?: boolean }) {
   const list = limit ? recs.recommendations.slice(0, limit) : recs.recommendations;
   const done = recs.weeks.every((w) => w.stillNeeded === 0);
+  // The list is in rank order: week by week, best fit first.
+  const firstOfWeek = new Set<string>();
+  const seenWeeks = new Set<string>();
+  for (const r of recs.recommendations) {
+    const w = startOfWeekYmd(r.date);
+    if (!seenWeeks.has(w)) firstOfWeek.add(r.date);
+    seenWeeks.add(w);
+  }
   return (
     <Card>
       <CardHeader
@@ -97,7 +105,7 @@ export function RecommendationsCard({ recs, tz, firstName, isAthlete, limit, cal
               <li key={r.date} className="py-2.5 first:pt-0 last:pb-0">
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold leading-snug">
                   <span className="tabular">{longDay(r.date, tz)}</span>
-                  <Badge variant="green">Recommended</Badge>
+                  <Badge variant="green">{firstOfWeek.has(r.date) ? "Best fit that week" : "Also fits"}</Badge>
                 </p>
                 <RecommendationBody rec={r} recs={recs} tz={tz} bookLabel={staff ? "Open" : "Book"} />
               </li>

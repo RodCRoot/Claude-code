@@ -6,7 +6,7 @@ import { afterCheckHistory, afterCheckTrends, openAfterChecks } from "@/lib/anyw
 import { AFTER_CHECK, PARTICIPATED_LABEL } from "@/lib/anywhere/after-check-questions";
 import { orgCalendarSettings } from "@/lib/anywhere/calendar-settings";
 import { anywhereAccess, EVENT_KIND_LABEL } from "@/lib/anywhere/common";
-import { fmtDate } from "@/lib/time";
+import { addDaysYmd, fmtDate, localYmd } from "@/lib/time";
 import { ModuleHero } from "../../training/_components/tb";
 import { AnywhereTabs, AthletePills, familyContext } from "../_shared";
 
@@ -42,11 +42,15 @@ export default async function ChecksPage({ searchParams }: { searchParams: Promi
     );
   }
   const { tz } = await orgCalendarSettings(db, v.orgId);
+  const today = localYmd(new Date(), tz);
   const [open, history] = await Promise.all([openAfterChecks(db, v, child.athleteId), afterCheckHistory(db, v, child.athleteId, { days: 90 })]);
   const trends = afterCheckTrends(history);
   const maxMinutes = Math.max(1, ...trends.map((t) => t.minutes));
   const showHealth = history.some((h) => h.health !== undefined);
-  const openItems = open?.items ?? [];
+  // The list shows the last week. Older days stay answerable from the calendar for up to 30 days.
+  const allOpen = open?.items ?? [];
+  const openItems = allOpen.filter((o) => o.date >= addDaysYmd(today, -7));
+  const olderOpen = allOpen.length - openItems.length;
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -55,13 +59,13 @@ export default async function ChecksPage({ searchParams }: { searchParams: Promi
 
       <div className="space-y-4">
         <Card>
-          <CardHeader title="Waiting for a check" kicker={openItems.length ? `${openItems.length} from the last 30 days` : "All caught up"} />
+          <CardHeader title="Waiting for a check" kicker={openItems.length ? `${openItems.length} from the last 7 days` : "Nothing from the last 7 days"} />
           <CardBody>
             {openItems.length === 0 ? (
               <p className="text-sm text-ink-2">Nothing is waiting. A check opens here when a practice, game, school workout or private session is over.</p>
             ) : (
               <ul className="divide-y divide-edge">
-                {openItems.slice(0, 12).map((o) => (
+                {openItems.map((o) => (
                   <li key={`${o.eventId}-${o.date}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0">
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-1.5 font-semibold leading-snug">
@@ -84,7 +88,15 @@ export default async function ChecksPage({ searchParams }: { searchParams: Promi
                 ))}
               </ul>
             )}
-            {openItems.length > 12 ? <p className="mt-2 text-sm text-ink-3">And {openItems.length - 12} older ones. Open any day on the calendar to answer it.</p> : null}
+            {olderOpen > 0 ? (
+              <p className="mt-2 text-sm text-ink-2">
+                {olderOpen} older day{olderOpen === 1 ? " has" : "s have"} no check. They can still be answered from the{" "}
+                <Link href={`/anywhere/calendar${q}`} className="font-semibold text-brand underline">
+                  calendar
+                </Link>{" "}
+                for up to 30 days.
+              </p>
+            ) : null}
             <p className="mt-3 text-xs text-ink-3">A day nobody answers stays unknown. It is never counted as zero.</p>
           </CardBody>
         </Card>

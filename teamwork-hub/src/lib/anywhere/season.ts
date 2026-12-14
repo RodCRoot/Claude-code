@@ -296,7 +296,7 @@ export const sportLogInput = z.object({
   eventId: z.preprocess((x) => (x === "" || x == null ? null : x), z.string().uuid().nullable()).optional(),
   occurrenceDate: ymd,
   /** Only used without an event. */
-  kind: z.enum(["practice", "game"]).optional(),
+  kind: z.enum(["practice", "game", "private_training", "school_workout"]).optional(),
   durationMinutes: z.coerce.number({ message: "Enter the minutes" }).int("Whole minutes").min(1, "Enter the minutes").max(600),
   rpe: z.coerce.number({ message: "Choose how hard it felt" }).int().min(0).max(10),
   /** Only used without an event: made once per form so a double submit cannot log twice. */
@@ -330,9 +330,10 @@ export async function logSport(tx: Tx, v: Viewer, raw: unknown, now = new Date()
     const r = await upsertEventLoad(tx, v, { event: e, occurrenceDate: input.occurrenceDate, durationMinutes: input.durationMinutes, rpe: input.rpe });
     return { status: r.status, activitySessionId: r.activitySessionId, load: r.load };
   }
-  if (!input.kind || !input.clientKey) throw new UserError("Choose practice or game.");
+  if (!input.kind || !input.clientKey) throw new UserError("Choose what it was.");
   const kind = input.kind;
-  const label = kind === "practice" ? "Practice" : "Game";
+  const label = EVENT_KIND_LABEL[kind];
+  const activityKind = loadKindsFor(kind).activityKind;
   const key = input.clientKey;
   const [existing] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.orgId, v.orgId), eq(anywhereSportLogs.clientKey, key)));
   if (existing) {
@@ -341,10 +342,10 @@ export async function logSport(tx: Tx, v: Viewer, raw: unknown, now = new Date()
   }
   const [act] = await tx
     .insert(activitySessions)
-    .values({ orgId: v.orgId, athleteId: input.athleteId, activityDate: input.occurrenceDate, kind, durationMinutes: input.durationMinutes, sessionRpe: input.rpe, notes: `Sport: ${label}`.slice(0, 300), enteredBy: v.userId, source: "sport", isDemo: a?.isDemo ?? false })
+    .values({ orgId: v.orgId, athleteId: input.athleteId, activityDate: input.occurrenceDate, kind: activityKind, durationMinutes: input.durationMinutes, sessionRpe: input.rpe, notes: `Sport: ${label}`.slice(0, 300), enteredBy: v.userId, source: "sport", isDemo: a?.isDemo ?? false })
     .returning({ id: activitySessions.id });
   await tx.insert(anywhereSportLogs).values({ orgId: v.orgId, athleteId: input.athleteId, eventId: null, occurrenceDate: input.occurrenceDate, kind, clientKey: key, activitySessionId: act.id, loggedBy: v.userId, isDemo: a?.isDemo ?? false });
-  await audit(tx, actorOf(v), "anywhere.sport.log", "activity_session", act.id, { summary: `Logged ${kind}: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU (source sport)` });
+  await audit(tx, actorOf(v), "anywhere.sport.log", "activity_session", act.id, { summary: `Logged ${label.toLowerCase()}: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU (source sport)` });
   return { status: "applied", activitySessionId: act.id, load };
 }
 

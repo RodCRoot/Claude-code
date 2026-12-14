@@ -26,34 +26,34 @@ export function demoCalendarText(pathname: string, today: string): string {
   const monday = startOfWeekYmd(today);
   const events: string[] = [];
   const p = pathname.toLowerCase();
-  if (p.includes("school") || p.includes("weights")) {
-    // Before-school weights, Monday, Wednesday and Friday mornings.
+  if (p.includes("school") || p.includes("weights") || p.includes("conditioning")) {
+    // Before-school conditioning, Tuesday and Thursday mornings.
     events.push(
       vevent([
-        "UID:demo-school-weights",
-        "SUMMARY:Morning weights",
-        "LOCATION:Sample High School weight room",
-        `DTSTART:${compact(addDaysYmd(monday, -28))}T063000`,
-        `DTEND:${compact(addDaysYmd(monday, -28))}T073000`,
-        `RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=${compact(addDaysYmd(monday, 118))}T235900`,
+        "UID:demo-school-conditioning",
+        "SUMMARY:Before-school conditioning",
+        "LOCATION:Sample school weight room",
+        `DTSTART:${compact(addDaysYmd(monday, -27))}T064500`,
+        `DTEND:${compact(addDaysYmd(monday, -27))}T073000`,
+        `RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=${compact(addDaysYmd(monday, 118))}T235900`,
       ]),
     );
-  } else if (p.includes("private") || p.includes("hitting") || p.includes("lesson")) {
-    // One private session a week, Tuesday evening, each its own event (as booking tools export them).
+  } else if (p.includes("private") || p.includes("lesson")) {
+    // One private session a week, Sunday afternoon, each its own event (as booking tools export them).
     for (let w = -4; w <= 8; w++) {
-      const day = addDaysYmd(monday, w * 7 + 1);
-      events.push(vevent([`UID:demo-private-${day}`, "SUMMARY:Hitting lesson", "LOCATION:Sample Training Cage", `DTSTART:${compact(day)}T173000`, `DTEND:${compact(day)}T181500`]));
+      const day = addDaysYmd(monday, w * 7 + 6);
+      events.push(vevent([`UID:demo-private-${day}`, "SUMMARY:Skills lesson", "LOCATION:Sample training studio", `DTSTART:${compact(day)}T140000`, `DTEND:${compact(day)}T144500`]));
     }
   } else {
-    // A team schedule: practice Monday, Tuesday and Thursday, a game most Saturdays, one tournament.
+    // A team schedule: practice Monday and Wednesday, a game most Saturdays, one tournament.
     events.push(
       vevent([
         "UID:demo-team-practice",
-        "SUMMARY:Varsity practice",
-        "LOCATION:Sample High School gym",
+        "SUMMARY:Team practice",
+        "LOCATION:Sample school gym",
         `DTSTART:${compact(addDaysYmd(monday, -28))}T154500`,
         `DTEND:${compact(addDaysYmd(monday, -28))}T173000`,
-        `RRULE:FREQ=WEEKLY;BYDAY=MO,TU,TH;UNTIL=${compact(addDaysYmd(monday, 118))}T235900`,
+        `RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=${compact(addDaysYmd(monday, 118))}T235900`,
       ]),
     );
     for (let w = -4; w <= 8; w++) {

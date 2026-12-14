@@ -23,7 +23,7 @@ export function SportLogForm({
   defaultRpe?: number | null;
   idPrefix: string;
   submitLabel?: string;
-  /** Without an event: a one-time key and a practice/game choice. */
+  /** Without an event: a one-time key and a choice of what it was. */
   adHoc?: { clientKey: string; maxDate: string; minDate: string };
 }) {
   return (
@@ -41,6 +41,8 @@ export function SportLogForm({
               <select id={`${idPrefix}-kind`} name="kind" defaultValue="practice" className="mt-1 h-12 w-full rounded-md border border-edge bg-surface px-3 text-base text-ink focus:outline-2 focus:outline-offset-1 focus:outline-brand">
                 <option value="practice">Practice</option>
                 <option value="game">Game</option>
+                <option value="private_training">Private training</option>
+                <option value="school_workout">School workout</option>
               </select>
             </div>
             <div>
