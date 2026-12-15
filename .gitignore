@@ -3,3 +3,6 @@
 *.sandbox-ca.crt
 .sandbox-ca.crt
 Dockerfile.sandbox
+
+# Scratch checkouts used by build agents (each is its own branch; never commit)
+/.claude/worktrees/
