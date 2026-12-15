@@ -267,6 +267,7 @@ Decisions taken while building, for the owner to confirm or change:
 - **Removing a link** erases the stored address and upcoming events. Days that were logged stay under the link's label. Linking the same calendar again takes those days back by UID, so there is no second event and no second check.
 - **The address is a secret.** It is encrypted with AES-256-GCM using a key derived from `CALENDAR_TOKEN_KEY` (the same variable as Google Calendar tokens, with its own derivation label so the two never share a key). Without the variable the screen says linking is not configured and nothing is fetched or stored. The address is never written to logs or audit summaries; screens show the host and the last four characters only. Replacing, renaming and removing are audited.
 - **Fetching.** https only (`webcal://` is rewritten to https). The host is resolved and refused when any address is loopback, private, link-local, carrier NAT, multicast, a cloud metadata address or an IPv6 form of those; the connection is made to the address that was checked. At most 3 redirects, each checked again. No cookies, no credentials, a plain user agent, 10 seconds, 256 KB, calendar or plain text only. Addresses inside a file are text and are never followed. The fetcher is an injected interface; under vitest the default fetcher refuses to run.
+- **Preview fetches are capped per person (added at merge review, 2026-12-15).** A preview makes the server open an address a person typed even when nothing is saved afterwards, and discarding a preview frees the slot, so the 6-link cap alone did not bound it. One person may have 12 addresses fetched for a preview in an hour (new links and replaced addresses together). The count is held in memory per server process, like the Showcase page limit; the demo generator and injected test fetchers are not counted.
 - **Limits (constants, not owner settings):** 6 links per athlete, a refresh about every 20 hours, 120 requests per job run with the rest queued, "Refresh now" once per link per 10 minutes, failure backoff 6, 12, 24 hours and so on up to 7 days.
 - **Demo data.** Hosts ending in `.example` are answered by an in-process sample generator, and only in demo mode. No demo or test touches the network.
 - **Two new event kinds,** `private_training` and `school_workout`. Their load is written as an outside session in the existing "Sport" origin, so existing load screens and numbers include them without change.
@@ -339,3 +340,27 @@ Open items for the owner:
 2. Decide whether to use the school-day rule, and the time.
 3. Should a college calendar ever switch the school-day rule on? Today it does not.
 4. Try the feed of each local school system before relying on it; most publish a PDF, which means typing the dates in.
+
+## Open decisions for Rod (calendar links and tracking, 2026-12-15)
+The current behaviour is listed first. Each answer is a setting or a small change.
+1. A parent may answer the after-activity check only for an athlete under 13. Is 13 the right age, and should parents answer at all?
+2. For ages 13 to 17 the reminder can go to the guardian, but only the athlete can answer. Keep that?
+3. The "note for the coach" is treated as training text, so a guardian without health access can read it. Keep, or move it under health?
+4. Sample values in Settings > Calendar: 3 hours between an outside event and a session, at most 6 days in a row, 2 sessions a week, 48 hours to answer a check, 3 days before an unanswered check is called stale. Confirm or change.
+5. Days in a row is a hard rule, so in a full week it can rule out every day. Keep it hard, or make it a ranking preference?
+6. An imported event whose title is not recognised is filed as a game. Would "other" be safer?
+7. The after-activity reminder is off and its wording is labelled sample text. Supply the wording before it is turned on.
+8. Operations staff may keep school calendars and coaches may see the planning list. Confirm.
+9. The school-day rule is off until a time is entered. Use it, and from what time? Should a college calendar ever switch it on?
+10. A marked rest or travel day blocks recommendations, the Primer lift included. Say so if a marked rest day should still show a Primer lift.
+
+## Watches and trackers: plan, nothing built (2026-12-15)
+Owner, 2026-12-14: connecting Apple Watch, Fitbit and Samsung watches "would be incredible", and "Apple Watch is by far the main one". Researched the same week; sources were given to the owner in chat.
+- **Apple Watch has no server route.** Apple Health data can only be read by an app on the athlete's iPhone. So Apple Watch needs a small Teamwork iPhone app that reads workouts and posts them to the Hub. That needs an Apple Developer organization account (D-U-N-S number, about $99 a year) and a cloud build service, because nothing here can build or test an iPhone app. Not started; waiting on the owner's Apple enrollment.
+- **Samsung Health** needs an Android app in the same way; its server route is for contracted partners only.
+- **Fitbit and Pixel** go through Google's Health API. The older Fitbit Web API is being shut down in late 2026. The scopes are restricted, which means Google verification and a yearly security assessment that Google prices in the hundreds to low thousands of dollars; without it the app is capped at 100 users.
+- **Garmin** has a free Health API for approved businesses, by application.
+- **Strava is ruled out:** its API terms appear to forbid showing an athlete's data to a coach.
+- **Aggregators** (one integration for many brands) charge per user, pass the data through their own servers and still need a phone app for Apple and Samsung. Not chosen.
+- **Order of work, once started:** (1) the Hub's receiving end: device workouts (type, start, end, minutes, average and peak heart rate, calories, distance), consent from the athlete or parent, matching to a calendar event so one day is never counted twice, and optional "from your watch" typed fields until a device is connected; workouts only, with sleep and resting heart rate left out unless the owner asks; (2) the iPhone app, with the owner as first tester through TestFlight; (3) Fitbit and Garmin, each showing "not configured" until its credentials exist.
+- **Limits carried over:** no device credentials in the repo or in chat, no athlete data sent to a third party without the owner's decision, and under-13 accounts are often restricted by the device makers.

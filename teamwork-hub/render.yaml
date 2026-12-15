@@ -85,6 +85,11 @@ services:
         value: teamwork
       - key: STAGING_BASIC_AUTH_PASSWORD # generated; read it in the Render dashboard
         generateValue: true
+      # Encrypts stored calendar link addresses (and Google Calendar tokens). Render generates a
+      # base64 256-bit value, which is the 32-byte key the app expects. Changing it later makes
+      # every saved calendar link unreadable (families would have to paste their links again).
+      - key: CALENDAR_TOKEN_KEY
+        generateValue: true
       - key: STRIPE_SECRET_KEY # sk_test_… only
         sync: false
       - key: STRIPE_PUBLISHABLE_KEY # pk_test_… only

@@ -12,6 +12,7 @@ import {
   MAX_LINKS_PER_ATHLETE,
   MAX_REQUESTS_PER_RUN,
   PENDING_PREVIEW_HOURS,
+  PREVIEW_FETCHES_PER_HOUR,
   REFRESH_EVERY_HOURS,
   calendarLinkKey,
   confirmLink,
@@ -19,6 +20,7 @@ import {
   discardLinkPreview,
   linkBackoffMinutes,
   linksForAthlete,
+  previewFetchAllowed,
   refreshLinkNow,
   refreshOne,
   removeLink,
@@ -614,5 +616,37 @@ describe("the nightly job", () => {
 
   it("only an owner or admin can run it by hand from Settings", async () => {
     for (const who of ["erin", "marcus", "alex", "maya"]) await expect(runScheduledJobNow(db, V[who], CALENDAR_REFRESH_JOB)).rejects.toThrow(AuthzError);
+  });
+});
+
+describe("how many addresses one person may have fetched for a preview", () => {
+  it("allows the hourly number, refuses the next, counts each person separately and starts again after an hour", () => {
+    const t0 = Date.now();
+    for (let i = 0; i < PREVIEW_FETCHES_PER_HOUR; i++) expect(previewFetchAllowed("person-a", t0 + i)).toBe(true);
+    expect(previewFetchAllowed("person-a", t0 + 60_000)).toBe(false);
+    expect(previewFetchAllowed("person-b", t0 + 60_000)).toBe(true);
+    expect(previewFetchAllowed("person-a", t0 + 3_600_000)).toBe(true);
+  });
+
+  it("is checked before a real address is opened, and never for an injected fetcher", async () => {
+    // The other organization's owner and athlete: no links yet, so the per-athlete cap is not what answers.
+    const who = V.otherOwner;
+    const athleteId = other.athletes.eli;
+    const raw = { athleteId, label: "Club", content: "team", url: "https://calendars.sample-club.org/team.ics?key=tok-1" };
+    const rows = async () => (await db.select().from(anywhereCalendarLinks).where(eq(anywhereCalendarLinks.athleteId, athleteId))).length;
+    const before = await rows();
+    expect(before).toBeLessThan(MAX_LINKS_PER_ATHLETE);
+    // Use up this person's allowance for the hour.
+    while (previewFetchAllowed(who.userId)) { /* counting */ }
+    // No fetcher injected: this is the path a pasted link takes. It stops at the limit, before the fetcher is reached.
+    await expect(stageLink(db, who, raw, { key: KEY })).rejects.toThrow(/last hour/);
+    await expect(stageLink(db, who, raw, { key: KEY })).rejects.toThrow(UserError);
+    expect(await rows()).toBe(before);
+    // An injected fetcher never reaches the network, so it is not limited.
+    const s = server({ [raw.url]: baseFeed() });
+    const staged = await stageLink(db, who, raw, { fetcher: s.fetcher, key: KEY, now: NOW });
+    expect(s.calls).toEqual([raw.url]);
+    await db.transaction((tx) => discardLinkPreview(tx, who, staged.id));
+    expect(await rows()).toBe(before);
   });
 });

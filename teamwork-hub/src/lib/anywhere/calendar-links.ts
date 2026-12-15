@@ -24,7 +24,8 @@ import { decryptToken, deriveTokenKey, encryptToken } from "@/lib/calendar/crypt
 import { enqueue } from "@/lib/jobs";
 import { log } from "@/lib/observability";
 import { addDaysYmd, DEFAULT_TZ, localYmd } from "@/lib/time";
-import { defaultCalendarFetcher } from "./calendar-demo-feed";
+import { createRateLimiter } from "@/lib/showcase/rate-limit";
+import { defaultCalendarFetcher, isDemoCalendarUrl } from "./calendar-demo-feed";
 import { checkCalendarUrl, fetchFailureMessage, maskCalendarUrl, type CalendarFetcher } from "./calendar-fetch";
 import { actorOf, anywhereAccess, EVENT_KIND_LABEL } from "./common";
 import { applyMarkedDays, guessKind, IcsError, ICS_MAX_EVENTS, parseIcs } from "./ics";
@@ -63,6 +64,8 @@ export const MANUAL_REFRESH_MINUTES = 10;
 /** Outbound requests one job run may make for one organization (a redirect counts as a request). */
 export const MAX_REQUESTS_PER_RUN = 120;
 const MAX_CONTINUATIONS = 20;
+/** Addresses one person may have fetched for a preview in an hour (new links and replaced addresses together). */
+export const PREVIEW_FETCHES_PER_HOUR = 12;
 /** A fetched preview nobody confirmed is thrown away after this long. */
 export const PENDING_PREVIEW_HOURS = 24;
 /** Past one-off events from a link with no log are dropped once they can no longer be logged. */
@@ -194,6 +197,22 @@ export function checkedUrl(raw: string): URL {
   return c.url;
 }
 
+const previewLimiter = createRateLimiter({ limit: PREVIEW_FETCHES_PER_HOUR, windowMs: 3_600_000 });
+
+/** True while this person may have another address fetched for a preview this hour. Counts the attempt. */
+export const previewFetchAllowed = (userId: string, nowMs = Date.now()) => previewLimiter.check(userId, nowMs);
+
+/**
+ * A preview makes this server open an address a person typed, whether or not anything is saved
+ * afterwards, so it is counted before the fetch: per person, in memory, per server process. An
+ * injected fetcher (tests, seeds) and the demo generator never reach the network and are not counted.
+ */
+function takePreviewFetch(v: Viewer, deps: LinkDeps, url: URL) {
+  if (deps.fetcher) return;
+  if ((process.env.APP_MODE ?? "demo") === "demo" && isDemoCalendarUrl(url.href)) return;
+  if (!previewFetchAllowed(v.userId)) throw new UserError("You have tried a lot of calendar links in the last hour. Wait a while, then try again.");
+}
+
 export function requireKey(deps: LinkDeps): Buffer {
   const key = keyOf(deps);
   if (!key) throw new UserError("Calendar links are not set up on this server yet. You can still upload a calendar file.");
@@ -215,6 +234,7 @@ export async function stageLink(db: DB, v: Viewer, raw: unknown, deps: LinkDeps 
     if (live.length >= MAX_LINKS_PER_ATHLETE) throw new UserError(`An athlete can have up to ${MAX_LINKS_PER_ATHLETE} linked calendars. Remove one first.`);
     return orgTz(tx, v.orgId);
   });
+  takePreviewFetch(v, deps, url);
   const fetched = await fetchFeed(url.href, input.content, tz, fetcherOf(deps), now);
   if (!fetched.ok) throw new UserError(fetched.message, { url: fetched.message });
   if (!fetched.staged.events.length) throw new UserError("That calendar has no events in the next 6 months.", { url: "No upcoming events" });
@@ -242,6 +262,7 @@ export async function stageReplacement(db: DB, v: Viewer, raw: { linkId: string;
   const url = checkedUrl(z.string().trim().min(1, "Paste the calendar's link").max(2_000).parse(raw.url));
   const { link, tz } = await db.transaction(async (tx) => ({ link: await linkForEdit(tx, v, raw.linkId), tz: await orgTz(tx, v.orgId) }));
   if (link.status !== "active") throw new UserError("Confirm or discard this calendar's preview first.");
+  takePreviewFetch(v, deps, url);
   const fetched = await fetchFeed(url.href, link.content, tz, fetcherOf(deps), now);
   if (!fetched.ok) throw new UserError(fetched.message, { url: fetched.message });
   return db.transaction(async (tx) => {
