@@ -59,6 +59,8 @@ const STAFF = [
   "/training/weight-room",
   "/training/anywhere",
   "/training/anywhere/new",
+  "/training/anywhere/workload",
+  "/settings/calendar",
   "/training/settings",
   "/science",
   "/science/load",
@@ -160,8 +162,8 @@ const STAFF = [
   "/reports/sales-tax",
   "/reports/retail-sales",
 ];
-const COACH = ["/today", "/check-ins", "/check-ins/athletes", "/reports/session-checkins", "/people", "/people/tasks", "/schedule", "/training", "/training/today", "/training/weight-room", "/training/review", "/science", "/science/load", "/performance", "/messages", "/documents", "/reports", "/reports/attendance", "/reports/utilization", "/people/retention", "/reports/session-feedback", "/settings/security", "/time", "/training/anywhere", "/training/recaps", "/people/showcases", "/leaderboards", "/wins", "/wins/review", "/wins/calendar", "/wins/teams", "/wins/leads", "/follow-ups", "/follow-ups/checklist", "/follow-ups/scorecard", "/wins/news", "/wins/watch"];
-const FAMILY = ["/today", "/check-ins", "/schedule", "/schedule/book", "/schedule/reservations", "/schedule/attendance", "/billing", "/billing/invoices", "/billing/memberships", "/billing/payment-methods", "/billing/signup", "/billing/history", "/training", "/science", "/science/wellness", "/science/body-map", "/performance", "/messages", "/documents", "/goals", "/shop", "/shop/camps", "/refer", "/anywhere", "/anywhere/season", "/showcase", "/recap", "/leaderboards", "/wins", "/wins?show=news"];
+const COACH = ["/today", "/check-ins", "/check-ins/athletes", "/reports/session-checkins", "/people", "/people/tasks", "/schedule", "/training", "/training/today", "/training/weight-room", "/training/review", "/science", "/science/load", "/performance", "/messages", "/documents", "/reports", "/reports/attendance", "/reports/utilization", "/people/retention", "/reports/session-feedback", "/settings/security", "/time", "/training/anywhere", "/training/anywhere/workload", "/training/recaps", "/people/showcases", "/leaderboards", "/wins", "/wins/review", "/wins/calendar", "/wins/teams", "/wins/leads", "/follow-ups", "/follow-ups/checklist", "/follow-ups/scorecard", "/wins/news", "/wins/watch"];
+const FAMILY = ["/today", "/check-ins", "/schedule", "/schedule/book", "/schedule/reservations", "/schedule/attendance", "/billing", "/billing/invoices", "/billing/memberships", "/billing/payment-methods", "/billing/signup", "/billing/history", "/training", "/science", "/science/wellness", "/science/body-map", "/performance", "/messages", "/documents", "/goals", "/shop", "/shop/camps", "/refer", "/anywhere", "/anywhere/season", "/anywhere/activity", "/anywhere/devices", "/showcase", "/recap", "/leaderboards", "/wins", "/wins?show=news"];
 
 type Role = { name: string; email?: string; routes: string[]; dynamic?: [string, RegExp][] };
 const ROLES: Role[] = [
@@ -180,6 +182,8 @@ const ROLES: Role[] = [
       ["/people/retention", /^\/people\/retention\/feedback\/[0-9a-f-]{36}$/],
       ["/check-ins", /^\/check-ins\/responses\/[0-9a-f-]{36}$/],
       ["/training/anywhere", /^\/training\/anywhere\/[0-9a-f-]{36}$/],
+      // One athlete's activity with the "Watch and tracker" card. A watch workout's own page is audited in e2e/devices.spec.ts, as the family that has one.
+      ["/training/anywhere/workload", /^\/training\/anywhere\/workload\/[0-9a-f-]{36}$/],
       ["/events", /^\/events\/[0-9a-f-]{36}$/],
       // The demo seed leaves one sign-up open at its first step (scripts/seed/signup.ts).
       ["/billing/signup", /^\/billing\/signup\/[0-9a-f-]{36}$/],
