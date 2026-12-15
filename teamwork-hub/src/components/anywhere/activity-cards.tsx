@@ -117,10 +117,22 @@ function TotalsRow({ label, t }: { label: string; t: SourceTotals }) {
 }
 
 /** One week's totals by source, with the answered and reviewed counts in words. */
+/** A small text tag for a week that contains school days off. Text only; says nothing about training. */
+export function SchoolWeekTag({ tag, prefix, className }: { tag: string | null | undefined; prefix?: string; className?: string }) {
+  if (!tag) return null;
+  return (
+    <span className={`block w-fit rounded border border-dashed border-ink-3 bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-ink ${className ?? ""}`}>
+      {prefix ? `${prefix}: ` : ""}
+      {tag}
+    </span>
+  );
+}
+
 export function WeekTotals({ week, firstName }: { week: ActivityWeek; firstName: string }) {
   const unanswered = week.checksDue - week.checksAnswered;
   return (
     <div className="space-y-3">
+      <SchoolWeekTag tag={week.schoolTag} />
       <div className="overflow-x-auto">
         <Table caption={`Totals for the week of ${fmtDate(week.weekStart)}, by where the activity happened`}>
           <thead>

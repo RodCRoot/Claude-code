@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { saveCalendarSettingsAction } from "@/app/(app)/anywhere/calendar/actions";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { SettingsTabs } from "@/components/settings-tabs";
@@ -63,6 +64,20 @@ export default async function CalendarSettingsPage() {
                 <Input id="cs-target" name="weeklyTarget" type="number" min={0} max={7} defaultValue={r.weeklyTarget} required />
               </Field>
             </div>
+            <Field
+              label="On school days, do not recommend sessions that start before"
+              htmlFor="cs-school"
+              hint="Optional. Leave it empty and the rule is off. It applies only to athletes linked to a K to 12 school calendar, Monday to Friday. A day the school calendar marks as a break or no school is not a school day."
+            >
+              <Input id="cs-school" name="schoolDayNotBefore" type="time" defaultValue={r.schoolDayNotBefore ?? ""} className="max-w-40" />
+            </Field>
+            <p className="text-xs text-ink-3">
+              School calendars are kept under{" "}
+              <Link href="/settings/schools" className="font-semibold text-brand underline">
+                Settings, School calendars
+              </Link>
+              .
+            </p>
             <p className="text-xs text-ink-3">Order inside a week: a day with a session to book, then a primer day, then a day with nothing else on, then the day furthest from other gym days. Formula: training_slot_recommendation_v1.</p>
           </CardBody>
         </Card>

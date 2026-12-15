@@ -36,6 +36,7 @@ import { answerableFrom, reviewerFirstNames, reviewOf, type CheckReview } from "
 import { orgCalendarSettings } from "./calendar-settings";
 import { anywhereAccess, EVENT_KIND_LABEL, isLoggableKind } from "./common";
 import { weeklyLoadByOrigin } from "./load-split";
+import { schoolDaysFor, weekSchoolTag } from "./school-calendars";
 import { eventLabel, eventOccurrences } from "./season";
 
 /** Where the activity happened. */
@@ -96,6 +97,8 @@ export type SourceTotals = {
 };
 
 export type ActivityWeek = {
+  /** A short text tag when the week contains school days off for this athlete, e.g. "No school: Fall break (3 days)". Set by the loaders, not by the roll-up. */
+  schoolTag?: string | null;
   weekStart: string;
   weekEnd: string;
   teamwork: SourceTotals;
@@ -335,7 +338,10 @@ export async function athleteActivity(tx: Tx, v: Viewer, athleteId: string, rang
   const to = range.to > today ? today : range.to;
   const from = range.from > to ? to : range.from < addDaysYmd(to, -(ACTIVITY_MAX_DAYS - 1)) ? addDaysYmd(to, -(ACTIVITY_MAX_DAYS - 1)) : range.from;
   const items = await recordFor(tx, v.orgId, athleteId, { from, to }, now, tz);
-  return { athleteId, firstName: access.firstName, tz, today, from, to, items, weeks: rollUpWeeks(items, from, to).reverse(), canReview: isStaff(v) && access.caps.has("training.write"), canAnswer: access.canLog || access.canFinishSession };
+  const weeks = rollUpWeeks(items, from, to).reverse();
+  const spans = (await schoolDaysFor(tx, v.orgId, [athleteId], startOfWeekYmd(from), addDaysYmd(startOfWeekYmd(to), 6))).get(athleteId)?.spans ?? [];
+  for (const w of weeks) w.schoolTag = weekSchoolTag(spans, w.weekStart);
+  return { athleteId, firstName: access.firstName, tz, today, from, to, items, weeks, canReview: isStaff(v) && access.caps.has("training.write"), canAnswer: access.canLog || access.canFinishSession };
 }
 
 export type WorkloadRow = {
@@ -364,6 +370,7 @@ export async function workloadBoard(tx: Tx, v: Viewer, now = new Date()): Promis
   const weekStart = startOfWeekYmd(today);
   const lastWeekStart = addDaysYmd(weekStart, -7);
   const alerts = new Map((await loadAlerts(tx, v, today)).map((a) => [a.athleteId, a.kind]));
+  const school = await schoolDaysFor(tx, v.orgId, scoped.map((a) => a.id), lastWeekStart, addDaysYmd(weekStart, 6));
   const rows: WorkloadRow[] = [];
   let quiet = 0;
   for (const a of scoped) {
@@ -375,6 +382,9 @@ export async function workloadBoard(tx: Tx, v: Viewer, now = new Date()): Promis
     const weeks = rollUpWeeks(items, lastWeekStart, today);
     const lastWeek = weeks.find((w) => w.weekStart === lastWeekStart)!;
     const thisWeek = weeks.find((w) => w.weekStart === weekStart)!;
+    const spans = school.get(a.id)?.spans ?? [];
+    thisWeek.schoolTag = weekSchoolTag(spans, weekStart);
+    lastWeek.schoolTag = weekSchoolTag(spans, lastWeekStart);
     rows.push({ athleteId: a.id, name: a.name, thisWeek, lastWeek, unreviewed: thisWeek.checksUnreviewed + lastWeek.checksUnreviewed, flag: alerts.get(a.id) ?? null });
   }
   return { today, weekStart, lastWeekStart, rows, quiet };

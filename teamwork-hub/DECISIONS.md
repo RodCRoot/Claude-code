@@ -284,7 +284,7 @@ Decisions taken while building, for the owner to confirm or change:
 Not built, or not verified:
 
 - Fetching a real provider's feed (Google, Apple, TeamSnap and the like) has not been tried. Only the injected fetcher and the sample generator are tested.
-- School break calendars are not built.
+- School break calendars were added afterwards as a separate change: see the next entry. No real school's feed has been read.
 - A CSV export of checks is not built.
 - At most 200 events are read from one file. A changed single date of a repeating event (RECURRENCE-ID) is skipped.
 - The workload board reads athletes one at a time and has not been load tested.
@@ -298,3 +298,44 @@ Open items for the owner:
 6. An imported event whose title is not recognised is still filed as a game. Would "other" be the safer default?
 7. Write the reminder wording before turning the reminder on.
 8. Try one real calendar address from each provider your families use before announcing this.
+
+## School calendars and days off (2026-12-15)
+
+Owner request (2026-12-14): athletes come from several school systems and colleges with different breaks, and the calendar should show each athlete's school breaks. Detail in `docs/modules/anywhere.md` section 12.
+
+What holds:
+
+- **Dates come only from a person.** A day off exists because a staff member typed it, or because a staff member confirmed an event read from the school's own calendar feed. Every row records who. The database refuses a typed row with no person behind it and a feed row with no feed event behind it.
+- **Nothing is published automatically.** Reading a feed, the daily refresh and the nightly job only queue entries for staff. The refresh may move the dates of an entry staff already confirmed, because that entry is the school's own event; it never adds a visible day off, and it never changes or deletes a typed one.
+- **No real school's dates are anywhere in the code, the seed, the tests or the docs.** The demo uses "Sample County Schools" and "Sample College" with dates relative to today.
+- **A day off is shown, nothing more.** It is not a rest day, it does not block a recommendation or the Primer lift, and it changes no booking.
+- **One optional rule uses it,** off until the owner enters a time (no default was invented): on school days, sessions that start before that time are not recommended to athletes linked to a K to 12 calendar. A confirmed break or no-school day lifts it for that athlete and the reason says so. Weekends are not school days. Early release is information only. Recommendations still read the schedule only.
+
+Decisions taken while building, for the owner to confirm or change:
+
+- **Who keeps the school calendars:** staff with `schedule.manage` (owner, admin, operations). It is the closest existing capability to "keeps the calendar"; `settings.manage` would have shut out the front desk. The school-day time itself is with the other recommendation rules (owner and admin).
+- **Who sees the planning list** (`/training/anywhere/schools`): staff with `reports.operational` (owner, admin, operations, coaches). It shows counts of linked athletes, no names.
+- **"My school isn't listed" is typed ranges only.** The design allowed either a personal calendar link of a new type or typed ranges. I built typed ranges for one athlete and left the link type out: a personal link would publish a school's whole feed onto a calendar with no person confirming which events are days off, which is the thing the feature is meant to prevent. Staff see the typed school names with counts and can turn one into a shared calendar in one step.
+- **Two lists for a feed.** Titles that look like days off wait in a ticked "Waiting for you to confirm" list; other all-day events sit in a closed, unticked list so a missed one can still be confirmed. An e-learning or remote day is never suggested. Two columns were added for this (`suggested`, `dismissed_at`).
+- **A confirmed feed entry whose event left the feed stays** until a person removes it. A school dropping an event from its feed is not proof the day off was cancelled.
+- **Set aside means set aside.** An entry staff set aside or removed is kept (hidden) while the event is on the feed, so the next read does not queue it again.
+- **No new job.** School feeds are read at the end of the existing "Linked calendars" run, at most 30 requests, each feed about every 20 hours, "Read the feed now" once per 10 minutes.
+- **Same fetcher, same parser, same secret handling** as an athlete's linked calendar. The parser now keeps the last day of a multi-day all-day event, capped at 121 days; a longer span is read as its first day only.
+- **The school-day rule applies only through a shared K to 12 calendar.** Days typed for one athlete lift the rule on those days but do not switch it on, because a typed school has no kind.
+- **Limits (constants):** 4 schools per athlete, 30 typed ranges per athlete, 300 entries per school, 121 days per entry, 8 weeks on the planning list.
+- **Migration** `0041_school_calendars` is separate from `0040_calendar` and ends with hand-written check constraints.
+- **Demo data** for the two sample schools is seeded only when `CALENDAR_TOKEN_KEY` is set, like the rest of the calendar demo. The school-day rule is left off in the demo.
+
+Not built, or not verified:
+
+- No real school's feed has been read. Only the injected fetcher is tested.
+- A summer break is longer than one entry allows (121 days is enough for most, but not all); type it as two entries if needed.
+- The rule knows nothing about a school's actual hours, half days or e-learning days.
+- There is no notice to staff when new feed entries are waiting, other than the badge on the settings page and the job summary.
+- Changing a feed entry's dates by hand is not offered (the dates follow the feed); remove it and type it instead.
+
+Open items for the owner:
+1. Confirm that operations staff may keep the school calendars, and that coaches may see the planning list.
+2. Decide whether to use the school-day rule, and the time.
+3. Should a college calendar ever switch the school-day rule on? Today it does not.
+4. Try the feed of each local school system before relying on it; most publish a PDF, which means typing the dates in.

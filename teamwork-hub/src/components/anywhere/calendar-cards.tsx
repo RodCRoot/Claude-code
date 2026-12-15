@@ -6,6 +6,7 @@ import { SEASON_EVENT_KINDS, type SeasonEventKind } from "@/db/schema";
 import { weekdayName, type AthleteCalendar, type CalendarDay, type CalendarEntry } from "@/lib/anywhere/calendar";
 import { EVENT_KIND_LABEL } from "@/lib/anywhere/common";
 import { PRIMER_LABEL, type Recommendation, type TrainingRecommendations } from "@/lib/anywhere/recommend";
+import type { SchoolDayNote } from "@/lib/anywhere/school-calendars";
 import { fmt, fmtTime, localToUtc, startOfWeekYmd } from "@/lib/time";
 
 /**
@@ -121,6 +122,11 @@ export function RecommendationsCard({ recs, tz, firstName, isAthlete, limit, cal
             </Link>
           </p>
         ) : null}
+        {recs.schoolRule ? (
+          <p className="mt-3 text-xs text-ink-2">
+            On school days, sessions that start before {fmt(localToUtc(recs.from, recs.schoolRule.notBefore, tz), "h:mm a", tz)} are left out. Days marked &quot;No school&quot; on the calendar are not school days.
+          </p>
+        ) : null}
         <p className="mt-3 text-xs text-ink-3">
           {RECOMMENDATION_NOTE}
           {staff && !recs.rulesSaved ? " The rules are sample values until an owner saves them in Settings, Calendar." : ""}
@@ -216,9 +222,25 @@ function EntryRow({ e, cal, athleteParam, editable, staff }: { e: CalendarEntry;
   );
 }
 
+const SCHOOL_CHIP: Partial<Record<SchoolDayNote["type"], string>> = { break: "No school", no_school: "No school", early_release: "Early release" };
+
+/** School days off for one day, as all-day text. Words, not colour: "No school: Fall break (Sample County Schools)". */
+export function SchoolBanners({ notes }: { notes: SchoolDayNote[] }) {
+  if (!notes.length) return null;
+  return (
+    <ul className="mb-1.5 space-y-1" aria-label="School, all day">
+      {notes.map((x) => (
+        <li key={x.key} className="rounded border border-dashed border-ink-3 bg-surface-2 px-2 py-1 text-sm font-semibold text-ink">
+          {x.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** List by day. The default on a phone. */
 export function AgendaList({ cal, days, athleteParam, editable, staff, hideEmpty }: { cal: AthleteCalendar; days: CalendarDay[]; athleteParam: string | null; editable: boolean; staff?: boolean; hideEmpty?: boolean }) {
-  const shown = hideEmpty ? days.filter((d) => d.entries.length || d.isToday) : days;
+  const shown = hideEmpty ? days.filter((d) => d.entries.length || d.school.length || d.isToday) : days;
   return (
     <ol className="space-y-3">
       {shown.map((d) => (
@@ -227,8 +249,11 @@ export function AgendaList({ cal, days, athleteParam, editable, staff, hideEmpty
             <span className="tabular">{longDay(d.date, cal.tz)}</span>
             {d.isToday ? <Badge variant="green">Today</Badge> : null}
           </h3>
+          <SchoolBanners notes={d.school} />
           {d.entries.length === 0 ? (
-            <p className="text-sm text-ink-3">Nothing on.</p>
+            d.school.length ? null : (
+              <p className="text-sm text-ink-3">Nothing on.</p>
+            )
           ) : (
             <ul className="divide-y divide-edge">
               {d.entries.map((e) => (
@@ -290,13 +315,19 @@ export function MonthGrid({ cal, weeks, month, dayHref }: { cal: AthleteCalendar
                   <div className="flex items-center justify-between gap-1">
                     <Link
                       href={dayHref(date)}
-                      aria-label={`${longDay(date, cal.tz)}${d?.isToday ? ", today" : ""}: ${n === 0 ? "nothing on" : `${n} item${n === 1 ? "" : "s"}`}`}
+                      aria-label={`${longDay(date, cal.tz)}${d?.isToday ? ", today" : ""}: ${n === 0 ? "nothing on" : `${n} item${n === 1 ? "" : "s"}`}${d?.school.length ? `. ${d.school.map((x) => x.text).join(". ")}` : ""}`}
                       className={`inline-flex size-7 items-center justify-center rounded-full text-sm font-bold tabular hover:bg-surface-2 ${inMonth ? "text-ink" : "text-ink-3"}`}
                     >
                       {Number(date.slice(8))}
                     </Link>
                     {d?.isToday ? <span className="text-[10px] font-bold uppercase tracking-wider text-brand">Today</span> : null}
                   </div>
+                  {(d?.school ?? []).slice(0, 1).map((x) => (
+                    <p key={x.key} title={x.text} className="mt-0.5 rounded border border-dashed border-ink-3 bg-surface-2 px-1 py-0.5 leading-tight text-ink">
+                      <span className="block truncate font-semibold">{SCHOOL_CHIP[x.type] ?? x.label}</span>
+                      <span className="block truncate text-ink-2">{x.type === "other" ? x.school : x.label}</span>
+                    </p>
+                  ))}
                   <ul className="mt-0.5 space-y-0.5">
                     {(d?.entries ?? []).slice(0, MAX).map((e) => {
                       const c = chipText(e, cal.tz);

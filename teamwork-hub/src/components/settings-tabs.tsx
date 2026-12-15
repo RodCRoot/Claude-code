@@ -22,6 +22,7 @@ export function SettingsTabs({ current }: { current: string }) {
           { key: "journey", href: "/settings/journey", label: "Member journey" },
           { key: "check-ins", href: "/settings/check-ins", label: "Session check-ins" },
           { key: "calendar", href: "/settings/calendar", label: "Calendar & after checks" },
+          { key: "schools", href: "/settings/schools", label: "School calendars" },
           { key: "newswatch", href: "/settings/newswatch", label: "News watch" },
           { key: "jobs", href: "/settings/jobs", label: "Scheduled jobs" },
           { key: "payroll", href: "/payroll", label: "Payroll" },

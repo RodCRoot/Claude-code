@@ -87,8 +87,8 @@ export function calendarLinkKey(raw: string | undefined | null = process.env.CAL
 }
 export const calendarLinksConfigured = () => calendarLinkKey() !== null;
 
-const keyOf = (deps: LinkDeps) => (deps.key === undefined ? calendarLinkKey() : deps.key);
-const fetcherOf = (deps: LinkDeps) => deps.fetcher ?? defaultCalendarFetcher();
+export const keyOf = (deps: LinkDeps) => (deps.key === undefined ? calendarLinkKey() : deps.key);
+export const fetcherOf = (deps: LinkDeps) => deps.fetcher ?? defaultCalendarFetcher();
 
 export const encryptLinkUrl = (url: string, key: Buffer, linkId: string) => encryptToken(url, key, linkId);
 export const decryptLinkUrl = (payload: string, key: Buffer, linkId: string) => decryptToken(payload, key, linkId);
@@ -137,9 +137,20 @@ function linkIcsMessage(message: string): string {
 }
 
 type Fetched = { ok: true; staged: CalendarLinkStaged; requests: number } | { ok: false; message: string; requests: number };
+export type FetchedCalendar = { ok: true; events: IcsStagedEvent[]; warnings: string[]; skipped: number; requests: number } | { ok: false; message: string; requests: number };
 
-/** Fetch and parse. Never throws for a bad feed; never returns or logs the address. */
-async function fetchFeed(url: string, content: CalendarLinkContent, tz: string, fetcher: CalendarFetcher, now: Date): Promise<Fetched> {
+/**
+ * Fetch one calendar address with the safe fetcher and read it with the bounded parser. The one
+ * way any calendar address is read (athlete links and school calendars). Never throws for a bad
+ * feed; never returns or logs the address.
+ */
+export async function fetchCalendarWindow(
+  url: string,
+  tz: string,
+  fetcher: CalendarFetcher,
+  now: Date,
+  window: { pastDays: number; futureDays: number; kindFor?: (title: string | null) => SeasonEventKind; outsideWarning?: string },
+): Promise<FetchedCalendar> {
   let res: Awaited<ReturnType<CalendarFetcher>>;
   try {
     res = await fetcher(url);
@@ -152,12 +163,18 @@ async function fetchFeed(url: string, content: CalendarLinkContent, tz: string, 
   if (!res.ok) return { ok: false, message: fetchFailureMessage(res), requests: Math.max(1, res.requests) };
   const today = localYmd(now, tz);
   try {
-    const parsed = parseIcs(res.text, { tz, seasonStart: addDaysYmd(today, -LINK_WINDOW_PAST_DAYS), seasonEnd: addDaysYmd(today, LINK_WINDOW_FUTURE_DAYS), kindFor: kindForContent(content), outsideWarning: OUTSIDE_WARNING });
-    return { ok: true, staged: { events: parsed.events.slice(0, ICS_MAX_EVENTS), warnings: parsed.warnings.slice(0, 10), skipped: parsed.skipped, fetchedAt: now.toISOString() }, requests: Math.max(1, res.requests) };
+    const parsed = parseIcs(res.text, { tz, seasonStart: addDaysYmd(today, -window.pastDays), seasonEnd: addDaysYmd(today, window.futureDays), kindFor: window.kindFor, outsideWarning: window.outsideWarning });
+    return { ok: true, events: parsed.events.slice(0, ICS_MAX_EVENTS), warnings: parsed.warnings.slice(0, 10), skipped: parsed.skipped, requests: Math.max(1, res.requests) };
   } catch (e) {
     if (e instanceof IcsError) return { ok: false, message: linkIcsMessage(e.message), requests: Math.max(1, res.requests) };
     throw e;
   }
+}
+
+async function fetchFeed(url: string, content: CalendarLinkContent, tz: string, fetcher: CalendarFetcher, now: Date): Promise<Fetched> {
+  const r = await fetchCalendarWindow(url, tz, fetcher, now, { pastDays: LINK_WINDOW_PAST_DAYS, futureDays: LINK_WINDOW_FUTURE_DAYS, kindFor: kindForContent(content), outsideWarning: OUTSIDE_WARNING });
+  if (!r.ok) return r;
+  return { ok: true, staged: { events: r.events, warnings: r.warnings, skipped: r.skipped, fetchedAt: now.toISOString() }, requests: r.requests };
 }
 
 // ---------------------------------------------------------------------------
@@ -171,13 +188,13 @@ export const linkInput = z.object({
   url: z.string().trim().min(1, "Paste the calendar's link").max(2_000),
 });
 
-function checkedUrl(raw: string): URL {
+export function checkedUrl(raw: string): URL {
   const c = checkCalendarUrl(raw);
   if (!c.ok) throw new UserError(c.message, { url: c.message });
   return c.url;
 }
 
-function requireKey(deps: LinkDeps): Buffer {
+export function requireKey(deps: LinkDeps): Buffer {
   const key = keyOf(deps);
   if (!key) throw new UserError("Calendar links are not set up on this server yet. You can still upload a calendar file.");
   return key;

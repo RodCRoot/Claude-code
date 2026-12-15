@@ -23,6 +23,8 @@ export const ICS_MAX_LINES = 20_000;
 export const ICS_MAX_EVENTS = 200;
 const MAX_LINE = 2_000;
 const MAX_TEXT = 120;
+/** Longest all-day span that is read as one event (a summer break is about 80 days). */
+const MAX_ALL_DAY_SPAN = 120;
 /** Removed days kept per repeating event (EXDATE). More than this are ignored. */
 const MAX_EXDATES = 100;
 
@@ -246,6 +248,19 @@ export function parseIcs(
       else if (b.DURATION) duration = parseDuration(b.DURATION.value);
       if (duration !== null && (duration < 5 || duration > 720)) duration = null;
     }
+    // An all-day event that covers several days (a tournament weekend, a school break). DTEND on an
+    // all-day event is the day AFTER the last day. Kept beside the event, never used to repeat it.
+    let allDayEndsOn: string | null = null;
+    if (!start.instant && !b.RRULE) {
+      const end = b.DTEND ? parseWhen(b.DTEND.value, b.DTEND.params, tz, warn) : null;
+      let lastDay: string | null = null;
+      if (end && !end.instant) lastDay = addDaysYmd(end.date, -1);
+      else if (!b.DTEND && b.DURATION) {
+        const min = parseDuration(b.DURATION.value);
+        if (min !== null && min % 1440 === 0) lastDay = addDaysYmd(start.date, min / 1440 - 1);
+      }
+      if (lastDay && lastDay > start.date && lastDay <= addDaysYmd(start.date, MAX_ALL_DAY_SPAN - 1)) allDayEndsOn = lastDay;
+    }
     let weekdays: number[] | null = null;
     let endsOn = start.date;
     if (b.RRULE) {
@@ -303,7 +318,7 @@ export function parseIcs(
     const guessed = (opts.kindFor ?? guessKind)(title);
     // Whatever a caller's classifier says, an import never produces a travel or rest day by itself.
     const kind: SeasonEventKind = guessed === "travel" || guessed === "rest" ? "other" : guessed;
-    events.push({ uid, kind, ...(suggest ? { suggest } : {}), title, location: cleanText(b.LOCATION?.value), weekdays, startsOn, endsOn, startTimeLocal: start.time, durationMinutes: duration, ...(skipDates ? { skipDates } : {}) });
+    events.push({ uid, kind, ...(suggest ? { suggest } : {}), title, location: cleanText(b.LOCATION?.value), weekdays, startsOn, endsOn, startTimeLocal: start.time, durationMinutes: duration, ...(skipDates ? { skipDates } : {}), ...(allDayEndsOn ? { allDayEndsOn } : {}) });
   }
   events.sort((a, b) => a.startsOn.localeCompare(b.startsOn) || (a.startTimeLocal ?? "").localeCompare(b.startTimeLocal ?? ""));
   return { events, warnings: [...warnings], skipped };

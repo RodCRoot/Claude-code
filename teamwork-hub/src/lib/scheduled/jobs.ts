@@ -42,6 +42,7 @@ import { assertCan, type Viewer } from "@/lib/authz/policy";
 import { AFTER_CHECK_REMIND_JOB, runAfterCheckReminders } from "@/lib/anywhere/after-check-reminder";
 import { CALENDAR_REFRESH_JOB, runCalendarRefresh } from "@/lib/anywhere/calendar-links";
 import { calendarSettingsOf } from "@/lib/anywhere/calendar-settings";
+import { runSchoolFeedRefresh } from "@/lib/anywhere/school-calendars";
 import { syncChallengeCompletions } from "@/lib/community/challenges";
 import { evaluateGoals } from "@/lib/engagement/goals";
 import { releaseExpiredHolds } from "@/lib/events/registration";
@@ -116,7 +117,7 @@ export const SCHEDULED_JOBS: { type: string; label: string; schedule: string; do
     type: CALENDAR_REFRESH_JOB,
     label: "Linked calendars",
     schedule: "Nightly, after 2:00 AM facility time",
-    does: "Reads each athlete's linked calendars (team schedule, school workouts, private training) and brings their events up to date: new ones are added, changed times are updated and future events that left the calendar are removed. Past days that were logged are kept. A calendar that cannot be read is tried again later, less often each time. Sends nothing and books nothing.",
+    does: "Reads each athlete's linked calendars (team schedule, school workouts, private training) and brings their events up to date: new ones are added, changed times are updated and future events that left the calendar are removed. Past days that were logged are kept. A calendar that cannot be read is tried again later, less often each time. Also reads each school calendar feed staff have linked: confirmed days off follow the school's dates, and new look-alike events wait for a staff member to confirm them. Sends nothing, books nothing and publishes nothing by itself.",
     manual: true,
   },
   {
@@ -269,7 +270,12 @@ export function scheduledJobHandlers(db: DB): Record<string, JobHandler> {
     [JOURNEY_NIGHTLY_JOB]: (p, job) => runJourneyNightly(db, orgOf(p, job)),
     [NEWSWATCH_NIGHTLY_JOB]: (p, job) => runNewsWatch(db, orgOf(p, job)),
     [EVENT_HOLDS_NIGHTLY_JOB]: (p, job) => runEventHoldsNightly(db, orgOf(p, job)),
-    [CALENDAR_REFRESH_JOB]: (p, job) => runCalendarRefresh(db, orgOf(p, job), { continuation: typeof p.continuation === "number" ? p.continuation : 0 }),
+    [CALENDAR_REFRESH_JOB]: async (p, job) => {
+      const continuation = typeof p.continuation === "number" ? p.continuation : 0;
+      const links = await runCalendarRefresh(db, orgOf(p, job), { continuation });
+      // School calendar feeds are read once a night, on the first run only. Nothing from them is published here.
+      return continuation > 0 ? links : { ...links, ...(await runSchoolFeedRefresh(db, orgOf(p, job))) };
+    },
     [AFTER_CHECK_REMIND_JOB]: (p, job) => runAfterCheckReminders(db, orgOf(p, job)),
   };
 }
@@ -347,6 +353,9 @@ const SUMMARY_LABEL: Record<string, string> = {
   eventsRemoved: "events removed",
   linksLeft: "calendars left for the next run",
   previewsCleared: "unconfirmed previews cleared",
+  schoolFeedsRead: "school calendar feeds read",
+  schoolFeedsNotRead: "school calendar feeds that could not be read",
+  schoolEntriesToReview: "school entries waiting for staff review",
   remindersSent: "reminders written",
 };
 

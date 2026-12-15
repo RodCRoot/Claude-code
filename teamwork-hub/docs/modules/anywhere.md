@@ -149,6 +149,10 @@ Notes:
 | `anywhere_season_events.calendar_link_id`, `.kind_pinned` | An event belongs to a season **or** to a link (CHECK: exactly one). `kind_pinned` marks a kind a person chose |
 | `anywhere_after_checks` | One row per event day: took part or not, self-review text, played rating, hurt, soreness, tiredness, note for the coach, who entered it, question set version, and the review (`reviewed_at`, `reviewed_by`, `review_note`). Minutes and effort are **not** here: they live in the one `activity_sessions` row through `sport_log_id`. A body spot is a `body_region_reports` row through `body_report_id` |
 | `anywhere_training_targets` | A coach's weekly gym-session target for one athlete. No row means the organization default |
+| `school_calendars` (migration `0041_school_calendars`) | One shared school or school system per row: name, kind (`k12`, `college`, `other`), school year label, optional page where the dates are published, optional feed address (encrypted, with host and a masked tail for display), last read time, status and message, `archived_at`. Unique per organization on name and school year |
+| `school_calendar_periods` | One break or day off: label, first and last day (local dates, inclusive), type (`break`, `no_school`, `early_release`, `other`), origin (`manual` or `feed`), the feed event's UID, `confirmed_by`, `confirmed_at`, `dismissed_at`. CHECKs: a typed row always has the person who typed it; a feed row always has its UID; never both confirmed and set aside; at most 121 days |
+| `athlete_school_calendars` | Which athlete goes to which shared school. Unique `(athlete_id, school_calendar_id)` |
+| `athlete_school_periods` | Days off typed for one athlete only ("My school isn't listed"): school name as typed, label, dates, type |
 
 Hand-written SQL at the end of the migration: CHECK constraints for types, statuses, ranges and "exactly one target", plus the wider `xp_events_kind_ck`.
 
@@ -234,7 +238,9 @@ So a primer day beats every other day of the same kind, but a primer day with no
 
 **How many.** Up to the weekly target (organization default, sample value 2, or a coach's target for that athlete) minus what is already booked that week. Other days that fit are listed as alternatives, primer days first.
 
-**Settings** (`/settings/calendar`, owner and admin, audited): primer switch, minimum gap, days in a row, weekly target. Until someone saves, every value is labelled a sample value.
+**Settings** (`/settings/calendar`, owner and admin, audited): primer switch, minimum gap, days in a row, weekly target, and the optional school-day time (empty means off; see section 12). Until someone saves, every value is labelled a sample value.
+
+**Optional school-day rule.** When the owner has entered a time, an athlete linked to a K to 12 school calendar is not offered sessions that start before that time on a school day. It filters sessions only; it never rules a day out. Section 12 has the detail.
 
 ## 10. After-activity check
 
@@ -273,7 +279,34 @@ Unreviewed checks that have waited longer than a number of days (owner setting, 
 
 **Room for device data (not built).** Apple Watch, Fitbit, Samsung and Garmin are not connected. The seam is in place: `ActivityRecordedBy` in `activity-record.ts` is an open list of where a line came from, and every outside line is keyed to its event day (`eventId` + date) with exactly one load row. A device recording of the same window would attach to that event day as a second record of the same activity; it must not add a second `activity_sessions` row, so load is not counted twice. `activity_sessions.source` is free text and already separates "sport", "on_your_own" and "session_checkin".
 
-### Gaps for sections 7 to 11
+## 12. School calendars and days off
+
+Owner request (2026-12-14): athletes come from several school systems and colleges with different breaks, and the calendar should show each athlete's school breaks. Code: `src/lib/anywhere/school-calendars.ts`; pages `/settings/schools` (staff), `/training/anywhere/schools` (staff planning list) and the "My school" card on `/anywhere/calendar`.
+
+**Where dates come from.** Only two places, and both end with a person:
+
+1. A staff member types a range by hand (most districts publish a PDF). The row records who typed it.
+2. A staff member pastes the school's calendar feed link. The feed is read with the same guarded fetcher and the same bounded parser as an athlete's linked calendar (section 7); there is no second fetcher. Every all-day event that does not repeat is held as an entry waiting for staff. Titles that look like days off (no school, break, recess, holiday, closed, teacher work day, early release) go to a "Waiting for you to confirm" list, ticked; other all-day events (a concert, a board meeting) sit in a second, closed list, unticked. An e-learning or remote day is a school day and is never suggested. Nothing is visible to anyone else until a staff member confirms it, and the row then records who.
+
+No school's real dates are in the code, the seed, the tests or these docs. The demo uses "Sample County Schools" and "Sample College" with dates relative to today.
+
+**The daily refresh** is part of the existing "Linked calendars" job (no new job). For each school feed read more than 20 hours ago it: moves the dates of entries already confirmed (the label and kind a person chose stay); adds new all-day events as waiting entries; drops waiting entries that left the feed. It never confirms anything, never touches a typed row, and keeps a confirmed entry whose event left the feed until a person removes it. An entry a person set aside or removed stays set aside for as long as the event is on the feed, so the next read does not bring it back. A failed read changes nothing and shows its reason on the settings page. "Read the feed now" is limited to once per 10 minutes. At most 30 school feed requests per run.
+
+**The feed address is a secret** in the same way as a linked calendar: encrypted with the `CALENDAR_TOKEN_KEY` derivation, never in logs or audit summaries, shown as host and last four characters. Without the key the feed box says it is not set up; typing dates by hand still works.
+
+**Who manages** (`schedule.manage`: owner, admin, operations): add, edit and archive a school; type, change and remove days off; link, read and remove a feed; confirm or set aside feed entries. All audited. Archiving takes a school off every calendar and off the pick list without deleting anything.
+
+**My school** (same place as the linked calendars). The athlete, a guardian who may edit the season, or staff with that right picks one or more schools from the shared list (at most 4; a college athlete picks a college; school plus a co-op is two). The school id from the form is looked up inside the viewer's organization and must not be archived. "My school isn't listed" lets them type the school's name and date ranges that apply to that athlete only (at most 30). Staff see the typed school names with counts (no athlete names) under "Schools families typed in" and can make one a shared calendar: its ranges become shared entries confirmed by that staff member, the athletes who typed them are linked, and the typed copies are removed.
+
+**On the calendar.** A day off shows as all-day text across the whole range, for the athlete, guardians and coaches: "No school: Fall break (Sample County Schools)", "Early release: Conferences (Sample County Schools)". In the month grid it is a dashed-border chip with the words "No school" or "Early release" and the label, and it is in the day link's accessible name. Never colour alone. A day off is not an activity and not a rest day, and it does not change bookings.
+
+**Weekly tags.** In "All activity" and on the coach workload board a week with break or no-school days on Monday to Friday carries a text tag: "No school: Fall break (3 days)".
+
+**Staff planning list** (`/training/anywhere/schools`, `reports.operational`): confirmed entries starting or running in the next 8 weeks, by school, with the number of linked athletes. Counts only, no names.
+
+**The one rule that uses it** (section 9, off by default): "On school days, do not recommend sessions that start before HH:MM". It has no default time; it is off until the owner enters one at `/settings/calendar`. It applies only to an athlete linked to a shared K to 12 calendar. A school day is Monday to Friday that is not a confirmed break or no-school day on that athlete's calendar (shared or typed for them). On a day off the rule is lifted and the reason says so: "No school that day (Fall break), so daytime sessions are included." Early release is informational only. A day off never rules a day out, is never a rest day and does not affect the Primer lift. Recommendations still read the schedule only.
+
+### Gaps for sections 7 to 12
 
 - **Reading a real provider's feed is not verified.** Only fakes and the built-in sample feed have been read. Redirect chains, content types and time zone forms of real providers may need adjustment.
 - At most 200 events per read (the scanner's limit); changes to single days of a repeating event (`RECURRENCE-ID`) are skipped and counted; only weekly repeats.
@@ -284,4 +317,4 @@ Unreviewed checks that have waited longer than a number of days (owner setting, 
 - An attended Teamwork session is on the record even with no effort logged; a booking that was never marked attended is on the calendar but not on the record.
 - The workload board reads each athlete in turn. It is fine for a few hundred athletes; it has not been load tested.
 - No CSV export of checks or of the activity record.
-- School break calendars (owner request, 2026-12-14) are not built. See DECISIONS.md.
+- School calendars (section 12): no real school's feed has been read; a break longer than 121 days (a summer) must be typed as more than one entry or is read as its first day from a feed; the school-day rule knows nothing about a school's hours, half days or e-learning days.

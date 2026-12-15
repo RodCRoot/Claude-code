@@ -1,7 +1,7 @@
 /**
  * One calendar for an athlete: outside events (practice, games, tournaments, private training,
- * school workouts, travel, rest), the athlete's Teamwork bookings, and recommended training
- * times, together by day.
+ * school workouts, travel, rest), the athlete's Teamwork bookings, recommended training
+ * times, and the days off at the athlete's school(s), together by day.
  *
  * Access: who may see the season calendar today (profile.read on the athlete) may see this,
  * bookings included, as on the family schedule. Log and check status only appears with
@@ -20,6 +20,7 @@ import { AFTER_CHECK_MAX_DAYS_BACK, afterCheckSections, answerableFrom } from ".
 import { orgCalendarSettings } from "./calendar-settings";
 import { anywhereAccess, type AnywhereAccess } from "./common";
 import { isPrimerDay, trainingRecommendations, type Recommendation, type TrainingRecommendations } from "./recommend";
+import { schoolDaysFor, schoolNotesOn, type SchoolDayNote } from "./school-calendars";
 import { calendarForAthlete, type CalendarItem } from "./season";
 
 /** What the calendar says about an outside event's after-activity check. Null = nothing to show. */
@@ -30,7 +31,14 @@ export type CalendarEntry =
   | { type: "booking"; key: string; sort: number; sessionId: string; title: string; startsAt: Date; endsAt: Date; status: "booked" | "attended" | "waitlisted"; href: string; /** Booked or attended the day before a game, with the owner's primer switch on. Shown as "Primer lift". */ primer: boolean }
   | { type: "recommendation"; key: string; sort: number; rec: Recommendation };
 
-export type CalendarDay = { date: string; isToday: boolean; isPast: boolean; entries: CalendarEntry[] };
+export type CalendarDay = {
+  date: string;
+  isToday: boolean;
+  isPast: boolean;
+  entries: CalendarEntry[];
+  /** School days off (and early releases) that cover this date, as all-day text. Never an activity, never a rest day. */
+  school: SchoolDayNote[];
+};
 
 export type AthleteCalendar = {
   athleteId: string;
@@ -153,10 +161,12 @@ export async function athleteCalendar(tx: Tx, v: Viewer, athleteId: string, rang
     push(rec.date, { type: "recommendation", key: `r:${rec.date}`, sort: firstSession ? sortKey(firstSession.startsAt, localDayBounds(rec.date, tz).start) : 86_400_000, rec });
   }
 
+  // The athlete's schools: confirmed periods of linked calendars, plus ranges typed for this athlete only.
+  const spans = (await schoolDaysFor(tx, v.orgId, [athleteId], from, to)).get(athleteId)?.spans ?? [];
   const days: CalendarDay[] = [];
   for (let d = from; d <= to; d = addDaysYmd(d, 1)) {
     const entries = (byDay.get(d) ?? []).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
-    days.push({ date: d, isToday: d === today, isPast: d < today, entries });
+    days.push({ date: d, isToday: d === today, isPast: d < today, entries, school: schoolNotesOn(spans, d) });
   }
   return { athleteId, firstName: access.firstName, tz, today, from, to, access, canAnswer: sections?.effort ?? false, days, recommendations };
 }

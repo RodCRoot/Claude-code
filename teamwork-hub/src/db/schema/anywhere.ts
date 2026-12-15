@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, date, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, isDemo, orgId, ts, updatedAt } from "./_common";
 import { athletes, groups, users } from "./core";
@@ -273,6 +274,8 @@ export type IcsStagedEvent = {
   durationMinutes: number | null;
   /** Local dates a weekly event does not happen on (EXDATE). */
   skipDates?: string[];
+  /** Last local day of an all-day event that covers more than one day. Read by school calendars only. */
+  allDayEndsOn?: string;
   /** The title looks like a travel or rest day. Only a suggestion: it is applied when a person ticks it at confirm. */
   suggest?: MarkedDayKind;
 };
@@ -396,4 +399,129 @@ export const anywhereTrainingTargets = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("anywhere_training_targets_athlete_uq").on(t.orgId, t.athleteId)],
+);
+
+// ---------------------------------------------------------------------------
+// School calendars: days off by school, so an athlete's calendar can say "No school"
+// ---------------------------------------------------------------------------
+
+export const SCHOOL_KINDS = ["k12", "college", "other"] as const;
+export type SchoolKind = (typeof SCHOOL_KINDS)[number];
+export const SCHOOL_PERIOD_TYPES = ["break", "no_school", "early_release", "other"] as const;
+export type SchoolPeriodType = (typeof SCHOOL_PERIOD_TYPES)[number];
+export type SchoolPeriodOrigin = "manual" | "feed";
+
+/**
+ * A school or school system whose days off staff keep for the whole organization. Dates come
+ * only from a staff member typing them or confirming an event read from the school's own
+ * calendar feed. No school's dates are built into the code.
+ *
+ * The feed address is treated like an athlete's calendar link: stored only encrypted, shown as
+ * host and last four characters. `sourcePageUrl` is the public page where the school publishes
+ * its calendar. It is shown as a link and never fetched.
+ */
+export const schoolCalendars = pgTable(
+  "school_calendars",
+  {
+    id: id(),
+    orgId: orgId(),
+    name: text("name").notNull(),
+    kind: text("kind").$type<SchoolKind>().notNull(),
+    /** A label staff type, for example "2026-27". Never parsed. */
+    schoolYear: text("school_year").notNull(),
+    feedUrlEnc: text("feed_url_enc"),
+    feedHost: text("feed_host"),
+    feedTail: text("feed_tail"),
+    sourcePageUrl: text("source_page_url"),
+    lastRefreshedAt: ts("last_refreshed_at"),
+    lastRefreshStatus: text("last_refresh_status").$type<"ok" | "failed">(),
+    /** Plain words for staff. Never contains the address. */
+    lastRefreshMessage: text("last_refresh_message"),
+    archivedAt: ts("archived_at"),
+    createdBy: uuid("created_by").references(() => users.id),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("school_calendars_name_uq").on(t.orgId, sql`lower(${t.name})`, t.schoolYear), index("school_calendars_org_idx").on(t.orgId, t.archivedAt)],
+);
+
+/**
+ * One stretch of days off (or an early release) at a school, first and last day included, as
+ * local calendar dates. Only a row with `confirmedAt` is shown to anyone outside the settings
+ * screen. A typed-in row is confirmed by the person who typed it. A row read from the feed waits
+ * unconfirmed until a staff member confirms it, or sets it aside (`dismissedAt`).
+ */
+export const schoolCalendarPeriods = pgTable(
+  "school_calendar_periods",
+  {
+    id: id(),
+    orgId: orgId(),
+    schoolCalendarId: uuid("school_calendar_id")
+      .notNull()
+      .references(() => schoolCalendars.id),
+    label: text("label").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    type: text("type").$type<SchoolPeriodType>().notNull(),
+    origin: text("origin").$type<SchoolPeriodOrigin>().notNull(),
+    feedUid: text("feed_uid"),
+    /** The title looked like a day off when it was read. Only decides which list it waits in. */
+    suggested: boolean("suggested").notNull().default(false),
+    confirmedBy: uuid("confirmed_by").references(() => users.id),
+    confirmedAt: ts("confirmed_at"),
+    dismissedAt: ts("dismissed_at"),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("school_periods_feed_uid_uq").on(t.schoolCalendarId, t.feedUid),
+    index("school_periods_calendar_idx").on(t.orgId, t.schoolCalendarId, t.startDate),
+    index("school_periods_dates_idx").on(t.orgId, t.startDate, t.endDate),
+  ],
+);
+
+/** Which shared school calendars apply to an athlete. An athlete may have more than one. */
+export const athleteSchoolCalendars = pgTable(
+  "athlete_school_calendars",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    schoolCalendarId: uuid("school_calendar_id")
+      .notNull()
+      .references(() => schoolCalendars.id),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("athlete_school_calendars_uq").on(t.athleteId, t.schoolCalendarId), index("athlete_school_calendars_org_idx").on(t.orgId, t.schoolCalendarId)],
+);
+
+/**
+ * "My school isn't listed": days off a family typed for one athlete only. Shown on that
+ * athlete's calendar and nobody else's. Staff see the school names (with counts) so they can
+ * turn one into a shared calendar.
+ */
+export const athleteSchoolPeriods = pgTable(
+  "athlete_school_periods",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    schoolName: text("school_name").notNull(),
+    label: text("label").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    type: text("type").$type<SchoolPeriodType>().notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("athlete_school_periods_athlete_idx").on(t.orgId, t.athleteId, t.startDate)],
 );

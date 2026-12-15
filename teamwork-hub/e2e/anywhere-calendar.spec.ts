@@ -348,3 +348,80 @@ test("owner sees the calendar rules and the refresh job; operations cannot chang
   await page.waitForURL(/\/denied$/);
   await expect(page.getByRole("heading", { level: 1, name: "Calendar and after-activity checks" })).toHaveCount(0);
 });
+
+test("staff types in a school break, the athlete picks the school, and the calendar says no school in words", async ({ page }, info) => {
+  // Invented school and dates. Each project (desktop, mobile) keeps its own school so the two runs do not meet.
+  const ymd = (plus: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Indiana/Indianapolis" }).format(new Date(Date.now() + plus * 86_400_000));
+  const school = `Sample Browser Academy ${info.project.name}`;
+  const first = ymd(3);
+  const last = ymd(5);
+  const label = `Sample break ${first}`;
+
+  await login(page, USERS.erin);
+  await page.goto("/settings/schools");
+  await expect(page.getByRole("heading", { level: 1, name: "School calendars" })).toBeVisible();
+  const card = page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: school, exact: true }) });
+  if (!(await card.count())) {
+    await page.fill("#sc-name", school);
+    await page.fill("#sc-year", "Sample year");
+    await page.selectOption("#sc-kind", "k12");
+    await page.locator("form").filter({ has: page.locator("#sc-name") }).getByRole("button", { name: "Add school" }).click();
+    await expect(card).toHaveCount(1);
+  }
+  const table = card.getByRole("table", { name: `Days off at ${school}` });
+  if (!(await table.getByRole("row").filter({ hasText: label }).count())) {
+    const add = card.locator("form").filter({ has: page.getByRole("button", { name: "Add days off" }) });
+    if (!(await add.getByLabel("What it is").isVisible())) await card.getByText("Type in days off", { exact: true }).click();
+    await add.getByLabel("What it is").fill(label);
+    await add.getByLabel("Kind").selectOption("break");
+    await add.getByLabel("First day off").fill(first);
+    await add.getByLabel("Last day off").fill(last);
+    await add.getByRole("button", { name: "Add days off" }).click();
+  }
+  // Typed in by a named person: the row says who.
+  await expect(table.getByRole("row").filter({ hasText: label })).toContainText("Typed in by");
+  await expectNoAxeViolations(page);
+
+  // The athlete picks the school where the linked calendars are managed.
+  await page.context().clearCookies();
+  await login(page, USERS.maya);
+  await page.goto(`/anywhere/calendar?week=${first}`);
+  const mine = page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name: "My school", exact: true }) });
+  await expect(mine).toHaveCount(1);
+  if (!(await mine.getByRole("listitem").filter({ hasText: school }).count())) {
+    await expect(page.getByText(`No school: ${label} (${school})`)).toHaveCount(0);
+    await mine.locator("#ms-school").selectOption({ label: `${school} (Sample year)` });
+    await mine.getByRole("button", { name: "Add school" }).click();
+    await expect(mine.getByRole("listitem").filter({ hasText: school })).toHaveCount(1);
+  }
+  // The banner is text on every day of the range, in the list...
+  await page.goto(`/anywhere/calendar?week=${first}`);
+  await expect(page.locator(`#day-${first}`).getByRole("list", { name: "School, all day" })).toContainText(`No school: ${label} (${school})`);
+  await page.goto(`/anywhere/calendar?week=${last}`);
+  await expect(page.locator(`#day-${last}`).getByRole("list", { name: "School, all day" })).toContainText(`No school: ${label} (${school})`);
+  await expectNoAxeViolations(page);
+  // ...and in the month view, in words, not by colour alone.
+  await page.goto(`/anywhere/calendar?month=${first.slice(0, 7)}&view=month`);
+  await expect(page.getByRole("link", { name: new RegExp(`No school: ${label} \\(${school}\\)`) }).first()).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Another family's athlete, who did not pick this school, sees nothing of it.
+  await page.context().clearCookies();
+  await login(page, USERS.chris);
+  await page.goto(`/anywhere/calendar?week=${first}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Ava's calendar" })).toBeVisible();
+  await expect(page.getByText(`No school: ${label} (${school})`)).toHaveCount(0);
+
+  // Staff planning list: the break, by school, with a count of linked athletes and no names.
+  await page.context().clearCookies();
+  await login(page, USERS.marcus);
+  await page.goto("/training/anywhere/schools");
+  await expect(page.getByRole("heading", { level: 1, name: "School breaks" })).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: school }).filter({ hasText: label });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole("cell").last()).toHaveText("1");
+  await expectNoAxeViolations(page);
+  // A coach reads the list but does not keep the calendars.
+  await page.goto("/settings/schools");
+  await page.waitForURL(/\/denied$/);
+});

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@/db";
 import { AgendaList, MonthGrid, RecommendationsCard } from "@/components/anywhere/calendar-cards";
 import { DaySuggestions } from "@/components/anywhere/day-suggestions";
+import { MySchoolCard } from "@/components/anywhere/school-cards";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, NotConfigured, Select } from "@/components/ui";
 import { CALENDAR_LINK_CONTENTS } from "@/db/schema";
@@ -9,6 +10,7 @@ import { addMonths, athleteCalendar, isMonth, isYmd, monthGrid } from "@/lib/any
 import { calendarLinksConfigured, linksForAthlete, MAX_LINKS_PER_ATHLETE, type LinkView } from "@/lib/anywhere/calendar-links";
 import { orgCalendarSettings } from "@/lib/anywhere/calendar-settings";
 import { LINK_CONTENT_LABEL } from "@/lib/anywhere/common";
+import { athleteSchools } from "@/lib/anywhere/school-calendars";
 import { AuthzError } from "@/lib/authz/policy";
 import { addDaysYmd, fmt, fmtDate, localToUtc, localYmd, startOfWeekYmd } from "@/lib/time";
 import { ModuleHero } from "../../training/_components/tb";
@@ -199,6 +201,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const tz = cal.tz;
   const editable = cal.access.canEditSeason;
   const links = editable ? await linksForAthlete(db, v, child.athleteId, now) : [];
+  const schools = editable ? await athleteSchools(db, v, child.athleteId, cal.today) : null;
   const configured = calendarLinksConfigured();
   // An explicit choice shows that view at every width. With none, phones get the list and wide screens the month.
   const view = sp.view === "month" || sp.view === "list" ? sp.view : isYmd(sp.week) ? "list" : isMonth(sp.month) ? "month" : null;
@@ -328,7 +331,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             </Card>
           ) : null}
 
-          <Card className={editable ? "lg:col-span-2" : ""}>
+          {schools ? <MySchoolCard athleteId={child.athleteId} schools={schools} firstName={cal.firstName} isAthlete={isAthlete} /> : null}
+
+          <Card>
             <CardBody className="text-sm text-ink-2">
               <p>
                 To type in a season by hand or upload a calendar file, use{" "}

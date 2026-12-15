@@ -4,9 +4,10 @@ import { anywhereSeasonEvents, bookings, scheduleSessions, serviceTypes, type Se
 import { AuthzError, isStaff, type Viewer } from "@/lib/authz/policy";
 import { bookingSettings } from "@/lib/scheduling/common";
 import { checkEligibility } from "@/lib/scheduling/eligibility";
-import { addDaysYmd, daysBetween, fmt, isoWeekday, localYmd, startOfWeekYmd } from "@/lib/time";
+import { addDaysYmd, daysBetween, fmt, isoWeekday, localToUtc, localYmd, startOfWeekYmd } from "@/lib/time";
 import { orgCalendarSettings, weeklyTargetFor, type RecommendationRules, type WeeklyTarget } from "./calendar-settings";
 import { anywhereAccess, EVENT_KIND_LABEL, isLoggableKind } from "./common";
+import { schoolDaysFor, schoolDaysOff } from "./school-calendars";
 import { eventOccurrences } from "./season";
 
 /**
@@ -28,6 +29,12 @@ import { eventOccurrences } from "./season";
  * alone. It names the slot; it does not say what the workout contains and it does not say the
  * athlete is ready or cleared. The hard rules still win: no primer on a game day, a rest day, a
  * travel day, a day already booked, or a day that would break the days-in-a-row limit.
+ *
+ * School days (owner request 2026-12-14): one optional rule, off until an owner types a time. "On
+ * school days, do not recommend sessions that start before HH:MM." It applies only to an athlete
+ * linked to a K to 12 school calendar, Monday to Friday. A confirmed break or no-school day lifts
+ * it for that athlete, and the reason says so. A school day off is never a rest day and never
+ * rules a day out or blocks a primer lift. This is still schedule data only.
  *
  * How a day is ranked inside its week, most important first:
  *   1. it has a session the athlete can book that keeps the gap from outside events
@@ -66,6 +73,11 @@ export type RecInput = {
   bookings: RecBooking[];
   /** Sessions the athlete could book: eligible, visible, open capacity, not already booked. */
   slots: RecSlot[];
+  /**
+   * Present only when the owner's school-day rule has a time AND the athlete is linked to a
+   * K to 12 school calendar. `daysOff` are that athlete's confirmed break and no-school days.
+   */
+  school?: { notBefore: string; daysOff: { date: string; label: string }[] } | null;
 };
 
 export type RecSession = { sessionId: string; title: string; startsAt: Date; endsAt: Date; openSpots: number };
@@ -141,11 +153,20 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
     return null;
   };
 
+  // School-day rule. A school day is Monday to Friday and not a confirmed day off.
+  const school = input.school ?? null;
+  const dayOff = new Map((school?.daysOff ?? []).map((x) => [x.date, x.label]));
+  const schoolDay = (d: string) => !!school && isoWeekday(d) <= 5 && !dayOff.has(d);
+  const notBeforeText = school ? fmt(localToUtc(today, school.notBefore, tz), "h:mm a", tz) : "";
+  /** Said on a weekday the rule would have applied to, had school been in. */
+  const liftedNote = (d: string) => (school && isoWeekday(d) <= 5 && dayOff.has(d) ? ` No school that day (${dayOff.get(d)}), so daytime sessions are included.` : "");
+
   const span = (e: RecEvent) => (e.startsAt ? { from: e.startsAt.getTime(), to: (e.endsAt ?? new Date(e.startsAt.getTime() + ASSUMED_EVENT_MINUTES * 60_000)).getTime() } : null);
   const gapMs = rules.minGapHours * 3_600_000;
   const fits = (s: RecSlot) =>
     s.startsAt > input.now &&
     s.openSpots > 0 &&
+    !(schoolDay(s.date) && fmt(s.startsAt, "HH:mm", tz) < school!.notBefore) &&
     activity(s.date).every((e) => {
       const t = span(e);
       if (!t) return true; // no time on the calendar: nothing to measure against
@@ -164,14 +185,15 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
       .map(span)
       .filter((x): x is { from: number; to: number } => !!x)
       .sort((a, b) => a.from - b.from);
-    if (!blocks.length) return activity(d).length ? "Any time that leaves room around the day's other activity" : "Any time that day";
+    const afterSchool = schoolDay(d) ? ` (a school day: not before ${notBeforeText})` : "";
+    if (!blocks.length) return `${activity(d).length ? "Any time that leaves room around the day's other activity" : "Any time that day"}${afterSchool}`;
     const first = blocks[0].from - gapMs;
     const lastEnd = Math.max(...blocks.map((b) => b.to)) + gapMs;
     const t = (ms: number) => fmt(new Date(ms), "h:mm a", tz);
     const parts: string[] = [];
     if (localYmd(new Date(first), tz) === d) parts.push(`before ${t(first)}`);
     if (localYmd(new Date(lastEnd), tz) === d) parts.push(`after ${t(lastEnd)}`);
-    return parts.length ? parts.join(" or ").replace(/^b/, "B").replace(/^a/, "A") : "No time that day keeps the gap";
+    return parts.length ? `${parts.join(" or ").replace(/^b/, "B").replace(/^a/, "A")}${afterSchool}` : "No time that day keeps the gap";
   };
 
   const reasonFor = (d: string): string => {
@@ -185,7 +207,7 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
     }
     if (primer(d)) {
       const game = gameOn(addDaysYmd(d, 1))!;
-      return `${PRIMER_LABEL}: the day before ${dayName(addDaysYmd(d, 1))}'s ${lower(game.kind)}. ${parts[0]}.`;
+      return `${PRIMER_LABEL}: the day before ${dayName(addDaysYmd(d, 1))}'s ${lower(game.kind)}. ${parts[0]}.${liftedNote(d)}`;
     }
     for (let g = 1; g <= 6; g++) {
       const game = gameOn(addDaysYmd(d, g));
@@ -194,7 +216,7 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
       parts.push(`${when} ${dayName(addDaysYmd(d, g))}'s ${lower(game.kind)}`);
       break;
     }
-    return `${parts.join(", ")}.`;
+    return `${parts.join(", ")}.${liftedNote(d)}`;
   };
 
   const toRec = (d: string, rank: number): Recommendation => {
@@ -267,6 +289,8 @@ export type TrainingRecommendations = RecResult & {
   messageHref: string;
   /** True when at least one recommended day has no bookable session that fits. */
   needsFrontDesk: boolean;
+  /** The school-day rule as it applies to this athlete, or null when it does not apply. */
+  schoolRule: { notBefore: string } | null;
 };
 
 /**
@@ -344,7 +368,14 @@ export async function trainingRecommendations(tx: Tx, v: Viewer, athleteId: stri
     slots.push({ sessionId: s.id, title: s.title, date, startsAt: s.startsAt, endsAt: s.endsAt, openSpots: s.capacity - s.taken });
   }
 
-  const result = recommendTrainingSlots({ today, now, tz, rules, weeklyTarget: target.sessions, events, bookings: gym, slots });
+  // The school-day rule: only with a time on file, and only for an athlete linked to a K to 12 calendar.
+  let school: RecInput["school"] = null;
+  if (rules.schoolDayNotBefore) {
+    const days = (await schoolDaysFor(tx, v.orgId, [athleteId], today, last)).get(athleteId);
+    if (days?.k12) school = { notBefore: rules.schoolDayNotBefore, daysOff: schoolDaysOff(days.spans, today, last) };
+  }
+
+  const result = recommendTrainingSlots({ today, now, tz, rules, weeklyTarget: target.sessions, events, bookings: gym, slots, school });
   const staff = isStaff(v);
   return {
     ...result,
@@ -355,5 +386,6 @@ export async function trainingRecommendations(tx: Tx, v: Viewer, athleteId: stri
     bookingPath: (sessionId) => (staff ? `/schedule/sessions/${sessionId}` : `/schedule/classes/${sessionId}`),
     messageHref: `/messages/new?athlete=${athleteId}`,
     needsFrontDesk: result.recommendations.some((r) => !r.sessions.length),
+    schoolRule: school ? { notBefore: school.notBefore } : null,
   };
 }

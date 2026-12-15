@@ -288,6 +288,13 @@
       "when": 1797279590655,
       "tag": "0040_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797311136250,
+      "tag": "0041_school_calendars",
+      "breakpoints": true
     }
   ]
 }

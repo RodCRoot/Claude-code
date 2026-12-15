@@ -52,4 +52,9 @@ These are not scenarios from the planning brief. They are the risks of the calen
 | A guardian without health access sees body or soreness answers | `tests/anywhere-after-check.test.ts`, `tests/anywhere-calendar-activity.test.ts` | covered |
 | A check shows as reviewed though no coach looked | `tests/anywhere-calendar-activity.test.ts` | covered: only a staff action sets it, the database refuses a review with no reviewer, reading pages sets nothing |
 | A coach sees or reviews an athlete outside their scope | `tests/anywhere-calendar-activity.test.ts`, `tests/anywhere-after-check.test.ts`, `e2e/anywhere-calendar.spec.ts` | covered |
-| Reading a real provider's calendar feed | none | **gap**: no real feed has been read |
+| A school day off appears that no person typed or confirmed | `tests/anywhere-calendar-schools.test.ts` | covered: feed entries are invisible until confirmed, the refresh and the nightly job publish nothing, the database refuses a typed row with no person and a feed row with no feed event |
+| A refresh of a school feed deletes or rewrites what staff entered | `tests/anywhere-calendar-schools.test.ts` | covered: typed rows untouched, confirmed rows keep label and kind, a failed read changes nothing |
+| A family links an athlete they have no rights on to a school, or reaches another organization's school | `tests/anywhere-calendar-schools.test.ts` | covered |
+| Days off typed for one athlete show for another | `tests/anywhere-calendar-schools.test.ts`, `e2e/anywhere-calendar.spec.ts` | covered |
+| The school-day rule hides a daytime session on a day with no school, or treats a break as a rest day | `tests/anywhere-calendar-schools.test.ts` | covered |
+| Reading a real provider's calendar feed | none | **gap**: no real feed has been read, from a calendar provider or from a school |

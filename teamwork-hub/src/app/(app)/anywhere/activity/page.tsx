@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db } from "@/db";
-import { ActivityTable, num, pct, WeekNav, WeekTotals } from "@/components/anywhere/activity-cards";
+import { ActivityTable, num, pct, WeekNav, WeekTotals, SchoolWeekTag } from "@/components/anywhere/activity-cards";
 import { Card, CardBody, CardHeader, EmptyState, Table, Td, Th } from "@/components/ui";
 import { athleteActivity } from "@/lib/anywhere/activity-record";
 import { isYmd } from "@/lib/anywhere/calendar";
@@ -124,6 +124,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                         <Link href={hrefFor(w.weekStart)} className="font-semibold text-brand underline">
                           {fmtDate(w.weekStart)}
                         </Link>
+                        <SchoolWeekTag tag={w.schoolTag} className="mt-1 whitespace-normal font-normal" />
                       </Td>
                       <Td align="right" className="tabular">
                         {w.teamwork.count}

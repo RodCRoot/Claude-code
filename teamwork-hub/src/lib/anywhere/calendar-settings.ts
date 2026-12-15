@@ -26,6 +26,13 @@ export type RecommendationRules = {
   maxDaysInARow: number;
   /** Gym sessions per week to aim for when a coach has not set one for the athlete. */
   weeklyTarget: number;
+  /**
+   * "On school days, do not recommend sessions that start before HH:MM." Null = the rule is off.
+   * It has no default: it is off until an owner or admin types a time. Applies only to athletes
+   * linked to a K to 12 school calendar, Monday to Friday, and a confirmed break or no-school
+   * day lifts it (src/lib/anywhere/school-calendars.ts).
+   */
+  schoolDayNotBefore: string | null;
 };
 
 export type AfterCheckSettings = {
@@ -47,11 +54,12 @@ export const SAMPLE_REMINDER_SUBJECT = "How did it go?";
 export const SAMPLE_REMINDER_BODY = "Hi {first_name}, how did {activities} go for {athlete_first_name}? The after-activity check takes about two minutes and helps the coaches plan the week: {link}";
 
 export const DEFAULT_CALENDAR_SETTINGS: Omit<CalendarSettings, "saved" | "reminderTextIsSample"> = {
-  rules: { primerLift: true, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 },
+  rules: { primerLift: true, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2, schoolDayNotBefore: null },
   afterCheck: { windowHours: 48, reminderOn: false, reminderEmail: false, reminderSms: false, reminderSubject: SAMPLE_REMINDER_SUBJECT, reminderBody: SAMPLE_REMINDER_BODY, reviewStaleDays: 3 },
 };
 
 const int = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : fallback);
+export const isHm = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const text = (v: unknown, max: number, fallback: string) => (typeof v === "string" && v.trim() && v.length <= max ? v : fallback);
 
 export function calendarSettingsOf(settings: Record<string, unknown> | null | undefined): CalendarSettings {
@@ -75,6 +83,7 @@ export function calendarSettingsOf(settings: Record<string, unknown> | null | un
       minGapHours: int(r.minGapHours, 0, 12, d.rules.minGapHours),
       maxDaysInARow: int(r.maxDaysInARow, 1, 14, d.rules.maxDaysInARow),
       weeklyTarget: int(r.weeklyTarget, 0, 7, d.rules.weeklyTarget),
+      schoolDayNotBefore: isHm(r.schoolDayNotBefore) ? r.schoolDayNotBefore : null,
     },
     afterCheck,
     saved: raw !== null,
@@ -97,6 +106,8 @@ export const calendarSettingsInput = z.object({
   windowHours: z.coerce.number({ message: "Enter hours" }).int("Whole hours").min(1).max(168),
   /** Left out by an older form: the value on file stays. */
   reviewStaleDays: z.preprocess((x) => (x === "" || x == null ? undefined : x), z.coerce.number({ message: "Enter days" }).int("Whole days").min(1, "1 to 30 days").max(30, "1 to 30 days").optional()),
+  /** Empty = the school-day rule is off. Left out by an older form: the value on file stays. */
+  schoolDayNotBefore: z.preprocess((x) => (x == null ? undefined : typeof x === "string" ? x.trim().slice(0, 5) : x), z.union([z.literal(""), z.string().refine(isHm, "Use a time like 15:00")]).optional()),
   reminderOn: checkbox,
   reminderEmail: checkbox,
   reminderSms: checkbox,
@@ -115,7 +126,13 @@ export async function saveCalendarSettings(tx: Tx, v: Viewer, raw: unknown): Pro
   const [org] = await tx.select().from(organizations).where(eq(organizations.id, v.orgId)).for("update");
   const before = calendarSettingsOf(org.settings as Record<string, unknown>);
   const stored = {
-    rules: { primerLift: input.primerLift, minGapHours: input.minGapHours, maxDaysInARow: input.maxDaysInARow, weeklyTarget: input.weeklyTarget },
+    rules: {
+      primerLift: input.primerLift,
+      minGapHours: input.minGapHours,
+      maxDaysInARow: input.maxDaysInARow,
+      weeklyTarget: input.weeklyTarget,
+      schoolDayNotBefore: input.schoolDayNotBefore === undefined ? before.rules.schoolDayNotBefore : input.schoolDayNotBefore === "" ? null : input.schoolDayNotBefore,
+    },
     afterCheck: { windowHours: input.windowHours, reminderOn: input.reminderOn, reminderEmail: input.reminderEmail, reminderSms: input.reminderSms, reminderSubject: input.reminderSubject, reminderBody: input.reminderBody, reviewStaleDays: input.reviewStaleDays ?? before.afterCheck.reviewStaleDays },
   };
   await tx.update(organizations).set({ settings: { ...org.settings, anywhereCalendar: stored } }).where(eq(organizations.id, v.orgId));

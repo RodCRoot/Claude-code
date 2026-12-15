@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { db } from "@/db";
-import { num, pct } from "@/components/anywhere/activity-cards";
+import { SchoolWeekTag, num, pct } from "@/components/anywhere/activity-cards";
 import { Card, CardBody, CardHeader, EmptyState, Table, Td, Th } from "@/components/ui";
 import { BOARD_SORTS, sortBoard, workloadBoard, type ActivityWeek, type BoardSort, type WorkloadRow } from "@/lib/anywhere/activity-record";
 import { requireStaff } from "@/lib/auth/viewer";
@@ -75,7 +75,12 @@ export default async function WorkloadBoardPage({ searchParams }: { searchParams
         kicker="Training · On Your Own"
         title="Workload board"
         description="What each of your athletes did this week and last week, inside and outside Teamwork, and which after-activity checks still need a coach."
-        actions={<HeroLink href="/training/anywhere#after-checks">Checks to review</HeroLink>}
+        actions={
+          <>
+            <HeroLink href="/training/anywhere#after-checks">Checks to review</HeroLink>
+            <HeroLink href="/training/anywhere/schools">School breaks</HeroLink>
+          </>
+        }
       >
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <HeroStat label="Athletes with activity" value={board.rows.length} hint="This week or last week" />
@@ -143,6 +148,8 @@ export default async function WorkloadBoardPage({ searchParams }: { searchParams
                       <Link href={`/training/anywhere/workload/${r.athleteId}`} className="font-semibold text-brand underline">
                         {r.name}
                       </Link>
+                      <SchoolWeekTag tag={r.thisWeek.schoolTag} prefix="This week" className="mt-1 font-normal" />
+                      <SchoolWeekTag tag={r.lastWeek.schoolTag} prefix="Last week" className="mt-1 font-normal" />
                     </th>
                     <WeekCells w={r.thisWeek} />
                     <WeekCells w={r.lastWeek} />

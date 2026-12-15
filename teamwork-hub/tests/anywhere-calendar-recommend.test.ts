@@ -21,7 +21,7 @@ const MON = "2026-03-02";
 const day = (n: number) => addDaysYmd(MON, n);
 const at = (n: number, hhmm: string) => localToUtc(day(n), hhmm, DEFAULT_TZ);
 /** The other rules are tested with the primer switch off, so each one is seen on its own. The primer rule has its own block. */
-const RULES: RecommendationRules = { primerLift: false, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2 };
+const RULES: RecommendationRules = { primerLift: false, minGapHours: 3, maxDaysInARow: 6, weeklyTarget: 2, schoolDayNotBefore: null };
 const PRIMER: RecommendationRules = { ...RULES, primerLift: true };
 
 const event = (n: number, kind: RecEvent["kind"], from: string | null = "16:00", to: string | null = "17:30", title?: string): RecEvent => ({ date: day(n), kind, title: title ?? kind, startsAt: from ? at(n, from) : null, endsAt: from && to ? at(n, to) : null });
