@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { activitySessions, auditEvents, deviceConnections, deviceWorkouts } from "@/db/schema";
+import { activitySessions, auditEvents, deviceConnections, devicePairingCodes, deviceWorkouts } from "@/db/schema";
 import type { Viewer } from "@/lib/authz/policy";
 import { DEVICE_CONSENT_VERSION, INGEST_MAX_AGE_DAYS, INGEST_MAX_ITEMS, mapActivityType, saveDeviceSettings, workoutMinutes } from "@/lib/anywhere/device-common";
 import { ITEM_ERRORS, checkWorkoutItem, ingestWorkouts } from "@/lib/anywhere/device-ingest";
@@ -331,5 +331,61 @@ describe("taking workouts away", () => {
     expect(out.ok && out.counts.deleted).toBe(1);
     expect((await loadRows()).map((r) => r.activityDate)).toEqual([D(-2)]);
     expect(await stored()).toHaveLength(1);
+  });
+});
+
+describe("the database's own rules (hand-written CHECKs), whatever the code does", () => {
+  // Each change is tried in its own transaction and must be refused by the named constraint.
+  const refused = async (change: () => Promise<unknown>, constraint: string) => {
+    let message = "";
+    try {
+      await change();
+    } catch (e) {
+      message = `${(e as Error).message} ${String((e as { cause?: { constraint?: string; message?: string } }).cause?.constraint ?? "")} ${String((e as { cause?: { message?: string } }).cause?.message ?? "")}`;
+    }
+    expect(message, `expected ${constraint} to refuse`).toContain(constraint);
+  };
+
+  it("a zero can never stand in for a measurement that is not known, and a workout cannot end before it starts", async () => {
+    await send(phone, { workouts: [item("TEST-A", D(-1), "07:10", 32)] });
+    const w = (await one("TEST-A"))!;
+    const set = (values: Partial<typeof deviceWorkouts.$inferInsert>) => () => db.update(deviceWorkouts).set(values).where(eq(deviceWorkouts.id, w.id));
+    await refused(set({ avgHeartRate: 0 }), "device_workouts_heart_rate_ck");
+    await refused(set({ maxHeartRate: 0 }), "device_workouts_heart_rate_ck");
+    await refused(set({ avgHeartRate: 180, maxHeartRate: 150 }), "device_workouts_heart_rate_ck");
+    await refused(set({ activeEnergyKcal: 0 }), "device_workouts_no_zero_ck");
+    await refused(set({ distanceMeters: 0 }), "device_workouts_no_zero_ck");
+    await refused(set({ durationSeconds: 0 }), "device_workouts_duration_ck");
+    await refused(set({ endedAt: w.startedAt, durationSeconds: 1 }), "device_workouts_times_ck");
+    await refused(set({ activityType: "sleep" as never }), "device_workouts_type_ck");
+    // Nothing above changed the row.
+    expect(await one("TEST-A")).toEqual(w);
+  });
+
+  it("a workout that stands alone has no target, an attached one has no load row of its own, and a decision names its person", async () => {
+    await send(phone, { workouts: [item("TEST-A", D(-1), "07:10", 32), item("TEST-B", D(-2), "18:00", 45)] });
+    const a = (await one("TEST-A"))!;
+    const b = (await one("TEST-B"))!;
+    const { activitySessionId } = await db.transaction((tx) => rateWorkout(tx, V.maya, { workoutId: a.id, rpe: 5 }, at(1)));
+    const set = (id: string, values: Partial<typeof deviceWorkouts.$inferInsert>) => () => db.update(deviceWorkouts).set(values).where(eq(deviceWorkouts.id, id));
+    // Standing alone and pointing at something at the same time.
+    await refused(set(b.id, { matchedActivitySessionId: activitySessionId }), "device_workouts_alone_ck");
+    // Attached (by the rule) while still carrying its own load row: that would count the activity twice.
+    await refused(set(a.id, { matchState: "auto", matchedWorkoutId: null, matchedActivitySessionId: activitySessionId }), "device_workouts_own_load_ck");
+    // "A person decided" with no person.
+    await refused(set(b.id, { matchState: "detached" }), "device_workouts_decided_ck");
+    // A second recording cannot be a duplicate of itself.
+    await refused(set(b.id, { duplicateOfId: b.id }), "device_workouts_duplicate_ck");
+  });
+
+  it("a connection is either live with a token hash or ended with none, and a pairing code cannot outlive ten minutes", async () => {
+    const live = (await db.select().from(deviceConnections).where(eq(deviceConnections.id, danaPhone.id)))[0];
+    expect(live.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    const set = (values: Partial<typeof deviceConnections.$inferInsert>) => () => db.update(deviceConnections).set(values).where(eq(deviceConnections.id, danaPhone.id));
+    await refused(set({ revokedAt: at(5), revokedVia: "family", revokedBy: V.dana.userId }), "device_connections_revoked_ck"); // ended, hash still there
+    await refused(set({ tokenHash: null }), "device_connections_revoked_ck"); // live, no hash
+    await refused(set({ tokenHash: "not-a-hash" }), "device_connections_token_ck");
+    await refused(() => db.update(devicePairingCodes).set({ expiresAt: at(60 * 24) }).where(eq(devicePairingCodes.orgId, ctx.orgId)), "device_pairing_codes_expiry_ck");
+    expect((await db.select().from(deviceConnections).where(eq(deviceConnections.id, danaPhone.id)))[0]).toEqual(live);
   });
 });
