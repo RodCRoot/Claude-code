@@ -147,11 +147,27 @@ test("a guardian sees the linked calendars by site name and a masked tail only, 
   expect(await page.content()).not.toContain("sample-0000");
   await expect(page.getByRole("heading", { name: "Recommended training times" })).toBeVisible();
   await expect(page.getByText(NOTE)).toBeVisible();
-  // The day before a Saturday game is recommended and labelled in words, not by colour.
-  // (The page holds a list and a month grid; only one of them shows at a given width.)
-  await expect(page.getByText("Primer lift", { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(/Primer lift: the day before \w+'s (game|tournament)\./).filter({ visible: true }).first()).toBeVisible();
   await expectNoAxeViolations(page);
+  // The day before a Saturday game is labelled "Primer lift" in words, not by colour.
+  // (The page holds a list and a month grid; only one of them shows at a given width.)
+  const reason = page.getByText(/Primer lift: the day before \w+'s (game|tournament)\./).filter({ visible: true });
+  if (await reason.count()) {
+    // Recommended, with the reason.
+    await expect(page.getByText("Primer lift", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  } else {
+    // On a Sunday the sample athlete's booked Teamwork session lands on that Friday. A booked day is
+    // not recommended again: the booking itself carries the label, on the month view.
+    const month = (plus: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Indiana/Indianapolis" }).format(new Date(Date.now() + plus * 86_400_000)).slice(0, 7);
+    const booked = page.getByRole("listitem").filter({ hasText: "Teamwork · Primer lift" }).filter({ visible: true });
+    // (Wait for the month heading before counting: the page body can arrive after the navigation settles.)
+    await page.goto(`/anywhere/calendar?month=${month(0)}&view=month`);
+    await expect(page.locator("#cal-month-h")).toBeVisible();
+    if (!(await booked.count())) {
+      await page.goto(`/anywhere/calendar?month=${month(14)}&view=month`);
+      await expect(page.locator("#cal-month-h")).toBeVisible();
+    }
+    await expect(booked.first()).toBeVisible();
+  }
 });
 
 test("a parent answers for a child under 13 and it shows as logged by a parent; a parent of a teenager can look but not answer", async ({ page }) => {
