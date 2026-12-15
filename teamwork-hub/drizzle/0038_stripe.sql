@@ -1,0 +1,1 @@
+ALTER TABLE "payment_attempts" ADD COLUMN "terminal_reader_id" text;
