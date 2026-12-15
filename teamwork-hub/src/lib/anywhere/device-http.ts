@@ -133,7 +133,7 @@ export function resetDeviceLimiters() {
   g.__twDeviceLimiters = undefined;
 }
 
-/** How many failures a limiter has seen for a key without adding one: used to stop early once the cap is passed. */
+/** Seconds to put in Retry-After: the whole window, since the limiter does not track when its window began per key. */
 export function retryAfter(windowMs: number) {
   return Math.ceil(windowMs / 1000);
 }
