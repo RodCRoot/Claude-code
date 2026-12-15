@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, like, sql } from "drizzle-orm";
-import { activitySessions, anywhereAfterChecks, anywhereSportLogs, auditEvents, bodyRegionReports, jobs, messageDeliveries, messages, tasks, threads } from "@/db/schema";
+import { activitySessions, anywhereAfterChecks, anywhereSportLogs, auditEvents, bodyRegionReports, jobs, messageDeliveries, messages, people, tasks, threads } from "@/db/schema";
 import { AuthzError, athleteCapabilities, type Viewer } from "@/lib/authz/policy";
 import { UserError } from "@/lib/actions";
 import {
@@ -620,6 +620,9 @@ describe("reminder", () => {
 
   it("an answered day gets no reminder, and email or text go through consent and the not-configured state, never straight out", async () => {
     await db.transaction((tx) => saveCalendarSettings(tx, R.rod, settings({ reminderEmail: "on", reminderSms: "on", reminderSubject: "Quick check", reminderBody: "{first_name}: {link}" })));
+    // Test files share one database and other suites run the job worker. Give this organization's Dana an
+    // address no other suite counts, so a queued email here can never be mistaken for one of theirs.
+    await db.update(people).set({ email: "dana.aftercheck@example.test" }).where(and(eq(people.orgId, rem.orgId), eq(people.id, rem.people.dana_brooks)));
     const dana = await season(rem, R.dana, "dana");
     const answered = (await add(R.dana, dana.id, "practice", D(-1), "09:00", 60)).id;
     const open = (await add(R.dana, dana.id, "practice", D(-1), "11:00", 60)).id;
@@ -635,6 +638,8 @@ describe("reminder", () => {
     expect(deliveries.map((d) => d.channel).sort()).toEqual(expect.arrayContaining(["in_app"]));
     // No provider exists in tests: nothing external may be marked as sent or delivered.
     for (const d of deliveries.filter((x) => x.channel !== "in_app")) expect(["not_configured", "suppressed", "queued"]).toContain(d.status);
+    // Leave nothing due on the shared queue for another suite's worker to pick up.
+    await db.update(jobs).set({ status: "cancelled" }).where(and(eq(jobs.orgId, rem.orgId), eq(jobs.type, "messaging.deliver"), eq(jobs.status, "pending")));
     // Answer it: the next run has nothing to say to Dana.
     await db.transaction((tx) => saveAfterCheck(tx, R.dana, { eventId: open, occurrenceDate: D(-1), participated: "yes", durationMinutes: 60, rpe: 4 }, NOW));
     expect(await runAfterCheckReminders(db, rem.orgId, { now: new Date(NOW.getTime() + 26 * 3_600_000) })).toMatchObject({ failed: 0 });

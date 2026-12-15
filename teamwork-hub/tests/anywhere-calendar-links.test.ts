@@ -556,6 +556,8 @@ describe("the nightly job", () => {
     expect(r1).toMatchObject({ linksDue: 3, linksRefreshed: 2, linksNotRead: 0, eventsAdded: 2, calendarRequests: 2, linksLeft: 1 });
     expect(s.calls).toEqual(["https://calendar.example/job/1.ics?key=job-0001", "https://calendar.example/job/2.ics?key=job-0002"]);
     const more = await db.select().from(jobs).where(and(eq(jobs.orgId, ctx.orgId), eq(jobs.type, CALENDAR_REFRESH_JOB), like(jobs.dedupeKey, "%:more:1")));
+    // Taken off the shared queue straight away: other suites run the job worker against the same database.
+    await db.delete(jobs).where(and(eq(jobs.orgId, ctx.orgId), eq(jobs.type, CALENDAR_REFRESH_JOB)));
     expect(more).toHaveLength(1);
     expect(more[0].payload).toMatchObject({ orgId: ctx.orgId, continuation: 1 });
 
