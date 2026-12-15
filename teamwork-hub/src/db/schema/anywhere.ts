@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { boolean, date, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, pgTable, text, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createdAt, id, isDemo, orgId, ts, updatedAt } from "./_common";
 import { athletes, groups, users } from "./core";
+import { bookings } from "./scheduling";
 import { activitySessions, bodyRegionReports } from "./science";
-import { exercises } from "./training";
+import { exercises, workouts } from "./training";
 
 /**
  * Anywhere module (docs/modules/anywhere.md): what an athlete does on days they are NOT in the
@@ -524,4 +525,211 @@ export const athleteSchoolPeriods = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("athlete_school_periods_athlete_idx").on(t.orgId, t.athleteId, t.startDate)],
+);
+
+// ---------------------------------------------------------------------------
+// Watches and trackers: connections, pairing codes and workout summaries
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a device workout can come from. Open on purpose: Fitbit, Garmin, Google and Samsung are
+ * listed so the tables need no change later, but only `apple_health` can be paired today
+ * (`PAIRABLE_DEVICE_PROVIDERS` in src/lib/anywhere/device-common.ts).
+ */
+export const DEVICE_PROVIDERS = ["apple_health", "fitbit", "garmin", "google_health", "samsung_health"] as const;
+export type DeviceProvider = (typeof DEVICE_PROVIDERS)[number];
+
+/**
+ * The fixed list a device workout's activity type is mapped to. Anything the Hub does not
+ * recognise is stored as "other" with the text the phone sent kept beside it.
+ */
+export const DEVICE_ACTIVITY_TYPES = [
+  "running",
+  "walking",
+  "hiking",
+  "cycling",
+  "swimming",
+  "rowing",
+  "strength_training",
+  "core_training",
+  "hiit",
+  "cross_training",
+  "flexibility",
+  "jump_rope",
+  "stair_climbing",
+  "elliptical",
+  "basketball",
+  "soccer",
+  "football",
+  "baseball",
+  "softball",
+  "volleyball",
+  "tennis",
+  "pickleball",
+  "lacrosse",
+  "hockey",
+  "track_and_field",
+  "wrestling",
+  "martial_arts",
+  "gymnastics",
+  "golf",
+  "dance",
+  "other",
+] as const;
+export type DeviceActivityType = (typeof DEVICE_ACTIVITY_TYPES)[number];
+
+/**
+ * One phone (or, later, one provider account) allowed to post an athlete's workouts. The token
+ * the phone holds is shown once at pairing and is never stored: only its SHA-256. Disconnecting
+ * sets `revokedAt` and erases the hash in the same statement (CHECK), so a revoked connection
+ * cannot be used again by any means.
+ *
+ * Consent is recorded on the row: who agreed, when, in which role, and which version of the
+ * wording they were shown.
+ */
+export const deviceConnections = pgTable(
+  "device_connections",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    provider: text("provider").$type<DeviceProvider>().notNull(),
+    /** What the person called the phone while pairing ("Ava's iPhone"). Free text, capped. */
+    deviceLabel: text("device_label").notNull(),
+    /** SHA-256 (hex) of the bearer token. Null once revoked. */
+    tokenHash: text("token_hash"),
+    consentBy: uuid("consent_by")
+      .notNull()
+      .references(() => users.id),
+    consentAs: text("consent_as").$type<"athlete" | "guardian">().notNull(),
+    consentVersion: text("consent_version").notNull(),
+    consentAt: ts("consent_at").notNull(),
+    pairedAt: ts("paired_at").notNull(),
+    /** Last request of any kind with this token. */
+    lastSeenAt: ts("last_seen_at"),
+    /** Last accepted batch of workouts. */
+    lastSyncAt: ts("last_sync_at"),
+    revokedAt: ts("revoked_at"),
+    /** Null when the phone app ended its own connection. */
+    revokedBy: uuid("revoked_by").references(() => users.id),
+    revokedVia: text("revoked_via").$type<"family" | "staff" | "app">(),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("device_connections_token_uq").on(t.tokenHash), index("device_connections_athlete_idx").on(t.orgId, t.athleteId, t.revokedAt)],
+);
+
+/**
+ * A one-time code that lets the phone app trade for a token. Stored hashed, good for ten minutes,
+ * used once. It carries the consent that was given on the page, so the connection it creates
+ * records the same person and wording version.
+ */
+export const devicePairingCodes = pgTable(
+  "device_pairing_codes",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    provider: text("provider").$type<DeviceProvider>().notNull(),
+    /** SHA-256 (hex) of the code. The code itself is shown once and never stored. */
+    codeHash: text("code_hash").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    consentAs: text("consent_as").$type<"athlete" | "guardian">().notNull(),
+    consentVersion: text("consent_version").notNull(),
+    consentAt: ts("consent_at").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    connectionId: uuid("connection_id").references(() => deviceConnections.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("device_pairing_codes_hash_uq").on(t.codeHash), index("device_pairing_codes_athlete_idx").on(t.orgId, t.athleteId, t.createdAt)],
+);
+
+/**
+ * How a device workout relates to the rest of the record (device_workout_match_v1):
+ * - `unmatched`: its own entry. A later sync may still attach it.
+ * - `auto`: attached by the rule, because exactly one timed item overlapped it. A later sync may
+ *   re-evaluate it.
+ * - `person`: attached by a person. Never changed by a sync.
+ * - `detached`: a person said it is its own activity. Never changed by a sync.
+ */
+export type DeviceMatchState = "unmatched" | "auto" | "person" | "detached";
+
+/**
+ * One workout summary from a watch or tracker. Summary only: no heart rate series, no route, no
+ * sleep, no resting heart rate. Unique per athlete, provider and the phone's own id, so the same
+ * workout sent twice is one row.
+ *
+ * A workout attached to something already on the record (an outside event day, a Teamwork
+ * booking, a load row someone typed, or a logged workout) adds facts beside it and never a second
+ * load row. A workout that stands alone has no load until a person rates its effort; that answer
+ * writes the one `activity_sessions` row behind `activitySessionId` (source "device").
+ *
+ * Access: type, times, minutes and distance follow training.read. Heart rate and calories follow
+ * health.read. Missing values are NULL; the CHECK constraints refuse a zero.
+ */
+export const deviceWorkouts = pgTable(
+  "device_workouts",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    /** The connection that last sent it. Kept when that connection is disconnected. */
+    connectionId: uuid("connection_id").references(() => deviceConnections.id),
+    provider: text("provider").$type<DeviceProvider>().notNull(),
+    externalId: text("external_id").notNull(),
+    activityType: text("activity_type").$type<DeviceActivityType>().notNull(),
+    /** Only when the type was not recognised: what the phone sent, capped. */
+    activityTypeRaw: text("activity_type_raw"),
+    startedAt: ts("started_at").notNull(),
+    endedAt: ts("ended_at").notNull(),
+    /** Facility-local date of the start. The day it is matched and counted on. */
+    localDate: date("local_date").notNull(),
+    durationSeconds: integer("duration_seconds").notNull(),
+    avgHeartRate: integer("avg_heart_rate"),
+    maxHeartRate: integer("max_heart_rate"),
+    activeEnergyKcal: integer("active_energy_kcal"),
+    distanceMeters: integer("distance_meters"),
+    /** The watch or app that recorded it, as the phone names it. */
+    sourceName: text("source_name"),
+
+    matchState: text("match_state").$type<DeviceMatchState>().notNull().default("unmatched"),
+    matchedEventId: uuid("matched_event_id").references(() => anywhereSeasonEvents.id, { onDelete: "set null" }),
+    matchedEventDate: date("matched_event_date"),
+    matchedBookingId: uuid("matched_booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    matchedActivitySessionId: uuid("matched_activity_session_id").references(() => activitySessions.id, { onDelete: "set null" }),
+    matchedWorkoutId: uuid("matched_workout_id").references(() => workouts.id, { onDelete: "set null" }),
+    /** The person behind a `person` or `detached` state. */
+    matchDecidedBy: uuid("match_decided_by").references(() => users.id),
+    matchDecidedAt: ts("match_decided_at"),
+    /**
+     * Another recording of the same stretch of time (two apps wrote the same workout to the
+     * phone). A row with this set is never listed, matched, rated or counted on its own.
+     */
+    duplicateOfId: uuid("duplicate_of_id").references((): AnyPgColumn => deviceWorkouts.id, { onDelete: "set null" }),
+    /** The one load row written when a person rated the effort of a workout that stands alone. */
+    activitySessionId: uuid("activity_session_id").references(() => activitySessions.id, { onDelete: "set null" }),
+    ratedBy: uuid("rated_by").references(() => users.id),
+    ratedAs: text("rated_as").$type<"athlete" | "guardian" | "staff">(),
+    ratedAt: ts("rated_at"),
+    receivedAt: ts("received_at").notNull(),
+    isDemo: isDemo(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("device_workouts_external_uq").on(t.orgId, t.athleteId, t.provider, t.externalId),
+    uniqueIndex("device_workouts_activity_uq").on(t.activitySessionId),
+    index("device_workouts_athlete_idx").on(t.orgId, t.athleteId, t.localDate),
+    index("device_workouts_event_idx").on(t.matchedEventId, t.matchedEventDate),
+  ],
 );

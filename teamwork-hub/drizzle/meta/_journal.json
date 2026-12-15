@@ -295,6 +295,13 @@
       "when": 1797311136250,
       "tag": "0041_school_calendars",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797372428530,
+      "tag": "0042_device_workouts",
+      "breakpoints": true
     }
   ]
 }
