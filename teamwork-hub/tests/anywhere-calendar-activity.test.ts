@@ -380,7 +380,10 @@ describe("guardian weekly view", () => {
   it("a guardian of another family and a guardian's other child stay separate", async () => {
     await expect(record("chris")).rejects.toThrow(AuthzError);
     const eli = await record("alex", "eli");
-    expect(eli.items.map((i) => i.eventId)).toEqual([E.eliPractice]);
+    // (Eli's older practice from the test above is 12 days back, which is inside last week on a weekend.)
+    expect(eli.items.map((i) => i.eventId).filter((id) => id !== E.eliOld)).toEqual([E.eliPractice]);
+    const mayaEvents = new Set((await record("alex")).items.map((i) => i.eventId));
+    expect(eli.items.some((i) => mayaEvents.has(i.eventId))).toBe(false);
     expect(eli.items.every((i) => i.title !== "Skills lesson")).toBe(true);
     await expect(record("maya", "eli")).rejects.toThrow(AuthzError);
   });

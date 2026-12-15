@@ -211,7 +211,7 @@ export async function stageLink(db: DB, v: Viewer, raw: unknown, deps: LinkDeps 
     const shown = maskCalendarUrl(url);
     const [row] = await tx
       .insert(anywhereCalendarLinks)
-      .values({ id, orgId: v.orgId, athleteId: input.athleteId, label: input.label, content: input.content, status: "pending", urlEnc: encryptLinkUrl(url.href, key, id), urlHost: shown.host, urlTail: shown.tail, staged: fetched.staged, createdBy: v.userId, isDemo: a?.isDemo ?? false })
+      .values({ id, orgId: v.orgId, athleteId: input.athleteId, label: input.label, content: input.content, status: "pending", urlEnc: encryptLinkUrl(url.href, key, id), urlHost: shown.host, urlTail: shown.tail, staged: fetched.staged, createdBy: v.userId, isDemo: a?.isDemo ?? false, updatedAt: now })
       .returning();
     await audit(tx, actorOf(v), "anywhere.calendar_link.stage", "anywhere_calendar_link", row.id, { summary: `Fetched linked calendar "${row.label}" for preview: ${fetched.staged.events.length} events` });
     return row;

@@ -430,16 +430,18 @@ describe("trainingRecommendations: the loader", () => {
   });
 
   it("a session booked for the day before a game shows as a primer lift on the shared calendar, read from the calendar each time", async () => {
-    // Any real session a few days out. Book Maya into it, then put a game on the next day by hand.
-    const [session] = await db
-      .select({ id: scheduleSessions.id, startsAt: scheduleSessions.startsAt })
-      .from(scheduleSessions)
-      .where(and(eq(scheduleSessions.orgId, ctx.orgId), eq(scheduleSessions.status, "scheduled"), gte(scheduleSessions.startsAt, localToUtc(addDaysYmd(TODAY, 8), "00:00", DEFAULT_TZ)), lte(scheduleSessions.startsAt, localToUtc(addDaysYmd(TODAY, 11), "23:59", DEFAULT_TZ))))
-      .orderBy(scheduleSessions.startsAt)
-      .limit(1);
+    // Any real session a few days out that Maya is not in yet (on some weekdays the sample data has
+    // her booked into the first one). Book Maya into it, then put a game on the next day by hand.
+    const taken = new Set((await db.select({ sessionId: bookings.sessionId }).from(bookings).where(and(eq(bookings.orgId, ctx.orgId), eq(bookings.athleteId, ctx.athletes.maya)))).map((x) => x.sessionId));
+    const session = (
+      await db
+        .select({ id: scheduleSessions.id, startsAt: scheduleSessions.startsAt })
+        .from(scheduleSessions)
+        .where(and(eq(scheduleSessions.orgId, ctx.orgId), eq(scheduleSessions.status, "scheduled"), gte(scheduleSessions.startsAt, localToUtc(addDaysYmd(TODAY, 8), "00:00", DEFAULT_TZ)), lte(scheduleSessions.startsAt, localToUtc(addDaysYmd(TODAY, 11), "23:59", DEFAULT_TZ))))
+        .orderBy(scheduleSessions.startsAt)
+    ).find((x) => !taken.has(x.id))!;
     expect(session).toBeDefined();
     const date = fmt(session.startsAt, "yyyy-MM-dd", DEFAULT_TZ);
-    await db.delete(bookings).where(and(eq(bookings.sessionId, session.id), eq(bookings.athleteId, ctx.athletes.maya)));
     const [b] = await db.insert(bookings).values({ orgId: ctx.orgId, sessionId: session.id, athleteId: ctx.athletes.maya, status: "booked" }).returning({ id: bookings.id });
     const entry = async (who: string) => {
       const cal = await athleteCalendar(db, V[who], ctx.athletes.maya, { from: date, to: date }, NOW);

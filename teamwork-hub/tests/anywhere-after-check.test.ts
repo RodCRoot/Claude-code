@@ -170,7 +170,8 @@ describe("storage: nothing stored twice", () => {
     expect(await newReports("maya")).toHaveLength(1);
     // It lands in the existing load numbers, in the existing "sport" origin.
     const series = await athleteLoad(db, V.marcus, ctx.athletes.maya, TODAY);
-    expect(series.entries.filter((x) => x.date === D(-1) && x.origin === "sport").map((x) => x.load)).toEqual([560]);
+    // (Found by its row id: the sample history also has a hand-entered practice on some weekdays.)
+    expect(series.entries.filter((x) => x.id === loadBefore.id).map((x) => [x.date, x.origin, x.load])).toEqual([[D(-1), "sport", 560]]);
     const split = weeklyLoadByOrigin(series.entries, series.from, series.to);
     expect(split.find((w) => w.weekStart === startOfWeekYmd(D(-1)))!.sport).toBeGreaterThanOrEqual(560);
   });
