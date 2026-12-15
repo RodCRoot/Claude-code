@@ -93,6 +93,7 @@ describe("the rule (pure)", () => {
     expect(f).toBeTruthy();
     expect(f.definition).toMatch(/at least 50% of the shorter of the two and at least 5 minutes/);
     expect(f.definition).toMatch(/exactly one timed item/);
+    expect(f.definition).toMatch(/Something with no time does not stop an automatic match/);
     expect(f.definition).toMatch(/never heart rate, calories or any health answer/);
     expect(MATCH_MIN_OVERLAP_SHARE).toBe(0.5);
     expect(MATCH_MIN_OVERLAP_SECONDS).toBe(300);
@@ -116,7 +117,7 @@ describe("the rule (pure)", () => {
     expect(overlapShare(win("16:00", "16:00"), practice)).toBe(0);
   });
 
-  it("attaches on its own only when exactly one timed item overlaps and nothing else that day could be it", () => {
+  it("attaches on its own only when exactly one timed item overlaps", () => {
     const practice = cand("p", "16:00", "17:30");
     expect(decideMatch(win("16:05", "17:25"), [practice])).toEqual({ auto: practice, offers: [] });
     // Other timed things on the day that do not overlap do not get in the way.
@@ -140,18 +141,24 @@ describe("the rule (pure)", () => {
 
     const untimed = cand("t", null, null, { type: "Tournament" });
     expect(decideMatch(win("09:00", "11:00"), [untimed])).toEqual({ auto: null, offers: [untimed] });
-    // An untimed item anywhere on the day stops the automatic match, even with a clean overlap.
-    const mixed = decideMatch(win("16:05", "17:25"), [practice, untimed]);
-    expect(mixed.auto).toBeNull();
-    expect(mixed.offers.map((o) => o.id)).toEqual(["p", "t"]);
+    // Something with no time does not stop a clean match with the one practice on the calendar...
+    expect(decideMatch(win("16:05", "17:25"), [practice, untimed])).toEqual({ auto: practice, offers: [] });
+    // ...and is offered together with the timed ones when the Hub has to ask anyway.
+    expect(decideMatch(win("16:05", "17:25"), [practice, sameOnSecondCalendar, untimed]).offers.map((o) => o.id)).toEqual(["p", "q", "t"]);
 
     const startOnly = cand("s", "16:00", null, { assumedEndsAt: t("18:00") });
     expect(decideMatch(win("16:10", "17:10"), [startOnly])).toEqual({ auto: null, offers: [startOnly] });
     expect(decideMatch(win("07:00", "07:30"), [startOnly])).toEqual({ auto: null, offers: [] }); // nowhere near its assumed two hours
     expect(decideMatch(win("07:00", "07:30"), [startOnly, cand("m", "06:45", "07:30")]).auto?.id).toBe("m");
+    // A start with no end at the same time of day as a timed session is a second candidate: ask.
+    const session = cand("b", "16:30", "17:30", { kind: "booking", type: "Teamwork session" });
+    const clash = decideMatch(win("16:35", "17:25"), [startOnly, session]);
+    expect(clash.auto).toBeNull();
+    expect(clash.offers.map((o) => o.id)).toEqual(["s", "b"]);
 
     const typed = cand("a", null, null, { kind: "activity", type: "Practice", note: "Entered by hand, 60 min" });
     expect(decideMatch(win("15:00", "16:00"), [typed])).toEqual({ auto: null, offers: [typed] });
+    expect(decideMatch(win("16:05", "17:25"), [typed, practice]).auto).toBe(practice);
   });
 
   it("a match the rule made stays while its target is still there and still overlaps; two recordings of one stretch are one", () => {

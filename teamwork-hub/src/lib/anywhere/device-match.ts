@@ -13,14 +13,20 @@
  *   half of the shorter of the two, and at least five minutes. (Half of the shorter one: a watch
  *   started twenty minutes into a two-hour practice still matches, and a ten-minute walk does not
  *   swallow a ninety-minute practice it happens to touch.)
- * - Attached automatically ONLY when exactly one timed item overlaps substantially and nothing
- *   else on that day could be the same activity.
- * - "Could be the same activity" (offered to a person, never attached automatically): an event
- *   with no time at all; an event with a start and no end whose assumed length (the same two
- *   hours the calendar already assumes) overlaps substantially; a line a person typed that day
- *   (a practice or game logged by hand, an On Your Own session, a Teamwork load row on a day with
- *   no booking). With any of these on the day, or with two or more timed items overlapping, the
- *   Hub asks "Was this your practice?" and waits.
+ * - Attached automatically ONLY when exactly one timed item overlaps substantially, and no event
+ *   that has a start and no end could be the same stretch of time (see the next point).
+ * - Never attached automatically, only offered to a person ("Was this your practice?"):
+ *   - an event with a start and no end, when its assumed length (the same two hours the calendar
+ *     already assumes) overlaps substantially. One of these also stops an automatic match, because
+ *     it is a second thing at the same time of day;
+ *   - an event with no time at all;
+ *   - a line a person typed that day (a practice or game logged by hand, an On Your Own session, a
+ *     Teamwork load row on a day with no booking).
+ *   With two or more timed items overlapping, the Hub asks and waits as well.
+ * - Something with no time does not stop an automatic match. A workout that sits squarely inside
+ *   the one practice on the calendar belongs to that practice, even if a Teamwork session is also
+ *   on record for that day. An attached workout never adds load, so this cannot count anything
+ *   twice; a person can still say "no, it was something else".
  *
  * Nothing here reads heart rate, calories or any health value.
  */
@@ -91,7 +97,8 @@ const byStart = (a: MatchCandidate, b: MatchCandidate) => (a.startsAt?.getTime()
 export function decideMatch(workout: MatchWindow & { localDate: string }, candidates: readonly MatchCandidate[]): MatchDecision {
   const sameDay = candidates.filter((c) => c.date === workout.localDate);
   const strong: MatchCandidate[] = [];
-  const possible: MatchCandidate[] = [];
+  const assumed: MatchCandidate[] = [];
+  const untimed: MatchCandidate[] = [];
   for (const c of sameDay) {
     if (isTimed(c)) {
       // Only events and bookings carry real times; a typed line never does.
@@ -101,14 +108,14 @@ export function decideMatch(workout: MatchWindow & { localDate: string }, candid
     if (c.kind === "event" && c.startsAt) {
       // A start and no end: never attached automatically; asked about when the assumed window overlaps.
       const end = c.assumedEndsAt ?? null;
-      if (end && overlapsSubstantially(workout, { startedAt: c.startsAt, endedAt: end })) possible.push(c);
+      if (end && overlapsSubstantially(workout, { startedAt: c.startsAt, endedAt: end })) assumed.push(c);
       continue;
     }
     // No time at all (an untimed event, or a line somebody typed): it could be anywhere in the day.
-    possible.push(c);
+    untimed.push(c);
   }
-  if (strong.length === 1 && possible.length === 0) return { auto: strong[0], offers: [] };
-  return { auto: null, offers: [...strong, ...possible].sort(byStart) };
+  if (strong.length === 1 && assumed.length === 0) return { auto: strong[0], offers: [] };
+  return { auto: null, offers: [...strong, ...assumed, ...untimed].sort(byStart) };
 }
 
 /**
