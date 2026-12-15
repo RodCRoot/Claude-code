@@ -39,10 +39,12 @@ export function demoCalendarText(pathname: string, today: string): string {
       ]),
     );
   } else if (p.includes("private") || p.includes("lesson")) {
-    // One private session a week, Sunday afternoon, each its own event (as booking tools export them).
+    // One private session a week, Thursday after school, each its own event (as booking tools export
+    // them). Friday and Sunday stay free in the samples, so the day before a Saturday game can be
+    // recommended as a primer lift without breaking the days-in-a-row rule.
     for (let w = -4; w <= 8; w++) {
-      const day = addDaysYmd(monday, w * 7 + 6);
-      events.push(vevent([`UID:demo-private-${day}`, "SUMMARY:Skills lesson", "LOCATION:Sample training studio", `DTSTART:${compact(day)}T140000`, `DTEND:${compact(day)}T144500`]));
+      const day = addDaysYmd(monday, w * 7 + 3);
+      events.push(vevent([`UID:demo-private-${day}`, "SUMMARY:Skills lesson", "LOCATION:Sample training studio", `DTSTART:${compact(day)}T163000`, `DTEND:${compact(day)}T171500`]));
     }
   } else {
     // A team schedule: practice Monday and Wednesday, a game most Saturdays, one tournament.
