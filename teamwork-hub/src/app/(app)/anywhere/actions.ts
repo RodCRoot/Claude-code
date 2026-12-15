@@ -74,9 +74,11 @@ export const importIcsAction = safeAction(async (_p: ActionState, fd: FormData) 
     refresh();
     return { ok: true, message: "Upload discarded. Nothing was added." };
   }
-  const r = await db.transaction((tx) => importStaged(tx, v, id));
+  // Travel and rest days are only the boxes this person ticked in the preview.
+  const mark = fd.getAll("mark").map(String).slice(0, 200);
+  const r = await db.transaction((tx) => importStaged(tx, v, id, { mark }));
   refresh();
-  return { ok: true, message: `Imported: ${r.added} added, ${r.updated} updated.` };
+  return { ok: true, message: `Imported: ${r.added} added, ${r.updated} updated${r.marked ? `, ${r.marked} marked as travel or rest` : ""}.` };
 });
 
 /** Daily 3: one tap marks an assigned habit done for today, using the existing habit check-in. */

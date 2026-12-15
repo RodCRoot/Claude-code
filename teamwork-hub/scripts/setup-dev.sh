@@ -27,6 +27,12 @@ if [ ! -f .env ]; then
   sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$secret|" .env
   echo "Created .env with a random SESSION_SECRET (local demo mode)."
 fi
+# Linked calendar addresses (and Google Calendar tokens) are stored encrypted. Without a key the
+# demo cannot link a calendar and the browser test for it cannot run, so a local one is made here.
+if grep -q '^CALENDAR_TOKEN_KEY=$' .env; then
+  sed -i "s|^CALENDAR_TOKEN_KEY=.*|CALENDAR_TOKEN_KEY=$(openssl rand -base64 32)|" .env
+  echo "Added a random CALENDAR_TOKEN_KEY to .env (local use only)."
+fi
 
 pnpm install --frozen-lockfile
 pnpm db:fresh

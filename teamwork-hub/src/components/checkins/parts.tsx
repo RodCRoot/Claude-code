@@ -90,7 +90,27 @@ export type SpotDefault = { view: BodyView; region: string; side: string; type: 
  * selects for anyone not using the picture), what it feels like, and how much. A sharp answer
  * shows a plain note to tell the coach and a parent. The app does not diagnose.
  */
-export function HurtPicker({ question, phase, defaultHurt, defaultSpot, defaultStarted, nudge }: { question: string; phase: "pre" | "post"; defaultHurt?: boolean | null; defaultSpot?: SpotDefault; defaultStarted?: boolean | null; nudge?: boolean }) {
+export function HurtPicker({
+  question,
+  phase,
+  defaultHurt,
+  defaultSpot,
+  defaultStarted,
+  nudge,
+  askStarted = true,
+  note,
+}: {
+  question: string;
+  phase: "pre" | "post";
+  defaultHurt?: boolean | null;
+  defaultSpot?: SpotDefault;
+  defaultStarted?: boolean | null;
+  nudge?: boolean;
+  /** False where "Did it start during this session?" does not apply (an outside practice or game). */
+  askStarted?: boolean;
+  /** Replaces the line shown once a spot is picked. */
+  note?: string;
+}) {
   const [hurt, setHurt] = useState<boolean | null>(defaultHurt ?? null);
   const [view, setView] = useState<BodyView>(defaultSpot?.view ?? "front");
   const [region, setRegion] = useState(defaultSpot?.region ?? "");
@@ -209,7 +229,7 @@ export function HurtPicker({ question, phase, defaultHurt, defaultSpot, defaultS
                   ))}
                 </div>
               </fieldset>
-              {phase === "post" ? (
+              {phase === "post" && askStarted ? (
                 <fieldset>
                   <legend className="mb-1 text-sm font-semibold">{HURT.startedQuestion}</legend>
                   <div className="grid grid-cols-2 gap-2">
@@ -232,7 +252,7 @@ export function HurtPicker({ question, phase, defaultHurt, defaultSpot, defaultS
               {HURT.sharpNote}
             </p>
           ) : (
-            <p className="text-xs text-ink-3">{complete ? HURT.hurtNote : "No spot picked? That is OK. Your coach will still see that something hurts."}</p>
+            <p className="text-xs text-ink-3">{complete ? (note ?? HURT.hurtNote) : "No spot picked? That is OK. Your coach will still see that something hurts."}</p>
           )}
         </div>
       ) : null}

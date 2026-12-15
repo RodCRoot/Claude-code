@@ -247,3 +247,95 @@ Open items for the owner:
 4. Replace the sample voicemail greeting; decide whether a paid Twilio transcript is wanted.
 5. Decide how long voicemail recordings are kept in Twilio (the hub does not delete them).
 6. Register A2P 10DLC in Twilio before real texts, then follow the setup steps and make the three test calls.
+
+## Calendar links, recommended training times, after-activity check and tracking (2026-12-15)
+
+Built at the owner's request: an athlete shares a link to their practice schedule, games, private training and school workouts; everything shows in one calendar; Teamwork recommends training days and times; a short check follows each outside event; coaches can show that they are watching the workload. Detail in `docs/modules/anywhere.md` sections 7 to 11. Nothing here has fetched a real provider's calendar feed, and no worker is deployed to run the two new jobs.
+
+Owner decisions:
+
+- **Reading a calendar from an address is now supported (owner, 2026-12-14).** This reverses the earlier line in the Anywhere doc that said pasting an address was not supported. File upload still works and needs no key.
+- **Primer lift (owner, 2026-12-14).** Training the day before a game is encouraged. The day before a game or tournament is ranked up and carries the visible text label "Primer lift". My first draft had a sample rule that avoided the day before a game; that rule is removed, not switched off. The owner switch "Recommend a primer lift the day before a game" is on by default. The label text is not editable. The same label is shown on a session already booked on such a day, worked out when the page is read.
+- **Rest and travel days exist only when a person marks them (owner, 2026-12-14).** No title, no calendar type and no gap in the schedule makes a day a rest or travel day. A linked calendar may suggest look-alikes as unticked boxes in the preview; nothing is marked until a person ticks one.
+- **The feature is mainly for tracking (owner clarification).** Added: one "All activity" record per athlete, a coach workload board, coach review with an optional note, and a weekly view for guardians. These reuse the existing load numbers in `src/lib/science`; no new formula was added.
+
+Decisions taken while building, for the owner to confirm or change:
+
+- **Data model.** A link (`anywhere_calendar_links`) owns its events directly: `anywhere_events.calendar_link_id`, with `season_id` now nullable and a check that exactly one of the two is set. Reason: a linked calendar spans seasons and refreshes on its own; hanging it under a typed-in season would let a sync touch hand-entered events. Hand-entered seasons are unchanged. Events are kept in a rolling window of 30 days back and 180 days ahead.
+- **Preview before anything appears.** The feed is fetched once, parsed and held on the link row as a preview. Confirming writes events from that preview with no second fetch. A preview nobody confirms is thrown away after 24 hours together with its stored address.
+- **Sync rules.** Events match by UID. A changed time or title updates the same row. An event that left the feed and is still ahead is removed. A past event that has an after-activity check is never deleted, and past events are not rewritten. A kind a person corrected by hand survives later refreshes.
+- **Removing a link** erases the stored address and upcoming events. Days that were logged stay under the link's label. Linking the same calendar again takes those days back by UID, so there is no second event and no second check.
+- **The address is a secret.** It is encrypted with AES-256-GCM using a key derived from `CALENDAR_TOKEN_KEY` (the same variable as Google Calendar tokens, with its own derivation label so the two never share a key). Without the variable the screen says linking is not configured and nothing is fetched or stored. The address is never written to logs or audit summaries; screens show the host and the last four characters only. Replacing, renaming and removing are audited.
+- **Fetching.** https only (`webcal://` is rewritten to https). The host is resolved and refused when any address is loopback, private, link-local, carrier NAT, multicast, a cloud metadata address or an IPv6 form of those; the connection is made to the address that was checked. At most 3 redirects, each checked again. No cookies, no credentials, a plain user agent, 10 seconds, 256 KB, calendar or plain text only. Addresses inside a file are text and are never followed. The fetcher is an injected interface; under vitest the default fetcher refuses to run.
+- **Limits (constants, not owner settings):** 6 links per athlete, a refresh about every 20 hours, 120 requests per job run with the rest queued, "Refresh now" once per link per 10 minutes, failure backoff 6, 12, 24 hours and so on up to 7 days.
+- **Demo data.** Hosts ending in `.example` are answered by an in-process sample generator, and only in demo mode. No demo or test touches the network.
+- **Two new event kinds,** `private_training` and `school_workout`. Their load is written as an outside session in the existing "Sport" origin, so existing load screens and numbers include them without change.
+- **After-activity check storage.** One row per event day in `anywhere_after_checks`. Minutes and effort live only in the one `activity_sessions` row; a body spot lives only in the existing body map; a sharp pain answer raises the existing pain report and task. An unanswered question is NULL, never 0. Every scale has a database check. The old "How was practice?" form and the new check write the same load row.
+- **Who may answer.** The athlete, their assigned coach, and a guardian only when the athlete is under 13. This reuses the existing `training.log_at_home` rule in `policy.ts`. A guardian's answer is stored and shown as "logged by a parent". **Awaiting owner confirmation** that under 13 is the right line here.
+- **Who may read.** Health answers follow `health.read`. Minutes, effort and the self-review text follow `training.read`. A guardian without health access can answer effort and text only, and never sees body spot or pain answers.
+- **Recommendations read the schedule only.** `training_slot_recommendation_v1` is in the formula registry. It does not read wellness answers, soreness, pain reports, injury notes or load numbers, and a test proves a severe pain report does not change the output. The screen says so in one line. It never books, charges, files a request or sends a message; each suggestion links into the normal booking flow.
+- **How suggestions are ranked.** Never suggested: a game or tournament day, a day a person marked rest or travel, a day already booked at Teamwork, a day that would pass the most days in a row, and any session closer to an outside event than the minimum gap. Inside a week the order is: a day with a bookable session that keeps the gap, then a primer day, then a day with nothing else on it, then the day furthest from other gym days, then the earlier date. A primer day with no bookable session ranks below any day that has one. An event with no end time is assumed to last 120 minutes.
+- **Coach review is only ever a person's act.** "Reviewed" is shown only after a staff member with `training.write` on that athlete presses the button. Opening a page marks nothing. The optional note is at most 300 characters, visible to the athlete and to guardians who can see the record, and its text is not copied into the audit summary. Changing the answers clears the review and the note, so a coach sees the new answers. Marking a check that is already reviewed with no new note changes nothing. "Mark all reviewed for this week" audits each check and puts the note on the newest one.
+- **All activity and the workload board store nothing.** They are read from existing rows. A Teamwork session that was attended but has no effort recorded is listed with minutes and effort "not recorded" and adds nothing to load. An outside event with no answer is listed as "not answered" and adds nothing to load. The board lists athletes with something on record in the last two weeks and says how many are not listed. Its warning flag is the existing load alert, not a new rule.
+- **Reminder.** Off by default with sample wording. When on, an hourly job sends at most one message per athlete per recipient per local day through the existing messaging pipeline, with its consent and quiet-hour rules. No test or seed sends anything.
+- **Room for device data.** The activity record keeps "recorded by" as an open list so a watch or tracker source can be added later without a schema change. Nothing reads a device today.
+- **Migration** `0040_calendar` ends with hand-written check constraints (scales, one owner per event, the review fields).
+
+Not built, or not verified:
+
+- Fetching a real provider's feed (Google, Apple, TeamSnap and the like) has not been tried. Only the injected fetcher and the sample generator are tested.
+- School break calendars were added afterwards as a separate change: see the next entry. No real school's feed has been read.
+- A CSV export of checks is not built.
+- At most 200 events are read from one file. A changed single date of a repeating event (RECURRENCE-ID) is skipped.
+- The workload board reads athletes one at a time and has not been load tested.
+
+Open items for the owner:
+1. Confirm a parent may answer the after-activity check for a child under 13, and that 13 is the right age.
+2. For athletes 13 to 17 the reminder can go to the guardian, but only the athlete can answer. Keep that, or let the guardian answer too?
+3. The "note for the coach" is treated as training text, so a guardian without health access can read it. Confirm, or move it under health.
+4. Confirm or change the sample values: 3 hours between an outside event and a session, 6 days in a row at most, 2 gym sessions a week, a 48 hour window for the check, 3 days before an unreviewed check is shown as waiting.
+5. The days-in-a-row rule can rule out every day in a full week. Keep it as a hard rule, or make it advice?
+6. An imported event whose title is not recognised is still filed as a game. Would "other" be the safer default?
+7. Write the reminder wording before turning the reminder on.
+8. Try one real calendar address from each provider your families use before announcing this.
+
+## School calendars and days off (2026-12-15)
+
+Owner request (2026-12-14): athletes come from several school systems and colleges with different breaks, and the calendar should show each athlete's school breaks. Detail in `docs/modules/anywhere.md` section 12.
+
+What holds:
+
+- **Dates come only from a person.** A day off exists because a staff member typed it, or because a staff member confirmed an event read from the school's own calendar feed. Every row records who. The database refuses a typed row with no person behind it and a feed row with no feed event behind it.
+- **Nothing is published automatically.** Reading a feed, the daily refresh and the nightly job only queue entries for staff. The refresh may move the dates of an entry staff already confirmed, because that entry is the school's own event; it never adds a visible day off, and it never changes or deletes a typed one.
+- **No real school's dates are anywhere in the code, the seed, the tests or the docs.** The demo uses "Sample County Schools" and "Sample College" with dates relative to today.
+- **A day off is shown, nothing more.** It is not a rest day, it does not block a recommendation or the Primer lift, and it changes no booking.
+- **One optional rule uses it,** off until the owner enters a time (no default was invented): on school days, sessions that start before that time are not recommended to athletes linked to a K to 12 calendar. A confirmed break or no-school day lifts it for that athlete and the reason says so. Weekends are not school days. Early release is information only. Recommendations still read the schedule only.
+
+Decisions taken while building, for the owner to confirm or change:
+
+- **Who keeps the school calendars:** staff with `schedule.manage` (owner, admin, operations). It is the closest existing capability to "keeps the calendar"; `settings.manage` would have shut out the front desk. The school-day time itself is with the other recommendation rules (owner and admin).
+- **Who sees the planning list** (`/training/anywhere/schools`): staff with `reports.operational` (owner, admin, operations, coaches). It shows counts of linked athletes, no names.
+- **"My school isn't listed" is typed ranges only.** The design allowed either a personal calendar link of a new type or typed ranges. I built typed ranges for one athlete and left the link type out: a personal link would publish a school's whole feed onto a calendar with no person confirming which events are days off, which is the thing the feature is meant to prevent. Staff see the typed school names with counts and can turn one into a shared calendar in one step.
+- **Two lists for a feed.** Titles that look like days off wait in a ticked "Waiting for you to confirm" list; other all-day events sit in a closed, unticked list so a missed one can still be confirmed. An e-learning or remote day is never suggested. Two columns were added for this (`suggested`, `dismissed_at`).
+- **A confirmed feed entry whose event left the feed stays** until a person removes it. A school dropping an event from its feed is not proof the day off was cancelled.
+- **Set aside means set aside.** An entry staff set aside or removed is kept (hidden) while the event is on the feed, so the next read does not queue it again.
+- **No new job.** School feeds are read at the end of the existing "Linked calendars" run, at most 30 requests, each feed about every 20 hours, "Read the feed now" once per 10 minutes.
+- **Same fetcher, same parser, same secret handling** as an athlete's linked calendar. The parser now keeps the last day of a multi-day all-day event, capped at 121 days; a longer span is read as its first day only.
+- **The school-day rule applies only through a shared K to 12 calendar.** Days typed for one athlete lift the rule on those days but do not switch it on, because a typed school has no kind.
+- **Limits (constants):** 4 schools per athlete, 30 typed ranges per athlete, 300 entries per school, 121 days per entry, 8 weeks on the planning list.
+- **Migration** `0041_school_calendars` is separate from `0040_calendar` and ends with hand-written check constraints.
+- **Demo data** for the two sample schools is seeded only when `CALENDAR_TOKEN_KEY` is set, like the rest of the calendar demo. The school-day rule is left off in the demo.
+
+Not built, or not verified:
+
+- No real school's feed has been read. Only the injected fetcher is tested.
+- A summer break is longer than one entry allows (121 days is enough for most, but not all); type it as two entries if needed.
+- The rule knows nothing about a school's actual hours, half days or e-learning days.
+- There is no notice to staff when new feed entries are waiting, other than the badge on the settings page and the job summary.
+- Changing a feed entry's dates by hand is not offered (the dates follow the feed); remove it and type it instead.
+
+Open items for the owner:
+1. Confirm that operations staff may keep the school calendars, and that coaches may see the planning list.
+2. Decide whether to use the school-day rule, and the time.
+3. Should a college calendar ever switch the school-day rule on? Today it does not.
+4. Try the feed of each local school system before relying on it; most publish a PDF, which means typing the dates in.

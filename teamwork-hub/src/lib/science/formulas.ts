@@ -35,7 +35,8 @@ export type FormulaKey =
   | "asymmetry_v1"
   | "habit_adherence_v1"
   | "attendance_rate_v1"
-  | "load_origin_v1";
+  | "load_origin_v1"
+  | "training_slot_recommendation_v1";
 
 export const FORMULAS: Record<FormulaKey, { name: string; unit: string; definition: string }> = {
   srpe_load_v1: {
@@ -110,7 +111,13 @@ export const FORMULAS: Record<FormulaKey, { name: string; unit: string; definiti
     name: "Load by origin (v1)",
     unit: "AU",
     definition:
-      "srpe_load_v1 summed per ISO week and split by where the session happened: gym (Hub workouts and manual training), sport (My Season logs and manual practice or game), on your own (finished On Your Own sessions with RPE and duration), other. A display split only: ACWR, monotony and strain use the same total as before.",
+      "srpe_load_v1 summed per ISO week and split by where the session happened: gym (Hub workouts and manual training), sport (everything logged from My Season: practices, games, tournaments, private training and school workouts, plus manual practice or game), on your own (finished On Your Own sessions with RPE and duration), other. A display split only: ACWR, monotony and strain use the same total as before.",
+  },
+  training_slot_recommendation_v1: {
+    name: "Recommended training times (v1)",
+    unit: "ranked list",
+    definition:
+      "Schedule only. For each of the next 14 days: ruled out when it is a game or tournament day, a day a person marked as rest or travel, already has a Teamwork booking, or would make more days in a row with activity than the setting allows. A bookable session fits a day when it has room, the athlete is eligible, and it keeps the set number of hours from every outside event that day. Per Monday to Sunday week, pick as many days as the weekly target still needs: days with a fitting session first, then the day before a game (labelled Primer lift, when that setting is on), then days with nothing else on, then the day furthest from other gym days, then the earliest. Optional school-day rule (off until the owner enters a time): for an athlete linked to a K to 12 school calendar, sessions that start before that time on a Monday to Friday are left out, except on a day a person confirmed as no school; a school day off never rules a day out. Never reads wellness, soreness, pain, injury or load data, and never books anything.",
   },
 };
 

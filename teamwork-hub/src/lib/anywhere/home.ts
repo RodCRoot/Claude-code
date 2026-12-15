@@ -13,6 +13,7 @@ import { AuthzError, type Viewer } from "@/lib/authz/policy";
 import { habitSummaries } from "@/lib/science/habits";
 import { isoWeekdayPure } from "@/lib/science/formulas";
 import { DEFAULT_TZ, addDaysYmd, todayLocal } from "@/lib/time";
+import { openAfterChecks, type OpenCheck } from "./after-check";
 import { assignmentsForAthlete, type AthleteAssignment } from "./assignments";
 import { anywhereAccess, orgAnywhere, type AnywhereAccess } from "./common";
 import { activeSeason, calendarForAthlete, type CalendarItem } from "./season";
@@ -41,8 +42,14 @@ export type AnywhereHome = {
     /** From the library's pre-game warm-up category. Null without training access or when none is published. */
     warmup: { id: string; title: string; durationMinutes: number } | null;
   } | null;
-  /** Practices and games from today (already started) or yesterday that have no log yet. Null when the viewer cannot log. */
+  /** Practices and games from today (already started) or yesterday that have no log and no check yet. Null when the viewer cannot log. */
   toLog: CalendarItem[] | null;
+  /**
+   * After-activity checks that are open right now (inside the organization's window), newest
+   * first, without today's game (the game day card asks for that one). Null when the viewer may
+   * not see training data. `canAnswer` says whether this viewer may fill them in.
+   */
+  afterChecks: { items: OpenCheck[]; canAnswer: boolean } | null;
   /** Open and finished assignments for this week. Null without training access. */
   assignments: AthleteAssignment[] | null;
   /** Up to three coach-assigned habits due today. Null without training access; empty = none assigned. */
@@ -77,7 +84,10 @@ export async function anywhereHome(tx: Tx, v: Viewer, athleteId: string, opts: {
     warmup = w ?? null;
   }
 
-  const toLog = access.canLog && access.canSeeSeason ? items.filter((i) => i.loggable && i.log === null && started(i) && i !== game) : null;
+  const toLog = access.canLog && access.canSeeSeason ? items.filter((i) => i.loggable && i.log === null && i.checked == null && started(i) && i !== game) : null;
+
+  const open = access.canSeeSeason ? await openAfterChecks(tx, v, athleteId, now) : null;
+  const afterChecks = open ? { items: open.items.filter((o) => o.inWindow && !(game && o.eventId === game.eventId && o.date === game.date)), canAnswer: open.canAnswer } : null;
 
   let daily3: AnywhereHome["daily3"] = null;
   if (access.canSeeTraining) {
@@ -105,6 +115,7 @@ export async function anywhereHome(tx: Tx, v: Viewer, athleteId: string, opts: {
     access,
     gameDay: game ? { item: game, started: started(game), warmup } : null,
     toLog,
+    afterChecks,
     assignments: access.canSeeTraining ? await assignmentsForAthlete(tx, v, athleteId, today) : null,
     daily3,
     inSeason,

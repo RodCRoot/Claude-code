@@ -53,7 +53,8 @@ export async function AthleteSeasonCard({ viewer, athleteId }: { viewer: Viewer;
   const today = todayLocal(tz);
   const seasons = await seasonsForAthlete(db, viewer, athleteId);
   const season = seasons.find((s) => s.startsOn <= today && s.endsOn >= today) ?? seasons.find((s) => s.startsOn > today) ?? null;
-  const items = season ? await calendarForAthlete(db, viewer, athleteId, addDaysYmd(today, -7), addDaysYmd(today, 14)) : [];
+  // The season card lists what the family typed in or uploaded. Linked calendars are on the calendar card below it.
+  const items = season ? (await calendarForAthlete(db, viewer, athleteId, addDaysYmd(today, -7), addDaysYmd(today, 14))).filter((i) => i.seasonId === season.id) : [];
   return (
     <Card className="mb-6">
       <CardHeader title="Sport season" kicker={season ? `${season.teamName} · ${season.sport} · ${fmtDate(season.startsOn)} to ${fmtDate(season.endsOn)}` : "From the family's My Season"} />
@@ -123,7 +124,7 @@ export function LoadByOriginCard({ entries, from, to }: { entries: LoadRow[]; fr
               ? "No session with a known load in this window."
               : `Known load in this window: ${total} AU. Gym ${sum("gym")} AU (${pct(sum("gym"))}), sport ${sum("sport")} AU (${pct(sum("sport"))}), on your own ${sum("onYourOwn")} AU (${pct(sum("onYourOwn"))})${hasOther ? `, other ${sum("other")} AU (${pct(sum("other"))})` : ""}.${unknown ? ` ${unknown} session${unknown === 1 ? "" : "s"} had no minutes or RPE and add nothing here.` : ""}`
           }
-          note="Sport load comes from practices and games the athlete logged under My Season (or entered by hand). Practices and games nobody logged are unknown, not zero, so a quiet sport bar can mean missing logs. ACWR, monotony and strain above use the same total as before."
+          note="Sport load comes from the after-activity checks for practices, games, tournaments, private training and school workouts on the athlete's calendar (or entered by hand). Practices and games nobody logged are unknown, not zero, so a quiet sport bar can mean missing logs. ACWR, monotony and strain above use the same total as before."
           columns={["Week of", "Gym (AU)", "Sport (AU)", "On your own (AU)", ...(hasOther ? ["Other (AU)"] : []), "Total (AU)", "Sessions", "Sessions without load"]}
           rows={weeks.map((w) => [w.weekStart, Math.round(w.gym), Math.round(w.sport), Math.round(w.onYourOwn), ...(hasOther ? [Math.round(w.other)] : []), w.total === null ? null : Math.round(w.total), w.sessions, w.unknownSessions])}
         >

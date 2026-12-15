@@ -8,6 +8,8 @@
  * | `engagement.refresh.nightly` | `evaluateGoals` + `syncXp` + `syncBadges` (= `refreshEngagement`) | Athlete Home, /goals, performance page |
  * | `newswatch.fetch.nightly` | `runNewsWatch` (src/lib/newswatch/job.ts) | none: it only runs here or from Run now |
  * | `events.holds.nightly` | `releaseExpiredHolds` (unpaid camp holds, waitlist offers that ran out) | family and staff camps pages, every registration |
+ * | `anywhere.calendar.refresh.nightly` | `runCalendarRefresh` (src/lib/anywhere/calendar-links.ts) | "Refresh now" on a linked calendar does one link |
+ * | `anywhere.aftercheck.remind` (hourly, only while the reminder is switched on) | `runAfterCheckReminders` | none |
  * | `recap.monthly` (daily, already existed) | `runMonthlyRecaps` | first view of a closed month |
  *
  * Retention (radar, win-back, milestones) is computed live from other tables on every view and
@@ -24,15 +26,23 @@
  * handled in its own transaction, so one bad record is reported in the job result and the rest
  * still run. A job only fails (and is retried by the queue with backoff) when every item failed.
  *
- * Nothing here sends a message to anyone. The recap job sets an in-app notice only. If a job ever
- * needs to notify, it must go through the messaging outbox (`messaging.deliver`), which stays
- * "not configured" until a provider is connected.
+ * Messages: one job may write to people, the after-activity check reminder. It is off until an
+ * owner turns it on, and it goes through the messaging module (`systemSend`, then the
+ * `messaging.deliver` outbox), so consent, quiet hours, STOP and "not configured" apply as for any
+ * other message. No other job here sends anything. The recap job sets an in-app notice only.
+ *
+ * Outbound requests: News watch and the linked calendar refresh fetch addresses that people
+ * entered. Both go through a fetcher that refuses private and internal addresses.
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DB, Tx } from "@/db";
 import { athletes, jobs, organizations, referralRewards, referrals } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { assertCan, type Viewer } from "@/lib/authz/policy";
+import { AFTER_CHECK_REMIND_JOB, runAfterCheckReminders } from "@/lib/anywhere/after-check-reminder";
+import { CALENDAR_REFRESH_JOB, runCalendarRefresh } from "@/lib/anywhere/calendar-links";
+import { calendarSettingsOf } from "@/lib/anywhere/calendar-settings";
+import { runSchoolFeedRefresh } from "@/lib/anywhere/school-calendars";
 import { syncChallengeCompletions } from "@/lib/community/challenges";
 import { evaluateGoals } from "@/lib/engagement/goals";
 import { releaseExpiredHolds } from "@/lib/events/registration";
@@ -58,7 +68,7 @@ const MAX_ERRORS_KEPT = 5;
 
 export const NEWSWATCH_NIGHTLY_JOB = NEWS_JOB_TYPE;
 
-export const NIGHTLY_JOB_TYPES = [REFERRALS_NIGHTLY_JOB, CHALLENGES_NIGHTLY_JOB, ENGAGEMENT_NIGHTLY_JOB, JOURNEY_NIGHTLY_JOB, NEWSWATCH_NIGHTLY_JOB, EVENT_HOLDS_NIGHTLY_JOB] as const;
+export const NIGHTLY_JOB_TYPES = [REFERRALS_NIGHTLY_JOB, CHALLENGES_NIGHTLY_JOB, ENGAGEMENT_NIGHTLY_JOB, JOURNEY_NIGHTLY_JOB, NEWSWATCH_NIGHTLY_JOB, EVENT_HOLDS_NIGHTLY_JOB, CALENDAR_REFRESH_JOB] as const;
 
 export const SCHEDULED_JOBS: { type: string; label: string; schedule: string; does: string; manual: boolean }[] = [
   {
@@ -101,6 +111,20 @@ export const SCHEDULED_JOBS: { type: string; label: string; schedule: string; do
     label: "News watch",
     schedule: "Nightly, after 2:00 AM facility time",
     does: "Reads the news feeds listed in Settings, News watch and puts headlines that match a watched name in Wins, Leads to check. It reads headlines and summaries only, approves nothing and shares nothing. Does nothing while News watch is switched off.",
+    manual: true,
+  },
+  {
+    type: CALENDAR_REFRESH_JOB,
+    label: "Linked calendars",
+    schedule: "Nightly, after 2:00 AM facility time",
+    does: "Reads each athlete's linked calendars (team schedule, school workouts, private training) and brings their events up to date: new ones are added, changed times are updated and future events that left the calendar are removed. Past days that were logged are kept. A calendar that cannot be read is tried again later, less often each time. Also reads each school calendar feed staff have linked: confirmed days off follow the school's dates, and new look-alike events wait for a staff member to confirm them. Sends nothing, books nothing and publishes nothing by itself.",
+    manual: true,
+  },
+  {
+    type: AFTER_CHECK_REMIND_JOB,
+    label: "After-activity check reminder",
+    schedule: "Hourly, only while the reminder is switched on in Settings, Calendar",
+    does: "Once an athlete's outside events for a day are over and a check is still open, writes one message per athlete per day with a link to the check. It goes through Messages, so consent, quiet hours and STOP apply, and email or text only leave when a provider is connected. Does nothing while the reminder is switched off.",
     manual: true,
   },
   {
@@ -246,6 +270,13 @@ export function scheduledJobHandlers(db: DB): Record<string, JobHandler> {
     [JOURNEY_NIGHTLY_JOB]: (p, job) => runJourneyNightly(db, orgOf(p, job)),
     [NEWSWATCH_NIGHTLY_JOB]: (p, job) => runNewsWatch(db, orgOf(p, job)),
     [EVENT_HOLDS_NIGHTLY_JOB]: (p, job) => runEventHoldsNightly(db, orgOf(p, job)),
+    [CALENDAR_REFRESH_JOB]: async (p, job) => {
+      const continuation = typeof p.continuation === "number" ? p.continuation : 0;
+      const links = await runCalendarRefresh(db, orgOf(p, job), { continuation });
+      // School calendar feeds are read once a night, on the first run only. Nothing from them is published here.
+      return continuation > 0 ? links : { ...links, ...(await runSchoolFeedRefresh(db, orgOf(p, job))) };
+    },
+    [AFTER_CHECK_REMIND_JOB]: (p, job) => runAfterCheckReminders(db, orgOf(p, job)),
   };
 }
 
@@ -255,12 +286,17 @@ export function scheduledJobHandlers(db: DB): Record<string, JobHandler> {
  * the daily recap job. Returns how many jobs were newly created.
  */
 export async function enqueueScheduledJobs(tx: Tx, now = new Date()): Promise<number> {
-  const orgs = await tx.select({ id: organizations.id, tz: organizations.timezone }).from(organizations);
+  const orgs = await tx.select({ id: organizations.id, tz: organizations.timezone, settings: organizations.settings }).from(organizations);
   let n = 0;
   for (const o of orgs) {
     const tz = o.tz || DEFAULT_TZ;
-    if (Number(fmt(now, "H", tz)) < NIGHTLY_HOUR) continue;
     const date = todayLocal(tz, now);
+    // The reminder is the one hourly job, and it only exists for organizations that switched it on.
+    if (calendarSettingsOf(o.settings as Record<string, unknown> | null).afterCheck.reminderOn) {
+      const hour = fmt(now, "HH", tz);
+      if (await enqueue(tx, { type: AFTER_CHECK_REMIND_JOB, orgId: o.id, payload: { orgId: o.id, date, hour }, dedupeKey: `${AFTER_CHECK_REMIND_JOB}:${o.id}:${date}:${hour}`, maxAttempts: 2 })) n++;
+    }
+    if (Number(fmt(now, "H", tz)) < NIGHTLY_HOUR) continue;
     for (const type of NIGHTLY_JOB_TYPES) {
       if (await enqueue(tx, { type, orgId: o.id, payload: { orgId: o.id, date }, dedupeKey: `${type}:${o.id}:${date}`, maxAttempts: 3 })) n++;
     }
@@ -309,6 +345,18 @@ const SUMMARY_LABEL: Record<string, string> = {
   itemsSeen: "headlines read",
   newClips: "new clips to review",
   sourcesSkipped: "sources not due yet",
+  linksDue: "linked calendars due",
+  linksRefreshed: "calendars read",
+  linksNotRead: "calendars that could not be read",
+  eventsAdded: "events added",
+  eventsUpdated: "events updated",
+  eventsRemoved: "events removed",
+  linksLeft: "calendars left for the next run",
+  previewsCleared: "unconfirmed previews cleared",
+  schoolFeedsRead: "school calendar feeds read",
+  schoolFeedsNotRead: "school calendar feeds that could not be read",
+  schoolEntriesToReview: "school entries waiting for staff review",
+  remindersSent: "reminders written",
 };
 
 /** One plain sentence from a job's result JSON. */
@@ -317,7 +365,7 @@ export function summarizeResult(result: unknown): string {
   const r = result as Record<string, unknown>;
   if (typeof r.skipped === "string") return r.skipped === "disabled" ? "Skipped: recaps are turned off" : r.skipped === "grace" ? "Nothing to do yet: last month is still in its grace period" : `Skipped: ${r.skipped}`;
   const parts = Object.entries(SUMMARY_LABEL)
-    .filter(([k]) => typeof r[k] === "number" && (k === "referrals" || k === "athletes" || k === "completions" || k === "finalized" || k === "stepsCreated" || k === "sourcesFetched" || k === "newClips" || (r[k] as number) > 0))
+    .filter(([k]) => typeof r[k] === "number" && (k === "referrals" || k === "athletes" || k === "completions" || k === "finalized" || k === "stepsCreated" || k === "sourcesFetched" || k === "newClips" || k === "linksDue" || k === "remindersSent" || (r[k] as number) > 0))
     .map(([k, label]) => `${r[k]} ${label}`);
   const failed = typeof r.failed === "number" && r.failed > 0 ? ` ${r.failed} could not be processed and will be tried again on the next run.` : "";
   return `${parts.length ? parts.join(", ") : "Nothing to do"}.${failed}`;

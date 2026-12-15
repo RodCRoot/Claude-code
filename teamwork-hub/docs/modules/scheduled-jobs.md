@@ -14,6 +14,13 @@ Module `scheduled`. Code in `src/lib/scheduled/jobs.ts`, handlers registered in
 | Camps and clinics: unpaid holds that ran out (spot released, unpaid invoice voided), waitlist offers that ran out, freed spots offered to the next in line | `/shop/camps`, `/shop/camps/<id>`, `/events`, `/events/<id>`, every registration and waitlist join | `events.holds.nightly` | `releaseExpiredHolds` (see `docs/modules/events.md`) |
 | Monthly recap finalization | first view of a closed month | `recap.monthly` (already existed, daily) | `runMonthlyRecaps` |
 | Member journey: checklists started from memberships, holds, cancellations and visit counts; detectable steps ticked | `/follow-ups`, the journey panel on a person page | `journey.sync.nightly` | `syncJourneys` (see `docs/modules/journey.md`) |
+| Linked calendars: read each athlete's linked calendar address and bring its events up to date; then read each school calendar feed and queue new entries for staff (it publishes nothing by itself) | "Refresh now" on a linked calendar (one link) | `anywhere.calendar.refresh.nightly` | `runCalendarRefresh` (see `docs/modules/anywhere.md` section 7) |
+| After-activity check reminder | nothing (there is no page that sends it) | `anywhere.aftercheck.remind`, **hourly, and only for organizations that turned the reminder on** | `runAfterCheckReminders` (section 10 of the same doc) |
+
+Two things set these apart from the other jobs:
+
+- **Linked calendars makes outbound requests.** It is one of two jobs that fetch an address a person typed (the other is News watch). It goes through the guarded fetcher only (https, public addresses, the checked address is the one connected to, 3 redirects, 10 seconds, 256 KB). A link is read no sooner than 20 hours after its last read; a failed link waits 6 hours, doubling up to 7 days; a run makes at most 120 requests and leaves the rest for the next run. Each link is its own transaction, so one failure does not stop the others. The status page summary counts calendars read, not read, and left for the next run. It sends nothing. The same run then reads school calendar feeds (`runSchoolFeedRefresh`, at most 30 requests, each feed no sooner than 20 hours after its last read) through the same fetcher. For a school feed it only moves the dates of entries staff already confirmed and queues new entries for staff to review; it never publishes a day off. The summary adds school feeds read, not read, and entries waiting for review.
+- **The reminder is the one job that writes messages**, and it is off by default. It is created hourly with the key `<type>:<org>:<local date>:<hour>` only while the owner setting is on. It goes through the messaging outbox (`systemSend`, `createDeliveries`), so consent, quiet hours, STOP and the "not configured" state apply. At most one reminder per athlete per recipient per local day. Tests and seeds send nothing.
 
 Checked and not scheduled, because nothing is stored:
 - **Streaks**: computed from attendance each time they are shown.
@@ -46,7 +53,7 @@ The pages still run the same functions, so nothing changes when no worker is run
 | Per organization | One job row per organization; handlers take the org id from the job |
 | One failure does not stop the rest | Referrals and athletes each run in their own transaction (`forEachIsolated`). Failures are counted and the first five are kept in the job result and logged (`scheduled_job_item_failed`). Other organizations have separate job rows |
 | A broken run is visible and retried | If every item fails, the handler throws: the queue retries with backoff (3 attempts) and then marks the job dead, which the worker reports to Sentry and the status page shows as Failed |
-| Sends nothing | No handler creates a message, a delivery or a `messaging.deliver` job (asserted in tests). The recap job only sets the in-app notice. If a job ever needs to notify someone it must go through the messaging outbox, which stays "not configured" without a provider |
+| Sends nothing (one exception) | No nightly handler creates a message, a delivery or a `messaging.deliver` job (asserted in tests). The only exception is the after-activity check reminder, which is off by default and goes through the messaging outbox. The recap job only sets the in-app notice. If a job ever needs to notify someone it must go through the messaging outbox, which stays "not configured" without a provider |
 
 ## Status page (`/settings/jobs`, owner and admin)
 
