@@ -258,6 +258,22 @@ describe("training_slot_recommendation_v1: the pure rules, one at a time", () =>
     expect(run({ events: lateEveryDay, weeklyTarget: 1, rules: { ...RULES, maxDaysInARow: 14 } }).recommendations[0].windows).toBe("Before 4:00 PM");
   });
 
+  it("does not suggest a time of day outside the hours sessions run", () => {
+    // Sessions in this window run between 6:00 AM and 7:30 PM (taken from the sessions themselves).
+    const hours = [slot(13, "06:00", "07:00", "early"), slot(13, "18:30", "19:30", "late")];
+    const every = (start: string, end: string) => Array.from({ length: RECOMMENDATION_DAYS }, (_, n) => event(n, "school_workout", start, end));
+    const rules = { ...RULES, maxDaysInARow: 14 };
+    // A 6:45 AM workout and a practice until 5:30 PM: "before 3:45 AM" and "after 8:30 PM" are both outside those hours.
+    const boxed = run({ slots: hours, events: [...every("06:45", "07:30"), ...Array.from({ length: RECOMMENDATION_DAYS }, (_, n) => event(n, "practice", "15:45", "17:30"))], weeklyTarget: 1, rules });
+    expect(boxed.recommendations[0]).toMatchObject({ sessions: [], windows: null });
+    // A midday event leaves the morning, and the evening before the last session ends.
+    const midday = run({ slots: hours, events: every("12:00", "13:00"), weeklyTarget: 1, rules });
+    expect(midday.recommendations[0].windows).toBe("Before 9:00 AM or after 4:00 PM");
+    // An early workout only: the morning part falls before the first session of the day and is left out.
+    const early = run({ slots: hours, events: every("06:45", "07:30"), weeklyTarget: 1, rules });
+    expect(early.recommendations[0].windows).toBe("After 10:30 AM");
+  });
+
   it("each recommendation has one plain reason line that names the next game", () => {
     const r = run({ events: [event(5, "game", "10:00", "11:30"), event(0, "practice"), event(2, "practice")], slots: everyEvening(), weeklyTarget: 2 });
     const byDate = new Map(r.recommendations.map((x) => [x.date, x.reason]));

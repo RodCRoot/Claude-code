@@ -91,7 +91,10 @@ export type Recommendation = {
   primer: boolean;
   /** Bookable sessions that fit, earliest first. Empty when nothing bookable fits that day. */
   sessions: RecSession[];
-  /** When no session fits: the part of the day that keeps the gap from outside events. */
+  /**
+   * When no session fits: the part of the day that keeps the gap from outside events. Null when a
+   * session fits, and also when the gap leaves no part of the day inside the hours sessions run.
+   */
   windows: string | null;
 };
 export type RecWeek = { weekStart: string; target: number; booked: number; stillNeeded: number };
@@ -180,7 +183,15 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
     slotsOn.set(s.date, list);
   }
 
-  const windowsFor = (d: string): string => {
+  // The times of day sessions run in this window, from the sessions themselves (no opening hours
+  // are assumed). A window outside them, such as "before 3:45 AM", is not a useful thing to say.
+  const minuteOfDay = (at: Date) => {
+    const [h, m] = fmt(at, "HH:mm", tz).split(":").map(Number);
+    return h * 60 + m;
+  };
+  const sessionHours = input.slots.length ? { from: Math.min(...input.slots.map((s) => minuteOfDay(s.startsAt))), to: Math.max(...input.slots.map((s) => minuteOfDay(s.endsAt))) } : null;
+
+  const windowsFor = (d: string): string | null => {
     const blocks = activity(d)
       .map(span)
       .filter((x): x is { from: number; to: number } => !!x)
@@ -191,9 +202,10 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
     const lastEnd = Math.max(...blocks.map((b) => b.to)) + gapMs;
     const t = (ms: number) => fmt(new Date(ms), "h:mm a", tz);
     const parts: string[] = [];
-    if (localYmd(new Date(first), tz) === d) parts.push(`before ${t(first)}`);
-    if (localYmd(new Date(lastEnd), tz) === d) parts.push(`after ${t(lastEnd)}`);
-    return parts.length ? `${parts.join(" or ").replace(/^b/, "B").replace(/^a/, "A")}${afterSchool}` : "No time that day keeps the gap";
+    if (localYmd(new Date(first), tz) === d && (!sessionHours || minuteOfDay(new Date(first)) > sessionHours.from)) parts.push(`before ${t(first)}`);
+    if (localYmd(new Date(lastEnd), tz) === d && (!sessionHours || minuteOfDay(new Date(lastEnd)) < sessionHours.to)) parts.push(`after ${t(lastEnd)}`);
+    // Null: the gap leaves no part of the day inside the hours sessions run.
+    return parts.length ? `${parts.join(" or ").replace(/^b/, "B").replace(/^a/, "A")}${afterSchool}` : null;
   };
 
   const reasonFor = (d: string): string => {

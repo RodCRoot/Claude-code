@@ -52,7 +52,7 @@ function RecommendationBody({ rec, recs, tz, bookLabel }: { rec: Recommendation;
         </ul>
       ) : (
         <p className="mt-1 text-sm text-ink-2">
-          No open session fits that day{rec.windows ? `. A good time would be ${rec.windows}` : ""}.{" "}
+          {rec.windows ? `No open session fits that day. A good time would be ${rec.windows.charAt(0).toLowerCase()}${rec.windows.slice(1)}.` : "No open session fits that day, and the day's other activity leaves no room around the times sessions usually run."}{" "}
           <Link href={recs.messageHref} className="inline-flex min-h-11 items-center font-semibold text-brand underline">
             Message the front desk
           </Link>
