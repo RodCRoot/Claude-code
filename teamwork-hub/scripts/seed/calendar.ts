@@ -90,6 +90,7 @@ export async function seedCalendarDemo(ctx: SeedCtx) {
   // The coach has already looked at the older ones; the newest four wait in the review queue.
   if (ctx.users.tess) {
     const coach: Viewer = { userId: ctx.users.tess, orgId, role: "coach", personId: ctx.people.tess ?? null, displayName: "Coach Tess Morales", mfaVerified: true };
-    for (const id of saved.slice(4)) await markAfterCheckReviewed(tx, coach, id, at(addDaysYmd(today, -2), "09:00"));
+    // Reviewed by a staff member, as the app requires. One carries a short sample note to the athlete.
+    for (const [i, id] of saved.slice(4).entries()) await markAfterCheckReviewed(tx, coach, id, at(addDaysYmd(today, -2), "09:00"), { note: i === 0 ? "Nice work keeping your form. Keep at the left-hand layups. (sample note)" : null });
   }
 }
