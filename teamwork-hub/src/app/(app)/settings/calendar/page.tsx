@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { saveCalendarSettingsAction } from "@/app/(app)/anywhere/calendar/actions";
+import { saveDeviceSettingsAction } from "@/app/(app)/anywhere/devices/actions";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { SettingsTabs } from "@/components/settings-tabs";
 import { Callout, Card, CardBody, CardHeader, Field, Input, NotConfigured, PageHeader, Textarea } from "@/components/ui";
 import { PRIMER_LABEL } from "@/lib/anywhere/recommend";
 import { calendarLinksConfigured } from "@/lib/anywhere/calendar-links";
 import { calendarSettingsOf } from "@/lib/anywhere/calendar-settings";
+import { DEVICE_APP_AVAILABLE, DEVICE_APP_NOT_AVAILABLE_TEXT, DEVICE_CONSENT_IS_SAMPLE, deviceSettingsOf } from "@/lib/anywhere/device-common";
 import { getOrg, requireCap } from "@/lib/auth/viewer";
 
 export const metadata = { title: "Calendar settings" };
@@ -16,6 +18,7 @@ export default async function CalendarSettingsPage() {
   const s = calendarSettingsOf(org.settings as Record<string, unknown>);
   const r = s.rules;
   const a = s.afterCheck;
+  const devices = deviceSettingsOf(org.settings as Record<string, unknown>);
   return (
     <>
       <PageHeader
@@ -136,6 +139,35 @@ export default async function CalendarSettingsPage() {
           <SubmitButton size="lg">Save calendar settings</SubmitButton>
         </div>
       </ActionForm>
+
+      <Card className="mt-5 max-w-3xl" id="watches">
+        <CardHeader title="Watches and trackers" />
+        <CardBody className="space-y-4">
+          <p className="text-sm text-ink-2">Workouts recorded by a family&apos;s own watch, sent to the Hub by a phone app. Off until you turn it on.</p>
+          {!DEVICE_APP_AVAILABLE ? (
+            <Callout tone="warn" title="The phone app does not exist yet">
+              {DEVICE_APP_NOT_AVAILABLE_TEXT} Turning this on today lets a family read the consent wording and make a pairing code, and nothing more.
+            </Callout>
+          ) : null}
+          {DEVICE_CONSENT_IS_SAMPLE ? (
+            <Callout tone="warn" title="Sample text">
+              The consent wording families agree to before connecting is sample text. Have it reviewed and replaced before turning this on for real families.
+            </Callout>
+          ) : null}
+          <ActionForm action={saveDeviceSettingsAction} className="space-y-4">
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input type="checkbox" name="familiesMayConnect" defaultChecked={devices.familiesMayConnect} className="mt-1" />
+              <span>
+                Families may connect watches and trackers
+                <span className="block text-xs text-ink-3">
+                  When on, an athlete 13 or older or their parent or guardian can connect a watch for that athlete; under 13 only a parent or guardian can. Only workout summaries are taken: activity, start, end, minutes, average and peak heart rate, active calories and distance. No sleep, no heart rate history, no routes. When off, no new code can be made, no phone can pair, and phones already connected stop syncing until it is on again. Nothing already received is deleted by turning it off.
+                </span>
+              </span>
+            </label>
+            <SubmitButton>Save watch setting</SubmitButton>
+          </ActionForm>
+        </CardBody>
+      </Card>
     </>
   );
 }

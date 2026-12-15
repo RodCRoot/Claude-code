@@ -9,6 +9,7 @@ import { seriesOccurrences } from "@/lib/scheduling/recurrence";
 import { addDaysYmd, daysBetween, isoWeekday, localYmd, todayLocal } from "@/lib/time";
 import { athleteNames } from "@/lib/training/common";
 import { actorOf, anywhereAccess, EVENT_KIND_LABEL, isLoggableKind, optText, orgAnywhere, ymd } from "./common";
+import { absorbRatedWorkoutsIntoEventDay } from "./device-reconcile";
 
 export type Season = typeof anywhereSeasons.$inferSelect;
 export type SeasonEvent = typeof anywhereSeasonEvents.$inferSelect;
@@ -259,10 +260,16 @@ export async function upsertEventLoad(
   const e = input.event;
   const load = input.durationMinutes * input.rpe;
   const { sportLogKind, activityKind } = loadKindsFor(e.kind);
+  // A watch entry that was rated on its own and covers the same time is this same activity: fold it in so it is counted once.
+  const absorbWatchEntries = async () => {
+    const [occ] = eventOccurrences(e, input.occurrenceDate, input.occurrenceDate);
+    if (occ) await absorbRatedWorkoutsIntoEventDay(tx, actorOf(v), { orgId: v.orgId, athleteId: e.athleteId, eventId: e.id, date: input.occurrenceDate, startsAt: occ.startsAt, endsAt: occ.endsAt });
+  };
   const [existing] = await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.eventId, e.id), eq(anywhereSportLogs.occurrenceDate, input.occurrenceDate), eq(anywhereSportLogs.orgId, v.orgId)));
   if (existing) {
     await tx.update(activitySessions).set({ durationMinutes: input.durationMinutes, sessionRpe: input.rpe }).where(and(eq(activitySessions.id, existing.activitySessionId), eq(activitySessions.orgId, v.orgId)));
     await audit(tx, actorOf(v), "anywhere.sport.log_update", "activity_session", existing.activitySessionId, { summary: `Updated ${sportLogKind} log: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU` });
+    await absorbWatchEntries();
     return { status: "updated", activitySessionId: existing.activitySessionId, sportLogId: existing.id, load };
   }
   const [a] = await tx.select({ isDemo: athletes.isDemo }).from(athletes).where(and(eq(athletes.id, e.athleteId), eq(athletes.orgId, v.orgId)));
@@ -275,6 +282,7 @@ export async function upsertEventLoad(
     .values({ orgId: v.orgId, athleteId: e.athleteId, eventId: e.id, occurrenceDate: input.occurrenceDate, kind: sportLogKind, clientKey: `event:${e.id}:${input.occurrenceDate}`, activitySessionId: act.id, loggedBy: v.userId, isDemo: a?.isDemo ?? false })
     .returning({ id: anywhereSportLogs.id });
   await audit(tx, actorOf(v), "anywhere.sport.log", "activity_session", act.id, { summary: `Logged ${sportLogKind}: ${input.durationMinutes} min at RPE ${input.rpe} = ${load} AU (source sport)` });
+  await absorbWatchEntries();
   return { status: "applied", activitySessionId: act.id, sportLogId: log.id, load };
 }
 

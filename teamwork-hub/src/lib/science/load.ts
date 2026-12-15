@@ -73,13 +73,15 @@ export type LoadOrigin = "gym" | "sport" | "on_your_own" | "other";
 
 /**
  * load_origin_v1 (pure). Gym = completed Hub workouts and manual "training" entries. Sport =
- * anything logged from My Season (source "sport") or a manual practice/game. On your own =
+ * anything logged from My Season (source "sport"), a rated watch workout that stands alone (source
+ * "device") or a manual practice/game. On your own =
  * finished On Your Own sessions (source "on_your_own"). Other = manual conditioning/other.
  */
 export function loadOrigin(e: { source: "activity" | "workout"; kind?: string; activitySource?: string | null }): LoadOrigin {
   if (e.source === "workout") return "gym";
   if (e.activitySource === "on_your_own") return "on_your_own";
-  if (e.activitySource === "sport" || e.kind === "practice" || e.kind === "game") return "sport";
+  // A watch or tracker workout that stands alone and was rated by a person (source "device") happened outside Teamwork.
+  if (e.activitySource === "sport" || e.activitySource === "device" || e.kind === "practice" || e.kind === "game") return "sport";
   return e.kind === "training" ? "gym" : "other";
 }
 

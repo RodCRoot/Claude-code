@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/db";
 import { SchoolWeekTag, num, pct } from "@/components/anywhere/activity-cards";
+import { WatchMark } from "@/components/anywhere/watch-cards";
 import { Card, CardBody, CardHeader, EmptyState, Table, Td, Th } from "@/components/ui";
 import { BOARD_SORTS, sortBoard, workloadBoard, type ActivityWeek, type BoardSort, type WorkloadRow } from "@/lib/anywhere/activity-record";
 import { requireStaff } from "@/lib/auth/viewer";
@@ -27,6 +28,11 @@ function WeekCells({ w }: { w: ActivityWeek }) {
       </Td>
       <Td align="right" className="tabular">
         {num(w.totalMinutes)}
+        {w.watchCount > 0 ? (
+          <span className="mt-0.5 block whitespace-nowrap text-xs" data-testid="watch-indicator">
+            <WatchMark /> {w.watchMinutes} min
+          </span>
+        ) : null}
       </Td>
       <Td align="right" className="tabular">
         {num(w.totalLoad)}
@@ -185,7 +191,7 @@ export default async function WorkloadBoardPage({ searchParams }: { searchParams
           )}
           <p className="text-xs text-ink-3">
             Activities are counted when they are on record: an attended Teamwork session, a finished On Your Own session, or an outside event with an answer. Session load is minutes times effort. &quot;Not known&quot; means nobody gave minutes or effort;
-            it is never counted as zero, and &quot;at least&quot; marks a total with something missing. The load flag is the one from the load screen, with the limits set there. It describes training load only. It is not a medical opinion and does not
+            it is never counted as zero, and &quot;at least&quot; marks a total with something missing. &quot;Watch&quot; under the minutes is what a watch or tracker recorded that week; a watch workout during a practice or session is counted with it, once. The load flag is the one from the load screen, with the limits set there. It describes training load only. It is not a medical opinion and does not
             say an athlete is ready or not ready to train.
             {board.quiet > 0 ? ` ${board.quiet} athlete${board.quiet === 1 ? "" : "s"} in your scope with nothing on record in these two weeks ${board.quiet === 1 ? "is" : "are"} not listed.` : ""}
           </p>

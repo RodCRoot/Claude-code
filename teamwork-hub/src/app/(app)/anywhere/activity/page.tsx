@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/db";
 import { ActivityTable, num, pct, WeekNav, WeekTotals, SchoolWeekTag } from "@/components/anywhere/activity-cards";
-import { Card, CardBody, CardHeader, EmptyState, Table, Td, Th } from "@/components/ui";
+import { Callout, Card, CardBody, CardHeader, EmptyState, Table, Td, Th } from "@/components/ui";
 import { athleteActivity } from "@/lib/anywhere/activity-record";
 import { isYmd } from "@/lib/anywhere/calendar";
 import { orgCalendarSettings } from "@/lib/anywhere/calendar-settings";
@@ -55,6 +55,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const rec = await athleteActivity(db, v, child.athleteId, { from: addDaysYmd(weekStart, -49), to: addDaysYmd(weekStart, 6) });
   const week = rec.weeks.find((w) => w.weekStart === weekStart);
   const items = rec.items.filter((i) => i.date >= weekStart && i.date <= addDaysYmd(weekStart, 6));
+  const asking = rec.items.filter((i) => i.watch?.asking);
   const hrefFor = (w: string) => `/anywhere/activity?week=${w}${multi ? `&athlete=${child.athleteId}` : ""}`;
 
   return (
@@ -71,6 +72,23 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           </CardBody>
         </Card>
 
+        {asking.length ? (
+          <Callout tone="warn" title={`Was this ${isAthlete ? "your" : `${rec.firstName}'s`} practice?`}>
+            <p>
+              {asking.length === 1 ? "A watch workout" : `${asking.length} watch workouts`} could be the same activity as something already on the record. The Hub could not tell from the times, so it is listed on its own until someone answers.
+            </p>
+            <ul className="mt-1">
+              {asking.slice(0, 5).map((i) => (
+                <li key={i.key}>
+                  <Link href={`${i.watch!.href}${q}`} className="inline-flex min-h-11 items-center font-semibold text-brand underline">
+                    {i.title}, {fmtDate(i.date)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Callout>
+        ) : null}
+
         <Card>
           <CardHeader title="What happened" kicker={`${items.length} on record this week · newest first`} />
           <CardBody>
@@ -81,6 +99,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                 items={items}
                 tz={tz}
                 caption={`Everything on record for the week of ${fmtDate(weekStart)}`}
+                watchQuery={q}
                 action={(i) =>
                   i.checkHref && (i.status !== "not_answered" || rec.canAnswer) ? (
                     <Link href={`${i.checkHref}${q}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline">
@@ -95,6 +114,12 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
             )}
             <p className="mt-3 text-xs text-ink-3">
               &quot;Reviewed by&quot; appears only after a coach has opened the answers and marked them reviewed. Body and soreness answers are not shown on this page; they stay on the check itself for people who may see health information.
+            </p>
+            <p className="mt-2 text-xs text-ink-3">
+              {week && week.watchCount > 0 ? "A line marked Watch has minutes recorded by a watch. " : "No watch workouts this week. "}
+              <Link href={`/anywhere/devices${q}`} className="font-semibold text-brand underline">
+                Watch and tracker connection
+              </Link>
             </p>
           </CardBody>
         </Card>

@@ -10,6 +10,7 @@ import {
   anywhereSportLogs,
   athletes,
   bodyRegionReports,
+  deviceWorkouts,
   people,
   tasks,
   users,
@@ -27,6 +28,8 @@ import { athleteNames } from "@/lib/training/common";
 import { AFTER_CHECK_VERSION } from "./after-check-questions";
 import { orgCalendarSettings } from "./calendar-settings";
 import { actorOf, anywhereAccess, EVENT_KIND_LABEL, isLoggableKind, optText, ymd } from "./common";
+import { workoutMinutes } from "./device-common";
+import { releaseWorkoutsFromEventDay } from "./device-reconcile";
 import { ASSUMED_EVENT_MINUTES } from "./recommend";
 import { eventLabel, eventOccurrences, upsertEventLoad, type Occurrence, type SeasonEvent } from "./season";
 
@@ -157,6 +160,8 @@ export async function saveAfterCheck(tx: Tx, v: Viewer, raw: unknown, now = new 
       await audit(tx, actorOf(v), "anywhere.sport.log_remove", "activity_session", priorLog.activitySessionId, { summary: `Removed the ${EVENT_KIND_LABEL[e.kind].toLowerCase()} load row for ${input.occurrenceDate}: ${input.participated === "cancelled" ? "it was cancelled" : "the athlete did not go"}` });
     }
     if (existing?.bodyReportId) await closeReplacedReport(tx, v.orgId, existing.bodyReportId, now);
+    // Whatever a watch recorded at that time was something else: it stands alone again.
+    await releaseWorkoutsFromEventDay(tx, { orgId: v.orgId, eventId: e.id, date: input.occurrenceDate, now });
     values = { ...base, participated: input.participated, sportLogId: null, wentWell: null, improve: null, playedRating: null, hurt: null, bodyReportId: null, soreness: null, fatigue: null };
   } else {
     const fieldErrors: Record<string, string> = {};
@@ -237,6 +242,12 @@ export type AfterCheckTarget = {
   source: string;
   startsAt: Date | null;
   defaultMinutes: number | null;
+  /**
+   * Minutes a watch or tracker recorded for this event day (workouts attached to it). null = none.
+   * undefined = the viewer may not see training data. Offered as a visible, editable starting
+   * value while the check is unanswered; what a person types always wins.
+   */
+  watchMinutes: number | null | undefined;
   state: "open" | "not_yet" | "too_old" | "not_allowed";
   sections: AfterCheckSections;
   canSeeTraining: boolean;
@@ -305,12 +316,22 @@ export async function afterCheckTarget(tx: Tx, v: Viewer, eventId: string, date:
     source: src?.team ?? src?.link ?? "",
     startsAt: occ.startsAt,
     defaultMinutes: e.durationMinutes,
+    watchMinutes: access.canSeeTraining ? await watchMinutesOn(tx, v.orgId, e.id, date) : undefined,
     state,
     sections,
     canSeeTraining: access.canSeeTraining,
     canSeeHealth,
     answers,
   };
+}
+
+/** Minutes from watch workouts attached to one event day. Kept here (not imported from device-workouts.ts) to avoid an import cycle. */
+async function watchMinutesOn(tx: Tx, orgId: string, eventId: string, date: string): Promise<number | null> {
+  const rows = await tx
+    .select({ s: deviceWorkouts.durationSeconds })
+    .from(deviceWorkouts)
+    .where(and(eq(deviceWorkouts.orgId, orgId), eq(deviceWorkouts.matchedEventId, eventId), eq(deviceWorkouts.matchedEventDate, date), inArray(deviceWorkouts.matchState, ["auto", "person"]), isNull(deviceWorkouts.duplicateOfId)));
+  return rows.length ? rows.reduce((n, r) => n + workoutMinutes(r.s), 0) : null;
 }
 
 export type OpenCheck = { eventId: string; date: string; kind: LoggableEventKind; title: string; source: string; startsAt: Date | null; endedAt: Date; /** When the last loggable event of that event day is over (the reminder waits for it). */ dayEndsAt: Date; /** Inside the configured window (shown on Athlete Home). Later ones stay answerable from the calendar. */ inWindow: boolean };

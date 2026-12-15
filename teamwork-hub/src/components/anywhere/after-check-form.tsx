@@ -35,6 +35,8 @@ export type AfterCheckFormProps = {
     fatigue: number | null;
   };
   editing: boolean;
+  /** Minutes a watch recorded for this event day, when the minutes box starts from them. Shown so nobody mistakes them for something a person typed. */
+  watchMinutes?: number | null;
 };
 
 /**
@@ -71,6 +73,11 @@ export function AfterCheckForm(p: AfterCheckFormProps) {
             <input id="ac-min" name="durationMinutes" type="number" inputMode="numeric" min={1} max={600} required defaultValue={d.minutes ?? undefined} aria-describedby="ac-min-hint" className={`${input} max-w-40`} />
             <p id="ac-min-hint" className="mt-1 text-sm text-ink-3">
               {AFTER_CHECK.minutes.hint}
+              {p.watchMinutes != null ? (
+                <span data-testid="watch-prefill" className="mt-1 block font-semibold text-ink">
+                  Filled in from the watch: {p.watchMinutes} min. Change it if that is not right. What you save here is what counts.
+                </span>
+              ) : null}
             </p>
           </div>
           <Question title={q(AFTER_CHECK.effort.question, `How hard was it for ${who}?`)} hint={AFTER_CHECK.effort.hint}>
