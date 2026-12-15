@@ -35,3 +35,21 @@ Partial items worth closing:
 - A browser test of the membership "Cut over" step (scenario 13).
 
 Everything marked covered above still carries the global caveat from `FEATURE_MATRIX.md`: provider integrations are tested with fixtures and mocks, never against a sandbox or a live account.
+
+## Calendar links, recommendations and tracking (added 2026-12-15)
+
+These are not scenarios from the planning brief. They are the risks of the calendar feature, with the tests that cover them.
+
+| Risk | Test file(s) | Coverage |
+|---|---|---|
+| A pasted calendar address is used to reach an inside address or a metadata service | `tests/anywhere-calendar-fetch.test.ts` | covered with a fake resolver and requester: every refused address class, DNS pinning, redirects re-validated. Not run against a real network |
+| The calendar address (a private token) leaks into a page, a log or an audit entry | `tests/anywhere-calendar-fetch.test.ts`, `tests/anywhere-calendar-links.test.ts`, `e2e/anywhere-calendar.spec.ts` | covered: encrypted at rest, only host and masked tail returned, page source checked in the browser |
+| A refresh deletes a day that was logged, or duplicates events | `tests/anywhere-calendar-links.test.ts` | covered |
+| A recommendation reads health data or implies clearance to train | `tests/anywhere-calendar-recommend.test.ts` | covered: input list asserted, a severe pain report changes nothing, on-screen line asserted in the browser spec |
+| A recommendation books, charges or messages on its own | `tests/anywhere-calendar-recommend.test.ts` | covered by counting rows before and after |
+| An imported title creates a rest or travel day nobody marked | `tests/anywhere-calendar-marked-days.test.ts` | covered |
+| Load is counted twice for one outside event | `tests/anywhere-after-check.test.ts`, `tests/anywhere-calendar-activity.test.ts` | covered |
+| A guardian without health access sees body or soreness answers | `tests/anywhere-after-check.test.ts`, `tests/anywhere-calendar-activity.test.ts` | covered |
+| A check shows as reviewed though no coach looked | `tests/anywhere-calendar-activity.test.ts` | covered: only a staff action sets it, the database refuses a review with no reviewer, reading pages sets nothing |
+| A coach sees or reviews an athlete outside their scope | `tests/anywhere-calendar-activity.test.ts`, `tests/anywhere-after-check.test.ts`, `e2e/anywhere-calendar.spec.ts` | covered |
+| Reading a real provider's calendar feed | none | **gap**: no real feed has been read |
