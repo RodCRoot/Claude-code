@@ -58,3 +58,5 @@ These are not scenarios from the planning brief. They are the risks of the calen
 | Days off typed for one athlete show for another | `tests/anywhere-calendar-schools.test.ts`, `e2e/anywhere-calendar.spec.ts` | covered |
 | The school-day rule hides a daytime session on a day with no school, or treats a break as a rest day | `tests/anywhere-calendar-schools.test.ts` | covered |
 | Reading a real provider's calendar feed | none | **gap**: no real feed has been read, from a calendar provider or from a school |
+
+Weekdays. The sample data is relative to today, so these tests were also run on other days (2026-12-15): `e2e/anywhere-calendar.spec.ts` with `scripts/e2e-at.sh` as Monday to Sunday, two of them at 8:30 PM (16 tests passed each time); the calendar vitest files with the test runner's clock moved forward one to six days (the database clock was not moved for that vitest check). Four tests and the sample calendar needed changes to pass on every weekday; the changes are in the commit history.
