@@ -147,6 +147,10 @@ test("a guardian sees the linked calendars by site name and a masked tail only, 
   expect(await page.content()).not.toContain("sample-0000");
   await expect(page.getByRole("heading", { name: "Recommended training times" })).toBeVisible();
   await expect(page.getByText(NOTE)).toBeVisible();
+  // The day before a Saturday game is recommended and labelled in words, not by colour.
+  // (The page holds a list and a month grid; only one of them shows at a given width.)
+  await expect(page.getByText("Primer lift", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(/Primer lift: the day before \w+'s (game|tournament)\./).filter({ visible: true }).first()).toBeVisible();
   await expectNoAxeViolations(page);
 });
 
@@ -187,7 +191,8 @@ test("a parent answers for a child under 13 and it shows as logged by a parent; 
   await expect(page.getByRole("link", { name: /How did it go\?/ })).toHaveCount(0);
 });
 
-test("coach reviews new after checks for their own athletes and sets a weekly target", async ({ page }) => {
+test("coach reviews new after checks for their own athletes and sets a weekly target", async ({ page }, info) => {
+  const reviewNote = `Good effort, keep it up (${info.project.name})`;
   await login(page, TESS);
   await page.goto("/training/anywhere");
   await expect(page.getByRole("heading", { name: "After-activity checks to review" })).toBeVisible();
@@ -199,10 +204,14 @@ test("coach reviews new after checks for their own athletes and sets a weekly ta
   await expect(item).toContainText("Logged by a parent: Chris Parker");
   await expect(item).toContainText("45 min · effort 5 of 10");
   await expectNoAxeViolations(page);
+  // Nothing is reviewed until the coach presses the button. The note is optional.
+  const athleteHref = await item.getByRole("link", { name: /Ava/ }).getAttribute("href");
+  await item.getByRole("textbox", { name: /^Note to Ava/ }).fill(reviewNote);
   await item.getByRole("button", { name: /^Mark reviewed/ }).click();
   await expect(waiting).toHaveCount(before - 1);
 
-  await page.getByRole("link", { name: /Ava/ }).first().click();
+  // (Her other checks may already be reviewed, so the link is taken from the item before it left the queue.)
+  await page.goto(athleteHref!);
   await page.waitForURL(/\/training\/athletes\//);
   await expect(page.getByRole("heading", { name: "Recommended training times" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recent after-activity checks" })).toBeVisible();
@@ -223,6 +232,100 @@ test("coach reviews new after checks for their own athletes and sets a weekly ta
   await page.goto("/training/anywhere");
   await expect(page.getByRole("heading", { name: "After-activity checks to review" })).toBeVisible();
   await expect(page.locator("#after-checks").getByText("Ava")).toHaveCount(0);
+
+  // The family sees who reviewed it and when, with the note.
+  await page.context().clearCookies();
+  await login(page, USERS.chris);
+  await page.goto("/anywhere/checks");
+  const reviewed = sentTable(page).getByRole("row").filter({ hasText: reviewNote }).first();
+  await expect(reviewed).toContainText(/Reviewed by Tess on \w+ \d+/);
+  await expect(reviewed).toContainText(`Coach's note: ${reviewNote}`);
+});
+
+test("all activity: the family sees the week by source, how many checks were answered, and what a coach reviewed", async ({ page }) => {
+  await login(page, USERS.chris);
+  await page.goto("/anywhere/activity");
+  await expect(page.getByRole("heading", { level: 1, name: "Ava's activity" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "This week" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Week by week" })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Last week is complete in the demo: totals by source, and the answered count in words.
+  await page.getByRole("navigation", { name: "Choose week" }).getByRole("link", { name: "Week before" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /^Week of/ })).toBeVisible();
+  const totals = page.getByRole("table", { name: /^Totals for the week of/ });
+  for (const where of ["Teamwork", "Outside Teamwork", "On Your Own", "Whole week"]) await expect(totals.getByRole("rowheader", { name: where, exact: true })).toBeVisible();
+  await expect(page.getByText(/After-activity checks: \d+ of \d+ answered/)).toBeVisible();
+  await expect(page.getByText(/Reviewed by a coach: \d+ of \d+ answered checks\./)).toBeVisible();
+  const list = page.getByRole("table", { name: /^Everything on record for the week of/ });
+  await expect(list.getByRole("row").filter({ hasText: "Outside Teamwork" }).first()).toBeVisible();
+  // Read only: a guardian has no review button, and health answers are not on this page.
+  await expect(page.getByRole("button", { name: /Mark reviewed|Mark all/ })).toHaveCount(0);
+  await expect(list).not.toContainText(/Soreness|Tiredness|Something hurt/);
+  await expectNoAxeViolations(page);
+  await page.getByRole("navigation", { name: "Choose week" }).getByRole("link", { name: "This week" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "This week" })).toBeVisible();
+
+  // The athlete has the same page for herself.
+  await page.context().clearCookies();
+  await login(page, USERS.maya);
+  await page.goto("/anywhere/activity");
+  await expect(page.getByRole("heading", { level: 1, name: "All my activity" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What happened" })).toBeVisible();
+  await expectNoAxeViolations(page);
+});
+
+test("coach workload board: own athletes only, sortable, with a filter and a link to the load screen", async ({ page }) => {
+  await login(page, TESS);
+  await page.goto("/training/anywhere/workload");
+  await expect(page.getByRole("heading", { level: 1, name: "Workload board" })).toBeVisible();
+  const board = page.getByRole("table", { name: "Workload by athlete: this week and last week" });
+  const ava = board.getByRole("row").filter({ hasText: "Ava Parker" });
+  await expect(ava).toBeVisible();
+  await expect(ava.getByRole("link", { name: /^Load detail/ })).toHaveAttribute("href", /\/science\/load\?athlete=/);
+  // Maya is not in this coach's group.
+  await expect(board.getByText("Maya Parker")).toHaveCount(0);
+  await expectNoAxeViolations(page);
+
+  await page.getByRole("navigation", { name: "Sort the board" }).getByRole("link", { name: "Load this week" }).click();
+  await page.waitForURL(/sort=load/);
+  await expect(page.getByText(/sorted by load this week/i)).toBeVisible();
+  await page.getByRole("navigation", { name: "Filter the board" }).getByRole("link", { name: "Has unreviewed checks" }).click();
+  await page.waitForURL(/unreviewed=1/);
+  await expect(page.getByRole("heading", { level: 1, name: "Workload board" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Filter the board" }).getByRole("link", { name: "All athletes" }).click();
+
+  // One athlete's week, with the review actions. "Mark all" is offered only while something waits.
+  await board.getByRole("link", { name: "Ava Parker", exact: true }).click();
+  await page.waitForURL(/\/training\/anywhere\/workload\/[0-9a-f-]{36}/);
+  await expect(page.getByRole("heading", { level: 1, name: "Ava's activity" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Choose week" }).getByRole("link", { name: "Week before" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /^Week of/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open the load detail for Ava" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  const markAll = page.getByRole("button", { name: /^Mark all \d+ reviewed for this week$/ });
+  if (await markAll.count()) {
+    await markAll.click();
+    // The form goes away with the last waiting check; the lines below now carry the coach's name.
+    await expect(markAll).toHaveCount(0);
+  }
+  await expect(page.getByText(/Reviewed by Tess on/).first()).toBeVisible();
+
+  // Marcus coaches another group: Ava is not on his board and her page is not found.
+  const avaUrl = page.url();
+  await page.context().clearCookies();
+  await login(page, USERS.marcus);
+  await page.goto("/training/anywhere/workload");
+  await expect(page.getByRole("heading", { level: 1, name: "Workload board" })).toBeVisible();
+  await expect(page.getByText("Ava Parker")).toHaveCount(0);
+  await page.goto(avaUrl);
+  await expect(page.getByRole("heading", { level: 1, name: "Ava's activity" })).toHaveCount(0);
+
+  // A guardian has no board.
+  await page.context().clearCookies();
+  await login(page, USERS.chris);
+  await page.goto("/training/anywhere/workload");
+  await expect(page.getByRole("heading", { level: 1, name: "Workload board" })).toHaveCount(0);
 });
 
 test("owner sees the calendar rules and the refresh job; operations cannot change the rules", async ({ page }) => {
@@ -232,6 +335,8 @@ test("owner sees the calendar rules and the refresh job; operations cannot chang
   await expect(page.getByRole("heading", { name: "Recommended training days" })).toBeVisible();
   // The reminder is off until an owner turns it on.
   await expect(page.getByText("Reminder is off")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Recommend a primer lift the day before a game/ })).toBeChecked();
+  await expect(page.locator("#cs-stale")).toHaveValue(/^\d+$/);
   await expectNoAxeViolations(page);
   await page.goto("/settings/jobs");
   await expect(page.getByRole("heading", { level: 1, name: "Scheduled jobs" })).toBeVisible();
