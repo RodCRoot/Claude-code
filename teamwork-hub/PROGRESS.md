@@ -242,3 +242,20 @@ Rod asked for staging ("yes set up staging"). It was created from `render.yaml` 
   - Greeting: "Thanks for calling Teamwork Bloomington. We're coaching or helping another family right now. Please leave your name, number, and how we can help, and we'll get back to you soon. You'll also get a text from this number in a moment, so feel free to reply there instead."
   - Missed-call text: "Hi, this is Teamwork Bloomington. Sorry we missed your call! How can we help? Reply here and a coach will get back to you. Reply STOP to opt out."
   - If the text stays off, drop the greeting's last sentence, which promises it.
+
+## Checkpoint 21 — Outside schedule, activity tracking, Primer lift, school breaks (2026-12-15)
+Rod asked for a way for an athlete to share their practice, game, private training and school workout schedules, see them on one calendar with recommended training times, and answer a short check after each. He then steered it: the main purpose is tracking and showing that coaches watch each athlete's whole workload; the day before a game is encouraged and labelled "Primer lift"; rest and travel days exist only when a person marks them; school breaks belong on the calendar.
+
+- **Built** (`docs/modules/anywhere.md`; decisions in DECISIONS.md, two entries dated 2026-12-15):
+  - Linked calendars: paste an `https://` or `webcal://` address, preview, confirm; up to 6 per athlete; refreshed about daily by the existing worker; the address is stored encrypted and shown only as host plus last four characters.
+  - One calendar for athlete, guardians and coaches (month grid, list by day on a phone), with Teamwork bookings, outside events, marked rest and travel days and school days off.
+  - Recommended training times from the schedule only (`training_slot_recommendation_v1`), with owner-editable rules. Never books, charges or messages.
+  - After-activity check for each outside event, open 48 hours; the reminder is off by default.
+  - All activity record per athlete, coach workload board, coach review with an optional note (only a staff action marks a check reviewed), guardian weekly view.
+  - School calendars: shared schools kept by staff, days off typed or confirmed from a feed, "My school isn't listed" as typed ranges, a planning list of upcoming breaks.
+- **Added at merge review:** one person may have at most 12 pasted addresses fetched for a preview in an hour. Before this, discarding a preview freed its slot, so the 6-link cap did not bound how often the server could be made to open a typed address.
+- **Checks on the merged branch:** typecheck and lint clean; schema drift check reports no changes; vitest 108 files, 1845 passed on the merge, and the calendar link file 34 of 34 after the preview cap (the whole suite was not rerun after that one change); Playwright 700 passed, 2 skipped, 0 failed on the merge build; the calendar and Anywhere browser specs 24 of 24 on the build with the preview cap. The build session also ran the calendar browser spec on each weekday and at 8:30 PM with the clock shifted (`scripts/e2e-at.sh`); that was not repeated at merge.
+- **Not verified:** no real calendar provider's or school's address has been fetched (tests use an injected fetcher, the demo uses a generator; this container cannot reach arbitrary hosts). Nothing is deployed to staging yet. The workload board has not been load tested. `RECURRENCE-ID` exceptions are skipped, only weekly repeats are read, and a feed is cut at 200 events.
+- **Staging:** `render.yaml` now asks Render to generate `CALENDAR_TOKEN_KEY`. The Blueprint plan shows that one change (add the variable to the web service). It has not been applied and no deploy has been triggered; both wait for Rod's go-ahead.
+- **Watches and trackers:** researched, nothing built. Plan and limits in DECISIONS.md, "Watches and trackers". Apple Watch needs an iPhone app and Rod's Apple Developer organization account.
+- **Open questions for Rod:** ten, in DECISIONS.md, "Open decisions for Rod (calendar links and tracking, 2026-12-15)".
