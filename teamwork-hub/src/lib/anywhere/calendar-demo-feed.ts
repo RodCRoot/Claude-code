@@ -27,21 +27,23 @@ export function demoCalendarText(pathname: string, today: string): string {
   const events: string[] = [];
   const p = pathname.toLowerCase();
   if (p.includes("school") || p.includes("weights") || p.includes("conditioning")) {
-    // Before-school conditioning, Tuesday and Thursday mornings.
+    // Before-school conditioning, Monday and Wednesday mornings (the practice days). Tuesday,
+    // Friday and Sunday stay free in the samples. With one free weekday, a Friday before a Saturday
+    // game can be recommended as a primer lift without breaking the days-in-a-row rule (sample
+    // value 6), even in a week where the athlete also has a Teamwork session booked on Sunday.
     events.push(
       vevent([
         "UID:demo-school-conditioning",
         "SUMMARY:Before-school conditioning",
         "LOCATION:Sample school weight room",
-        `DTSTART:${compact(addDaysYmd(monday, -27))}T064500`,
-        `DTEND:${compact(addDaysYmd(monday, -27))}T073000`,
-        `RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=${compact(addDaysYmd(monday, 118))}T235900`,
+        `DTSTART:${compact(addDaysYmd(monday, -28))}T064500`,
+        `DTEND:${compact(addDaysYmd(monday, -28))}T073000`,
+        `RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=${compact(addDaysYmd(monday, 118))}T235900`,
       ]),
     );
   } else if (p.includes("private") || p.includes("lesson")) {
     // One private session a week, Thursday after school, each its own event (as booking tools export
-    // them). Friday and Sunday stay free in the samples, so the day before a Saturday game can be
-    // recommended as a primer lift without breaking the days-in-a-row rule.
+    // them).
     for (let w = -4; w <= 8; w++) {
       const day = addDaysYmd(monday, w * 7 + 3);
       events.push(vevent([`UID:demo-private-${day}`, "SUMMARY:Skills lesson", "LOCATION:Sample training studio", `DTSTART:${compact(day)}T163000`, `DTEND:${compact(day)}T171500`]));
