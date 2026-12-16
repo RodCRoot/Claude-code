@@ -4,7 +4,10 @@ import { reviewAfterCheckAction, reviewWeekAction } from "@/app/(app)/anywhere/c
 import { db } from "@/db";
 import { ActivityTable, WeekNav, WeekTotals } from "@/components/anywhere/activity-cards";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Card, CardBody, CardHeader, Field, Input } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, Input } from "@/components/ui";
+import { deleteDeviceDataAction, disconnectDeviceAction } from "@/app/(app)/anywhere/devices/actions";
+import { orgDeviceSettings } from "@/lib/anywhere/device-common";
+import { connectionsFor, deviceAccess } from "@/lib/anywhere/devices";
 import { athleteActivity, type AthleteActivity } from "@/lib/anywhere/activity-record";
 import { isYmd } from "@/lib/anywhere/calendar";
 import { orgCalendarSettings } from "@/lib/anywhere/calendar-settings";
@@ -35,6 +38,10 @@ export default async function AthleteWorkloadPage({ params, searchParams }: { pa
     throw e;
   }
   const week = rec.weeks.find((w) => w.weekStart === weekStart);
+  const { settings: deviceSettings } = await orgDeviceSettings(db, viewer.orgId);
+  const devices = await deviceAccess(db, viewer, athleteId, today);
+  const connections = devices?.canSee ? await connectionsFor(db, viewer.orgId, athleteId) : [];
+  const active = connections.filter((c) => c.active);
   const waiting = rec.items.filter((i) => i.review === null).length;
   const hrefFor = (w: string) => `/training/anywhere/workload/${athleteId}?week=${w}`;
 
@@ -117,6 +124,65 @@ export default async function AthleteWorkloadPage({ params, searchParams }: { pa
               Marking a check reviewed stores your name and the time, and {rec.firstName} and the family see &quot;Reviewed by&quot; with your first name. Nothing is marked by opening this page. If the athlete changes the answers later, the check waits
               for review again. Body and soreness answers are on the check itself, for staff who may see health information.
             </p>
+          </CardBody>
+        </Card>
+
+        <Card id="watch">
+          <CardHeader title="Watch and tracker" kicker={!deviceSettings.familiesMayConnect ? "Connecting is turned off in settings" : active.length ? `${active.length} phone${active.length === 1 ? "" : "s"} connected` : "Nothing connected"} />
+          <CardBody className="space-y-3">
+            {active.length === 0 ? (
+              <p className="text-sm">
+                <span className="font-semibold">No watch is connected for {rec.firstName}.</span> {deviceSettings.familiesMayConnect ? "The athlete or a parent connects one from their own account. Staff cannot connect a watch for someone." : "Families cannot connect one until an owner turns it on in Settings, Calendar."}
+              </p>
+            ) : (
+              <ul className="divide-y divide-edge">
+                {active.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0 text-sm">
+                      <p className="font-semibold">
+                        {c.deviceLabel} {c.isDemo ? <Badge variant="yellow">Demo</Badge> : null}
+                      </p>
+                      <p className="text-ink-2">
+                        {c.providerLabel} · connected {fmtDate(c.pairedAt, tz)} · {c.lastSyncAt ? `last workouts received ${fmtDate(c.lastSyncAt, tz)}` : "no workouts received yet"}
+                      </p>
+                      <p className="text-xs text-ink-3">
+                        Agreed by {c.consentByName} ({c.consentAs === "guardian" ? "parent or guardian" : "the athlete"}) on {fmtDate(c.consentAt, tz)} · wording {c.consentVersion}
+                      </p>
+                    </div>
+                    {devices?.canDisconnect ? (
+                      <ActionForm action={disconnectDeviceAction}>
+                        <input type="hidden" name="connectionId" value={c.id} />
+                        <SubmitButton variant="secondary" className="h-11!" pendingText="Disconnecting…">
+                          Disconnect<span className="sr-only">: {c.deviceLabel}</span>
+                        </SubmitButton>
+                      </ActionForm>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {week && week.watchCount > 0 ? (
+              <p className="text-sm">
+                This week the watch recorded {week.watchCount} workout{week.watchCount === 1 ? "" : "s"}, {week.watchMinutes} min. Lines marked &quot;Watch&quot; above open the entry.
+              </p>
+            ) : null}
+            {devices?.canDeleteData && connections.length > 0 ? (
+              <details>
+                <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Disconnect and delete watch data (for a family&apos;s deletion request)</summary>
+                <ActionForm action={deleteDeviceDataAction} className="mt-2 space-y-3">
+                  <input type="hidden" name="athleteId" value={athleteId} />
+                  <p className="text-sm">Disconnects every phone connected for {rec.firstName} and deletes every workout a watch has sent. Minutes and effort that a person typed are kept. This cannot be undone and is written to the audit log with your name.</p>
+                  <label className="flex min-h-11 items-start gap-2 text-sm font-semibold">
+                    <input type="checkbox" name="confirm" required className="mt-1 h-5 w-5" />
+                    <span>Yes, disconnect and delete the watch data.</span>
+                  </label>
+                  <SubmitButton variant="danger" className="h-11!" pendingText="Deleting…">
+                    Disconnect and delete watch data
+                  </SubmitButton>
+                </ActionForm>
+              </details>
+            ) : null}
+            <p className="text-xs text-ink-3">Only an owner or admin can disconnect a family&apos;s watch from here. Heart rate and calories are on each watch entry, for staff who may see health information.</p>
           </CardBody>
         </Card>
       </div>

@@ -35,7 +35,7 @@ export function SourceBadge({ source }: { source: ActivitySource }) {
 }
 
 /** The chronological list. `action` renders the last cell (answer link for a family, review form for a coach). */
-export function ActivityTable({ items, tz, caption, action }: { items: ActivityItem[]; tz: string; caption: string; action?: (i: ActivityItem) => React.ReactNode }) {
+export function ActivityTable({ items, tz, caption, action, watchQuery = "" }: { items: ActivityItem[]; tz: string; caption: string; action?: (i: ActivityItem) => React.ReactNode; /** Added to watch links ("?athlete=..."). */ watchQuery?: string }) {
   return (
     <div className="overflow-x-auto">
       <Table caption={caption}>
@@ -67,18 +67,31 @@ export function ActivityTable({ items, tz, caption, action }: { items: ActivityI
                   <span className="block text-xs text-ink-2">
                     {i.type}
                     {i.from && i.from !== "Teamwork" ? ` · ${i.from}` : ""}
-                    {i.recordedBy ? ` · ${RECORDED_BY_LABEL[i.recordedBy]}` : ""}
+                    {i.recordedBy ? ` · ${i.recordedBy === "device" && i.watch ? `Recorded by ${i.watch.label}` : RECORDED_BY_LABEL[i.recordedBy]}` : ""}
                   </span>
                   {i.status !== "logged" ? <span className="block text-xs font-semibold">{STATUS_TEXT[i.status]}</span> : null}
+                  {i.watch ? (
+                    <span className="mt-1 block text-xs">
+                      <Badge variant="blue">Watch</Badge>{" "}
+                      <Link href={`${i.watch.href}${watchQuery}`} className="font-semibold text-brand underline">
+                        {i.watch.own ? (i.watch.asking ? "Was this something already on the record? Answer" : i.effort == null ? "Rate the effort" : "Open the watch entry") : `Watch: ${i.watch.minutes} min`}
+                        <span className="sr-only">
+                          : {i.title}, {fmtDate(i.date)}
+                        </span>
+                      </Link>
+                      {!i.watch.own && i.watch.count > 1 ? <span className="text-ink-2"> ({i.watch.count} recordings)</span> : null}
+                    </span>
+                  ) : null}
                 </Td>
                 <Td>
                   <SourceBadge source={i.source} />
                 </Td>
                 <Td align="right" className="tabular">
                   {i.minutes ?? <span className="text-xs text-ink-2">{blank}</span>}
+                  {i.watch?.own ? <span className="block text-xs text-ink-2">from the watch</span> : null}
                 </Td>
                 <Td align="right" className="tabular">
-                  {i.effort ?? <span className="text-xs text-ink-2">{blank}</span>}
+                  {i.effort ?? <span className="text-xs text-ink-2">{i.watch?.own ? "Not answered" : blank}</span>}
                 </Td>
                 <Td align="right" className="tabular">
                   {i.load ?? <span className="text-xs text-ink-2">{happened || i.status === "not_answered" ? NOT_KNOWN : ""}</span>}
@@ -175,6 +188,12 @@ export function WeekTotals({ week, firstName }: { week: ActivityWeek; firstName:
           <span className="font-semibold">Reviewed by a coach:</span>{" "}
           {week.checksReviewed + week.checksUnreviewed === 0 ? "nothing to review yet." : `${week.checksReviewed} of ${week.checksReviewed + week.checksUnreviewed} answered checks.`}
         </li>
+        {week.watchCount > 0 ? (
+          <li>
+            <span className="font-semibold">Watch or tracker:</span> {week.watchCount} workout{week.watchCount === 1 ? "" : "s"}, {week.watchMinutes} min recorded. Each one is counted once: with the practice, game or session it belongs to, or on its own.
+            {week.watchAsking > 0 ? ` ${week.watchAsking} waiting for an answer.` : ""}
+          </li>
+        ) : null}
         <li>
           <span className="font-semibold">Share of load from outside Teamwork:</span> {week.outsideShare == null ? `${NOT_KNOWN}.` : `${pct(week.outsideShare)}${week.unknown > 0 ? " of the load that is known" : ""}.`}
         </li>

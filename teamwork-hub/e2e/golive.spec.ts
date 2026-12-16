@@ -47,8 +47,8 @@ test("owner sees what is left, grouped, with honest statuses; the Today card lin
 
   // Integrations: computed from real state, one sentence each, somewhere to go, never blocking here, nothing to tick.
   const integrations = page.locator("#section-integrations");
-  await expect(integrations.locator("[data-item]")).toHaveCount(5);
-  for (const id of ["paypal", "hawkin", "google_calendar", "teambuildr", "trusted_proxy"]) {
+  await expect(integrations.locator("[data-item]")).toHaveCount(6);
+  for (const id of ["paypal", "hawkin", "google_calendar", "teambuildr", "watches", "trusted_proxy"]) {
     const row = integrations.locator(`[data-item="integrations.${id}"]`);
     await expect(row).toHaveAttribute("data-status", /^(na|done|attention|not_started)$/);
     await expect(row.getByText("Blocks going live")).toHaveCount(0);

@@ -364,3 +364,64 @@ Owner, 2026-12-14: connecting Apple Watch, Fitbit and Samsung watches "would be 
 - **Aggregators** (one integration for many brands) charge per user, pass the data through their own servers and still need a phone app for Apple and Samsung. Not chosen.
 - **Order of work, once started:** (1) the Hub's receiving end: device workouts (type, start, end, minutes, average and peak heart rate, calories, distance), consent from the athlete or parent, matching to a calendar event so one day is never counted twice, and optional "from your watch" typed fields until a device is connected; workouts only, with sleep and resting heart rate left out unless the owner asks; (2) the iPhone app, with the owner as first tester through TestFlight; (3) Fitbit and Garmin, each showing "not configured" until its credentials exist.
 - **Limits carried over:** no device credentials in the repo or in chat, no athlete data sent to a third party without the owner's decision, and under-13 accounts are often restricted by the device makers.
+
+## Watches and trackers: the receiving end (2026-12-15)
+Built: step (1) of the plan above, for Apple Watch. The iPhone app (step 2) is not started, so nothing below has been used by a real phone. Details in `docs/modules/anywhere.md` section 13; the phone contract is `docs/DEVICE-API.md`. Every number here is a constant in code (`src/lib/anywhere/device-common.ts`, `device-match.ts`, `device-http.ts`), not a setting, except the one owner switch.
+
+**Scope and consent**
+- Workouts only, one summary each: type, start, end, active duration, average and highest heart rate, active calories, distance, source name. Sleep, resting heart rate, HRV, heart rate samples, routes and body measurements have no column and are ignored if sent.
+- One owner switch, "Families may connect watches and trackers", in Settings > Calendar, **off by default**. Off means no codes, pairing refused, syncing paused; nobody is disconnected and nothing is deleted. The demo seed turns it on for the demo organization only.
+- Consent wording is **sample text**, version `sample-2026-12-15`, labelled on the page and in go-live readiness. The version is stored with each code and connection, together with who agreed, when and in which role.
+- Who may connect: 18 and over, the athlete; 13 to 17, the athlete or a guardian; under 13, a guardian only. No birthday on file is treated as under 13. The guardian needs training, booking and form-signing rights on the athlete. Staff never connect for someone.
+- Who may stop: plain "Disconnect" by the athlete at any age, a guardian who could connect, an owner or admin, or the phone. "Disconnect and delete watch data" by whoever could consent, or an owner or admin.
+- "Disconnect and delete watch data" works on the whole athlete, not one phone: all phones disconnected, unused codes ended, all watch workouts hard-deleted. Typed data stays; where a person had rated a watch workout, the typed effort stays on a row with empty minutes (load "not known").
+- A phone's "deleted" list removes the Hub's copy of that workout and the load row that existed only for it.
+
+**Pairing and tokens**
+- Code: 8 characters from `ABCDEFGHJKMNPQRSTVWXYZ23456789`, shown `XXXX-XXXX`, 10 minutes, single use, SHA-256 at rest. A new code ends the previous unused one. At most 6 codes an hour per athlete, 3 phones per athlete.
+- Link: `teamworkhub://pair?code=...&hub=<origin>`; also as a QR picture made on the server.
+- Token: 32 random bytes (base64url), shown once, SHA-256 at rest, erased on disconnect. No expiry.
+- With the switch off, a valid code answers `not_enabled` and stays unused; a phone can still read `/me` and unpair.
+- Rate limits, in memory per server process: pairing 10 per address and 5 per code in 10 minutes; 200 wrong codes from everyone in 10 minutes pauses pairing; 240 requests a minute per address, 60 a minute per token, 20 wrong tokens per address in 10 minutes.
+
+**Storing**
+- Identity is athlete + provider + the phone's id. Resend is a no-op, a change updates in place.
+- Times must carry an offset. The workout's day is the gym's local date of its start.
+- Heart rate 25 to 250, calories 1 to 20,000, distance 1 to 1,000,000 m, duration 1 second to 24 hours and at most 60 seconds over end minus start. **A zero is refused**, never stored as "not known".
+- Accepted from 90 days back to 5 minutes ahead of the Hub's clock. 100 workouts and 100 deletions per request, 256 KB.
+- Activity type from a fixed list of 31; unknown names are stored as "other" with the first 60 characters kept.
+- Nothing logs a token, a code or a request body; the audit trail holds counts only.
+
+**Matching (`device_workout_match_v1`)**
+- Substantial overlap: shared time at least 50% of the shorter of the two windows, and at least 5 minutes.
+- Automatic only when exactly one timed item (an outside event with start and end, or a Teamwork session booked or attended) overlaps substantially, and no start-only event's assumed two hours also does.
+- Asked, never automatic: two or more timed items; a start-only event; and, when nothing was attached, anything with no time that day (untimed event, typed line, On Your Own session, Teamwork load row on a day with no booking). Something with no time does not block the automatic match with the one timed item. (First built stricter, so that any untimed item blocked; changed because the demo showed a practice left unmatched only because a gym session was logged the same day.)
+- A match made by the rule stays while its target exists and still overlaps. A person's "yes, it was this" or "something else" is never changed by a sync. A workout a person rated is never attached by the rule; it is offered.
+- Two recordings of the same stretch of time: the first received stays, the later one is kept as its duplicate and never shown or counted.
+- Attach, detach and rate: the people who may answer the effort question for that athlete, for 30 days back.
+
+**Load**
+- An attached workout never has a load row. Typed minutes and effort stay authoritative; watch minutes are shown beside them and prefill the after-activity check's minutes box (marked, editable).
+- A workout on its own has no load until one effort answer; that writes one `activity_sessions` row (source `device`, kind `other`), filed under "Outside Teamwork" by `load_origin_v1`. No new load formula.
+- Rating is refused while a "was this your practice?" question is waiting, so a practice cannot be rated once there and once in its check.
+- A rated workout attached later: its row becomes the event's load row if the event had none, otherwise it is removed. Answering an event's check absorbs a rated workout at the same time. "Did not go" or "cancelled" releases attached workouts.
+- Known limit: while a question is waiting, the week's minutes can include both the watch entry and the typed line it may belong to. Load is unaffected.
+
+**Read access and separation**
+- Type, times, minutes, distance and match follow `training.read`; heart rate and calories follow `health.read`.
+- The recommendation engine does not read device data (tested).
+- Go-live readiness line `integrations.watches`: informational, never blocking.
+
+## Open decisions for Rod (watches and trackers, 2026-12-15)
+Current behaviour first; each answer is a setting or a small change.
+1. **Consent wording.** The page shows sample text. Supply the real wording (and decide who reviews it) before turning the switch on for real families.
+2. **Ages.** 13 to 17 may connect on their own without a parent. Under 13 needs a parent. Keep, or require a parent for everyone under 18?
+3. **Who sees heart rate and calories.** Only people with health access to that athlete; coaches see them only if their role has health access. Is that right, or should coaches always (or never) see heart rate?
+4. **Matching threshold.** Half of the shorter window and at least 5 minutes. Looser attaches more by itself and asks less; stricter asks more.
+5. **Events with a start and no end** are never attached automatically; the family is asked. Attach them automatically using the assumed two hours instead?
+6. **Coaches and other people's watch entries.** A coach who may log training for an athlete can answer "was this your practice?" and rate effort for them. Keep, or family only?
+7. **Deletion.** "Disconnect and delete watch data" keeps effort a person typed for a watch workout, with the minutes blank. Delete those lines as well?
+8. **How far back.** The first sync may bring up to 90 days. Shorter?
+9. **Parents of 13 to 17.** A parent may connect and disconnect but may not answer questions or rate effort for that age (same as the after-activity check). Keep?
+10. **The iPhone app.** Needs the Apple Developer organization account from the plan above; nothing here starts it.
+

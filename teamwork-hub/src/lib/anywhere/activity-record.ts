@@ -20,34 +20,39 @@
  * Access: training.read on the athlete (the same right as session load). No health answer is
  * read here: hurt, soreness, tiredness and body spots stay on the check pages behind health.read.
  *
- * Room for device data (not built): `ActivityRecordedBy` is an open list, and every outside line
- * is keyed to its event day (`eventId` + `date`). A watch or band recording of the same window
- * would attach to that same event day as a second record of ONE activity, and the event day still
- * has one load row, so load is not counted twice.
+ * Watch and tracker workouts (src/lib/anywhere/device-workouts.ts) are read here too, as minutes
+ * only:
+ * - a workout attached to something on the record (an event day, a Teamwork session, a line a
+ *   person typed) adds `watch` beside that line. It is not a line of its own and has no load row,
+ *   so the activity is still counted once. What a person typed stays the line's minutes and effort;
+ * - a workout that stands alone is its own line (recorded by the watch): minutes known, effort
+ *   "Not answered" and load not known until a person rates it. That answer is ONE load row
+ *   (source "device"), shown on this same line, never as a second one.
+ * Heart rate and calories are never read here: they stay behind health.read on the watch pages.
  */
-import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { activitySessions, anywhereAfterChecks, anywhereCalendarLinks, anywhereSeasonEvents, anywhereSeasons, anywhereSportLogs, bookings, scheduleSessions, type AfterCheckParticipated } from "@/db/schema";
 import { AuthzError, isStaff, requireOnAthlete, type Viewer } from "@/lib/authz/policy";
 import { scopedAthletes } from "@/lib/science/access";
 import { CHECKIN_LOAD_SOURCE, loadAlerts, loadEntries, type LoadAlert, type LoadOrigin } from "@/lib/science/load";
-import { addDaysYmd, localDayBounds, localYmd, startOfWeekYmd } from "@/lib/time";
+import { addDaysYmd, fmtTime, localDayBounds, localYmd, startOfWeekYmd } from "@/lib/time";
 import { answerableFrom, reviewerFirstNames, reviewOf, type CheckReview } from "./after-check";
 import { orgCalendarSettings } from "./calendar-settings";
 import { anywhereAccess, EVENT_KIND_LABEL, isLoggableKind } from "./common";
 import { weeklyLoadByOrigin } from "./load-split";
 import { schoolDaysFor, weekSchoolTag } from "./school-calendars";
 import { eventLabel, eventOccurrences } from "./season";
+import { deviceRecordRows, type DeviceRecordRow } from "./device-workouts";
 
 /** Where the activity happened. */
 export type ActivitySource = "teamwork" | "on_your_own" | "outside" | "other";
 export const ACTIVITY_SOURCE_LABEL: Record<ActivitySource, string> = { teamwork: "Teamwork", on_your_own: "On Your Own", outside: "Outside Teamwork", other: "Other" };
 
 /**
- * How the line got into the record. Open on purpose: a device import would add its own value
- * here (for example "device") without changing anything else.
+ * How the line got into the record. "device" = a watch or tracker recorded it and nobody typed it.
  */
-export type ActivityRecordedBy = "after_check" | "sport_log" | "session_check_in" | "workout" | "on_your_own" | "manual" | "attendance";
+export type ActivityRecordedBy = "after_check" | "sport_log" | "session_check_in" | "workout" | "on_your_own" | "manual" | "attendance" | "device";
 export const RECORDED_BY_LABEL: Record<ActivityRecordedBy, string> = {
   after_check: "After-activity check",
   sport_log: "Practice or game log",
@@ -56,6 +61,26 @@ export const RECORDED_BY_LABEL: Record<ActivityRecordedBy, string> = {
   on_your_own: "On Your Own session",
   manual: "Entered by hand",
   attendance: "Attendance",
+  device: "Watch or tracker",
+};
+
+/** Where a family or a coach opens one watch workout. */
+export const watchWorkoutHref = (workoutId: string) => `/anywhere/devices/workout/${workoutId}`;
+
+/** What a watch or tracker recorded for a line. Minutes only: never heart rate or calories. */
+export type WatchBeside = {
+  /** Sum over the workouts on this line. */
+  minutes: number;
+  count: number;
+  /** "Apple Watch". */
+  label: string;
+  /** The first workout, for the link. */
+  workoutId: string;
+  href: string;
+  /** True when the line IS the workout (it stands alone). False when the workout sits beside something else. */
+  own: boolean;
+  /** Standing alone while something that day could be the same activity: a person is asked "Was this your practice?". */
+  asking: boolean;
 };
 
 export type ActivityStatus = "logged" | "not_answered" | "cancelled" | "did_not_go";
@@ -83,6 +108,8 @@ export type ActivityItem = {
   checkHref: string | null;
   /** undefined = this line has no after-activity check to review. null = a check nobody has reviewed yet. */
   review: CheckReview | null | undefined;
+  /** Watch or tracker minutes for this line. undefined = none. */
+  watch?: WatchBeside;
 };
 
 export type SourceTotals = {
@@ -120,6 +147,12 @@ export type ActivityWeek = {
   checksReviewed: number;
   /** Answered checks waiting for a coach. */
   checksUnreviewed: number;
+  /** Minutes a watch or tracker recorded this week (every workout once). null when it recorded nothing. */
+  watchMinutes: number | null;
+  /** Watch workouts this week. */
+  watchCount: number;
+  /** Of those, how many stand alone and wait for "Was this your practice?". */
+  watchAsking: number;
 };
 
 const emptyTotals = (): SourceTotals => ({ count: 0, minutes: null, load: null, unknown: 0 });
@@ -157,6 +190,7 @@ export function rollUpWeeks(items: readonly ActivityItem[], fromYmd: string, toY
     const outsideDays = inWeek.filter((i) => i.source === "outside" && i.eventId);
     const answered = outsideDays.filter((i) => i.status !== "not_answered");
     const withCheck = inWeek.filter((i) => i.review !== undefined);
+    const watched = inWeek.filter((i) => i.watch);
     return {
       weekStart: w.weekStart,
       weekEnd,
@@ -173,6 +207,9 @@ export function rollUpWeeks(items: readonly ActivityItem[], fromYmd: string, toY
       checksAnswered: answered.length,
       checksReviewed: withCheck.filter((i) => i.review).length,
       checksUnreviewed: withCheck.filter((i) => i.review === null).length,
+      watchMinutes: watched.length ? watched.reduce((n, i) => n + i.watch!.minutes, 0) : null,
+      watchCount: watched.reduce((n, i) => n + i.watch!.count, 0),
+      watchAsking: watched.filter((i) => i.watch!.asking).length,
     };
   });
 }
@@ -201,6 +238,10 @@ async function recordFor(tx: Tx, orgId: string, athleteId: string, range: { from
       .where(and(eq(bookings.orgId, orgId), eq(scheduleSessions.orgId, orgId), eq(bookings.athleteId, athleteId), eq(bookings.status, "attended"), ne(scheduleSessions.status, "cancelled"), gte(scheduleSessions.startsAt, localDayBounds(from, tz).start), lte(scheduleSessions.startsAt, localDayBounds(to, tz).end))),
   ];
   const reviewers = await reviewerFirstNames(tx, orgId, checks.map((c) => c.reviewedBy));
+  const watch = await deviceRecordRows(tx, orgId, athleteId, from, to, tz);
+  // The load row a person's rating wrote for a watch entry is shown on that entry's line, not as a line of its own.
+  const ownLoadOf = new Map(watch.filter((d) => d.ownLoadId).map((d) => [d.ownLoadId!, d]));
+  const watchedDays = new Set(watch.filter((d) => d.target?.kind === "event").map((d) => `${d.target!.id}:${d.target!.date}`));
   const actSource = new Map(acts.map((a) => [a.id, a.source]));
   const logByActivity = new Map(logs.map((l) => [l.activitySessionId, l]));
   const checkByLog = new Map(checks.filter((c) => c.sportLogId).map((c) => [c.sportLogId!, c]));
@@ -213,6 +254,7 @@ async function recordFor(tx: Tx, orgId: string, athleteId: string, range: { from
 
   for (const row of load) {
     if (row.kind === "rest") continue;
+    if (row.source === "activity" && ownLoadOf.has(row.id)) continue;
     const log = row.source === "activity" ? logByActivity.get(row.id) : undefined;
     if (log) {
       const check = checkByLog.get(log.id) ?? (log.eventId ? checkByDay.get(`${log.eventId}:${log.occurrenceDate}`) : undefined);
@@ -289,7 +331,9 @@ async function recordFor(tx: Tx, orgId: string, athleteId: string, range: { from
   for (const r of eventRows) {
     if (!isLoggableKind(r.e.kind)) continue;
     for (const o of eventOccurrences(r.e, from, to)) {
-      if (coveredDays.has(`${o.eventId}:${o.date}`) || answerableFrom(o, tz) > now) continue;
+      if (coveredDays.has(`${o.eventId}:${o.date}`)) continue;
+      // Not over yet: listed only when a watch already recorded it (so that recording has a line to sit beside).
+      if (answerableFrom(o, tz) > now && !watchedDays.has(`${o.eventId}:${o.date}`)) continue;
       items.push({
         key: `e:${o.eventId}:${o.date}`,
         date: o.date,
@@ -318,7 +362,68 @@ async function recordFor(tx: Tx, orgId: string, athleteId: string, range: { from
     items.push({ key: `b:${b.id}`, date, source: "teamwork", type: "Teamwork session", title: b.title, from: "Teamwork", minutes: null, effort: null, load: null, status: "logged", recordedBy: "attendance", eventId: null, checkId: null, checkHref: null, review: undefined });
   }
 
+  if (watch.length) await addWatch(tx, orgId, tz, items, watch, load);
+
   return items.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
+}
+
+/**
+ * Put each watch workout where it belongs: beside the line it is attached to, or on a line of its
+ * own. A workout whose line cannot be found (the event moved, or was answered "did not go") is
+ * shown on its own rather than dropped, so nothing a watch recorded goes missing from the record.
+ */
+async function addWatch(tx: Tx, orgId: string, tz: string, items: ActivityItem[], watch: readonly DeviceRecordRow[], load: readonly { id: string; source: "activity" | "workout"; durationMin: number | null; rpe: number | null; load: number | null }[]) {
+  const beside = (item: ActivityItem, d: DeviceRecordRow) => {
+    item.watch = item.watch
+      ? { ...item.watch, minutes: item.watch.minutes + d.minutes, count: item.watch.count + 1 }
+      : { minutes: d.minutes, count: 1, label: d.providerLabel, workoutId: d.id, href: watchWorkoutHref(d.id), own: false, asking: false };
+  };
+  const bookingIds = watch.filter((d) => d.target?.kind === "booking").map((d) => d.target!.id);
+  const booked = bookingIds.length
+    ? await tx.select({ id: bookings.id, title: scheduleSessions.title, startsAt: scheduleSessions.startsAt }).from(bookings).innerJoin(scheduleSessions, eq(scheduleSessions.id, bookings.sessionId)).where(and(eq(bookings.orgId, orgId), inArray(bookings.id, bookingIds)))
+    : [];
+  for (const d of watch) {
+    const t = d.target;
+    let line: ActivityItem | undefined;
+    if (t?.kind === "event") line = items.find((i) => i.eventId === t.id && i.date === t.date && (i.status === "logged" || i.status === "not_answered"));
+    else if (t?.kind === "activity") line = items.find((i) => i.key === `a:${t.id}`);
+    else if (t?.kind === "workout") line = items.find((i) => i.key === `w:${t.id}`);
+    else if (t?.kind === "booking") {
+      const b = booked.find((x) => x.id === t.id);
+      if (b) {
+        const date = localYmd(b.startsAt, tz);
+        line = items.find((i) => i.key === `b:${b.id}`) ?? items.find((i) => i.source === "teamwork" && i.date === date);
+        if (!line) {
+          // Booked, not marked attended, nothing typed: the watch is the only record that the session happened.
+          line = { key: `b:${b.id}`, date, source: "teamwork", type: "Teamwork session", title: b.title, from: "Teamwork", minutes: null, effort: null, load: null, status: "logged", recordedBy: "device", eventId: null, checkId: null, checkHref: null, review: undefined };
+          items.push(line);
+        }
+      }
+    }
+    if (line) {
+      beside(line, d);
+      continue;
+    }
+    const own = d.ownLoadId ? load.find((r) => r.source === "activity" && r.id === d.ownLoadId) : undefined;
+    items.push({
+      key: `d:${d.id}`,
+      date: d.date,
+      source: "outside",
+      type: d.typeLabel,
+      title: `${d.typeLabel}, ${fmtTime(d.startedAt, tz)} to ${fmtTime(d.endedAt, tz)}`,
+      from: d.providerLabel,
+      minutes: d.minutes,
+      effort: own?.rpe ?? null,
+      load: own?.load ?? null,
+      status: "logged",
+      recordedBy: "device",
+      eventId: null,
+      checkId: null,
+      checkHref: null,
+      review: undefined,
+      watch: { minutes: d.minutes, count: 1, label: d.providerLabel, workoutId: d.id, href: watchWorkoutHref(d.id), own: true, asking: d.asking },
+    });
+  }
 }
 
 export type AthleteActivity = { athleteId: string; firstName: string; tz: string; today: string; from: string; to: string; items: ActivityItem[]; weeks: ActivityWeek[]; /** May this viewer mark checks reviewed (staff with training.write)? */ canReview: boolean; canAnswer: boolean };

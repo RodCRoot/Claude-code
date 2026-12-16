@@ -3,6 +3,7 @@ import type { Tx } from "@/db";
 import { auditEvents, calendarConnections, formTemplateVersions, formTemplates, importBatches, integrations, messageTemplates, organizations, syncRuns, users, zpReconciliations } from "@/db/schema";
 import { assertCan, type Viewer } from "@/lib/authz/policy";
 import { autopaySettingsOf } from "@/lib/billing/autopay-settings";
+import { DEVICE_APP_AVAILABLE, DEVICE_CONSENT_IS_SAMPLE, deviceSettingsOf } from "@/lib/anywhere/device-common";
 import { growthFromSettings } from "@/lib/growth/settings";
 import { FAMILY_RATE_CONFIRM_KEYS, familyRateConfirmed, familyRateSummary, POLICY_FIELDS, policyFromSettings } from "@/lib/membership-policy";
 import { policiesOf } from "@/lib/settings";
@@ -1058,6 +1059,28 @@ export async function goLiveReadiness(tx: Tx, v: Viewer, opts: { env?: GoLiveEnv
         : "No TeamBuildr export has been imported. File import only; there is no live connection to set up.",
     href: "/imports",
     hrefLabel: "Imports",
+  });
+
+  // Watches and trackers: informational. The receiving end exists; the phone app that would send
+  // workouts does not, and the consent wording is sample text. Never blocks going live.
+  const watchSettings = deviceSettingsOf(settings as Record<string, unknown>);
+  const watchRow = await one(sql`
+    select
+      (select count(*) from device_connections where org_id = ${orgId} and revoked_at is null and not is_demo) as live,
+      (select count(*) from device_connections where org_id = ${orgId} and revoked_at is null and is_demo) as demo`);
+  const watchFacts = [
+    DEVICE_APP_AVAILABLE ? null : "The iPhone app that would send workouts does not exist yet, so nothing can arrive from a real watch.",
+    DEVICE_CONSENT_IS_SAMPLE ? "The consent wording families agree to is sample text and needs a review before real families see it." : null,
+  ].filter(Boolean).join(" ");
+  add({
+    id: "integrations.watches",
+    section: "integrations",
+    title: "Watches and trackers",
+    status: !watchSettings.familiesMayConnect ? "na" : !DEVICE_APP_AVAILABLE || DEVICE_CONSENT_IS_SAMPLE ? "attention" : "done",
+    why: "Families can only send watch workouts once the phone app exists, and they should only be asked to agree to wording someone has reviewed.",
+    detail: `${watchSettings.familiesMayConnect ? "Families may connect watches and trackers: on." : "Families may connect watches and trackers: off, so no family is asked anything."} ${watchFacts} ${plural(n(watchRow.live), "phone")} connected${n(watchRow.demo) ? `, plus ${plural(n(watchRow.demo), "demo connection")}` : ""}.`,
+    href: "/settings/calendar#watches",
+    hrefLabel: "Calendar settings",
   });
 
   // The visitor's address. The hub has no setting for this: it always takes the FIRST value of the

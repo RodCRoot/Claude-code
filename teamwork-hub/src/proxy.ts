@@ -58,9 +58,11 @@ export function buildCsp(opts: { nonce: string; pathname: string; isDev: boolean
  * Optional site-wide HTTP Basic Auth for a PRIVATE staging deployment (STAGING_BASIC_AUTH_USER +
  * STAGING_BASIC_AUTH_PASSWORD). It sits in front of the app's own login, so nobody without the
  * shared staging credential can even see the sign-in page. Exempt: the health check (load
- * balancer) and payment webhooks (providers can't send basic auth; they are signature-verified).
+ * balancer), payment webhooks (providers can't send basic auth; they are signature-verified) and the
+ * phone app's device API (it authenticates with its own pairing code and bearer token, and the
+ * Authorization header it sends is that token, so it cannot also carry the staging credential).
  */
-const BASIC_AUTH_EXEMPT = [/^\/api\/health$/, /^\/api\/webhooks\//];
+const BASIC_AUTH_EXEMPT = [/^\/api\/health$/, /^\/api\/webhooks\//, /^\/api\/devices\//];
 
 function timingSafeEqualStr(a: string, b: string): boolean {
   const ea = new TextEncoder().encode(a);

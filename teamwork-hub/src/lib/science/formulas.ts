@@ -36,7 +36,8 @@ export type FormulaKey =
   | "habit_adherence_v1"
   | "attendance_rate_v1"
   | "load_origin_v1"
-  | "training_slot_recommendation_v1";
+  | "training_slot_recommendation_v1"
+  | "device_workout_match_v1";
 
 export const FORMULAS: Record<FormulaKey, { name: string; unit: string; definition: string }> = {
   srpe_load_v1: {
@@ -111,13 +112,19 @@ export const FORMULAS: Record<FormulaKey, { name: string; unit: string; definiti
     name: "Load by origin (v1)",
     unit: "AU",
     definition:
-      "srpe_load_v1 summed per ISO week and split by where the session happened: gym (Hub workouts and manual training), sport (everything logged from My Season: practices, games, tournaments, private training and school workouts, plus manual practice or game), on your own (finished On Your Own sessions with RPE and duration), other. A display split only: ACWR, monotony and strain use the same total as before.",
+      "srpe_load_v1 summed per ISO week and split by where the session happened: gym (Hub workouts and manual training), sport (everything logged from My Season: practices, games, tournaments, private training and school workouts, plus manual practice or game), on your own (finished On Your Own sessions with RPE and duration), other. A watch or tracker workout that stands alone and that a person rated (source device) counts as sport, because it happened outside Teamwork. A display split only: ACWR, monotony and strain use the same total as before.",
   },
   training_slot_recommendation_v1: {
     name: "Recommended training times (v1)",
     unit: "ranked list",
     definition:
       "Schedule only. For each of the next 14 days: ruled out when it is a game or tournament day, a day a person marked as rest or travel, already has a Teamwork booking, or would make more days in a row with activity than the setting allows. A bookable session fits a day when it has room, the athlete is eligible, and it keeps the set number of hours from every outside event that day. Per Monday to Sunday week, pick as many days as the weekly target still needs: days with a fitting session first, then the day before a game (labelled Primer lift, when that setting is on), then days with nothing else on, then the day furthest from other gym days, then the earliest. Optional school-day rule (off until the owner enters a time): for an athlete linked to a K to 12 school calendar, sessions that start before that time on a Monday to Friday are left out, except on a day a person confirmed as no school; a school day off never rules a day out. Never reads wellness, soreness, pain, injury or load data, and never books anything.",
+  },
+  device_workout_match_v1: {
+    name: "Watch workout matching (v1)",
+    unit: "attached, asked or own entry",
+    definition:
+      "Decides whether a workout from a watch or tracker is the same activity as something already on the record, so nothing is counted twice. On the facility-local day the workout started: a timed item is an outside event (practice, game, tournament, private training, school workout) with a start and an end, or a Teamwork session the athlete is booked into or attended. The workout overlaps substantially when the time they share is at least 50% of the shorter of the two and at least 5 minutes. Attached automatically only when exactly one timed item overlaps substantially and no event with a start and no end has an assumed 120 minutes that also overlap substantially. Never attached automatically, only offered to a person: an event with a start and no end whose assumed 120 minutes overlap substantially, an event with no time, and a line a person typed that day. Two or more timed items overlapping: a person is asked. Something with no time does not stop an automatic match with the one timed item. A match made or removed by a person is never changed by a later sync, and a workout a person rated is never attached by the rule. A second recording of the same stretch of time (same overlap test) is kept as a duplicate and not counted. An attached workout adds its minutes beside the item and never a load row of its own. Reads times only: never heart rate, calories or any health answer.",
   },
 };
 

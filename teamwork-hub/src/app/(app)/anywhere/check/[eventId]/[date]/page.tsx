@@ -66,6 +66,8 @@ export default async function AfterCheckPage({ params, searchParams }: { params:
   const back = staff ? { href: `/training/athletes/${t.athleteId}`, label: `Back to ${t.firstName}'s training page` } : { href: `/anywhere/calendar${q}`, label: "Back to the calendar" };
   const about = t.sections.as === "athlete" ? null : t.firstName;
   const a = t.answers;
+  // Not answered yet and a watch recorded it: the minutes box starts from the watch, and says so.
+  const watchPrefill = !a && t.watchMinutes != null ? Math.min(600, t.watchMinutes) : null;
   // Only the last week is offered here; older days stay reachable from the calendar.
   const recentFrom = addDaysYmd(localYmd(new Date(), tz), -7);
   const others =
@@ -115,9 +117,10 @@ export default async function AfterCheckPage({ params, searchParams }: { params:
               showBody={t.sections.body}
               about={about}
               editing={!!a}
+              watchMinutes={watchPrefill}
               defaults={{
                 participated: a?.participated ?? null,
-                minutes: a?.durationMinutes ?? t.defaultMinutes,
+                minutes: a?.durationMinutes ?? watchPrefill ?? t.defaultMinutes,
                 rpe: a?.rpe ?? null,
                 wentWell: a?.wentWell ?? null,
                 improve: a?.improve ?? null,
@@ -131,6 +134,12 @@ export default async function AfterCheckPage({ params, searchParams }: { params:
             />
           </CardBody>
         </Card>
+      ) : null}
+
+      {a && t.watchMinutes != null ? (
+        <p className="mt-3 text-sm text-ink-2" data-testid="watch-beside">
+          Watch: {t.watchMinutes} min recorded for this one. The minutes and effort a person typed are what count.
+        </p>
       ) : null}
 
       {a && t.state !== "open" ? (

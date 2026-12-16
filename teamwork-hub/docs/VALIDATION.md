@@ -60,3 +60,30 @@ These are not scenarios from the planning brief. They are the risks of the calen
 | Reading a real provider's calendar feed | none | **gap**: no real feed has been read, from a calendar provider or from a school |
 
 Weekdays. The sample data is relative to today, so these tests were also run on other days (2026-12-15): `e2e/anywhere-calendar.spec.ts` with `scripts/e2e-at.sh` as Monday to Sunday, two of them at 8:30 PM (16 tests passed each time); the calendar vitest files with the test runner's clock moved forward one to six days (the database clock was not moved for that vitest check). Four tests and the sample calendar needed changes to pass on every weekday; the changes are in the commit history.
+
+## Watches and trackers: the receiving end (added 2026-12-15)
+
+The risks of the device feature, with the tests that cover them. No iPhone app exists: "covered" means covered by automated tests with made-up workouts and a script acting as the phone.
+
+| Risk | Test file(s) | Coverage |
+|---|---|---|
+| One activity is counted twice (a watch workout and the practice it was recorded during) | `tests/devices-matching.test.ts` | covered: matched, unmatched then rated, unmatched then matched later, rated then attached, rated then absorbed by a check, duplicates, re-sync; week, board and family totals asserted |
+| A sync overrides what a person decided | `tests/devices-matching.test.ts` | covered: "yes, it was this", "something else", a rated workout; reset hands it back |
+| Something is attached automatically on a guess (two candidates, an event with no end, a typed line) | `tests/devices-matching.test.ts` | covered: pure rule tests and database tests for each case |
+| A missing value is stored or shown as 0 | `tests/devices-ingest.test.ts`, `tests/devices-matching.test.ts` | covered: a zero is refused in code and, separately, by the database's CHECK constraints; an unrated workout has no load row and reads "Not answered" |
+| Data outside the scope is stored (sleep, heart rate series, route) | `tests/devices-ingest.test.ts` | covered: sent and ignored, stored column list asserted |
+| A pairing code is guessed, reused, used late or used while the gym has connecting off | `tests/devices-pairing.test.ts`, `e2e/devices.spec.ts` | covered: expiry at exactly 10 minutes, single use, phones racing for one code, limits per code, per address and overall, switch off |
+| The wrong person connects a watch (staff, a stranger, a child under 13 alone, another organization) | `tests/devices-pairing.test.ts` | covered at each age, including exactly 13 and no birthday |
+| A token, a pairing code or a request body reaches a log, an audit entry or the database in the clear | `tests/devices-pairing.test.ts`, `tests/devices-ingest.test.ts` | covered: console spies during routes, stored hashes only, audit entries read back |
+| A revoked token keeps working | `tests/devices-pairing.test.ts`, `tests/devices-ingest.test.ts`, `e2e/devices.spec.ts` | covered: by family, owner and the phone; the database refuses an ended connection that still has a hash |
+| The phone API is blocked by the staging password or answers with a web page | `tests/devices-pairing.test.ts`, `e2e/devices.spec.ts` | covered: `proxy` exemption for `/api/devices/` only, JSON errors and status codes |
+| One bad workout loses a batch, or a retry duplicates it | `tests/devices-ingest.test.ts` | covered: per-item results, same id twice in a batch, two phones, concurrent sends |
+| A guardian without health access sees heart rate or calories | `tests/devices-matching.test.ts` | covered: fields absent from the read models for that viewer; staff by capability; strangers refused |
+| Device data changes a training recommendation | `tests/devices-matching.test.ts` | covered: source check and before/after comparison |
+| "Disconnect and delete" leaves watch data behind, or deletes what a person typed | `tests/devices-matching.test.ts` | covered |
+| New pages fail accessibility checks or scroll sideways on a phone | `e2e/devices.spec.ts`, `e2e/a11y.spec.ts` | covered at 1366 px and 390 px |
+| A real iPhone app and a real watch | none | **gap**: there is no app. Field shapes, background delivery and HealthKit quirks are untested |
+| Rate limits with more than one server process, or with an untrusted `X-Forwarded-For` | none | **gap**: limits are per process; per-address limits trust the header as the Hub's other public limiters do |
+
+Weekdays. The sample data is relative to today, so these tests were also run on other days (2026-12-15, a Tuesday): `e2e/devices.spec.ts` together with `e2e/anywhere.spec.ts`, `e2e/anywhere-calendar.spec.ts` and `e2e/golive.spec.ts` with `scripts/e2e-at.sh` as Thursday 10:00, Saturday 14:00, Sunday 07:15 and Monday 8:30 PM (36 tests passed each time); the three device vitest files with the test runner's clock moved to Sunday 8:30 PM, Monday 9:00, Thursday 11:40 PM and Saturday 6:10 (66 tests passed each time; the database clock was not moved for that vitest check).
+

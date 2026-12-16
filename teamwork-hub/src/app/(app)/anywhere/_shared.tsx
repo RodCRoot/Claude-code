@@ -39,7 +39,7 @@ export function AthletePills({ base, items, current, extra }: { base: string; it
   );
 }
 
-export function AnywhereTabs({ current, athleteId, multi }: { current: "sessions" | "calendar" | "season" | "checks" | "activity"; athleteId?: string; multi: boolean }) {
+export function AnywhereTabs({ current, athleteId, multi }: { current: "sessions" | "calendar" | "season" | "checks" | "activity" | "devices"; athleteId?: string; multi: boolean }) {
   const q = multi && athleteId ? `?athlete=${athleteId}` : "";
   return (
     <Tabs
@@ -50,6 +50,7 @@ export function AnywhereTabs({ current, athleteId, multi }: { current: "sessions
         { key: "season", href: `/anywhere/season${q}`, label: "My Season" },
         { key: "checks", href: `/anywhere/checks${q}`, label: "After checks" },
         { key: "activity", href: `/anywhere/activity${q}`, label: "All activity" },
+        { key: "devices", href: `/anywhere/devices${q}`, label: "Watch" },
       ]}
     />
   );

@@ -153,6 +153,9 @@ Notes:
 | `school_calendar_periods` | One break or day off: label, first and last day (local dates, inclusive), type (`break`, `no_school`, `early_release`, `other`), origin (`manual` or `feed`), the feed event's UID, `confirmed_by`, `confirmed_at`, `dismissed_at`. CHECKs: a typed row always has the person who typed it; a feed row always has its UID; never both confirmed and set aside; at most 121 days |
 | `athlete_school_calendars` | Which athlete goes to which shared school. Unique `(athlete_id, school_calendar_id)` |
 | `athlete_school_periods` | Days off typed for one athlete only ("My school isn't listed"): school name as typed, label, dates, type |
+| `device_connections` (migration `0042_device_workouts`) | One phone allowed to send an athlete's workouts: provider, the label the family gave the phone, SHA-256 of its token (erased when revoked; CHECK), who consented, in which role, when and to which wording version, when paired, last seen, last sync, and who disconnected it and how (`family`, `staff`, `app`) |
+| `device_pairing_codes` | One-time code: SHA-256 of the code, who made it and the consent it carries, expiry (CHECK: at most 10 minutes after creation), when used and the connection it made |
+| `device_workouts` | One workout summary. Unique `(org_id, athlete_id, provider, external_id)`. Type from a fixed list (plus the text sent when unknown), start, end, facility-local date, active seconds, average and highest heart rate, active calories, distance, source name. Match state (`unmatched`, `auto`, `person`, `detached`) and at most one target (event day, booking, typed load row, logged workout); who decided; `duplicate_of_id`; `activity_session_id` for the one load row a rating writes, with who rated and as what. CHECKs refuse a zero for any measurement, more than one target, a target on a workout that stands alone, and a load row on an attached workout |
 
 Hand-written SQL at the end of the migration: CHECK constraints for types, statuses, ranges and "exactly one target", plus the wider `xp_events_kind_ck`.
 
@@ -277,7 +280,7 @@ Needs `training.read`. The record carries no health answer at all (hurt, sorenes
 
 Unreviewed checks that have waited longer than a number of days (owner setting, sample default 3, labelled sample until saved) come first in the coach queue with a "Waiting since" badge. Pain and body-spot answers keep their existing alert path (the body map review task) and their health access rules.
 
-**Room for device data (not built).** Apple Watch, Fitbit, Samsung and Garmin are not connected. The seam is in place: `ActivityRecordedBy` in `activity-record.ts` is an open list of where a line came from, and every outside line is keyed to its event day (`eventId` + date) with exactly one load row. A device recording of the same window would attach to that event day as a second record of the same activity; it must not add a second `activity_sessions` row, so load is not counted twice. `activity_sessions.source` is free text and already separates "sport", "on_your_own" and "session_checkin".
+**Watch and tracker workouts** are on this record too: beside the practice, game or session they were recorded during, or as their own line. See section 13.
 
 ## 12. School calendars and days off
 
@@ -318,3 +321,94 @@ No school's real dates are in the code, the seed, the tests or these docs. The d
 - The workload board reads each athlete in turn. It is fine for a few hundred athletes; it has not been load tested.
 - No CSV export of checks or of the activity record.
 - School calendars (section 12): no real school's feed has been read; a break longer than 121 days (a summer) must be typed as more than one entry or is read as its first day from a feed; the school-day rule knows nothing about a school's hours, half days or e-learning days.
+
+## 13. Watches and trackers: the receiving end
+
+Owner request (2026-12-14): connect Apple Watch first. Apple Health can only be read by an app on the athlete's iPhone, so the Hub's part is a receiving end: a page where a family agrees and gets a pairing code, an API the phone app posts workouts to, and the rules that keep one activity from being counted twice. **The iPhone app does not exist.** No real phone or watch has sent anything; every workout in tests and in the demo is made up. Fitbit, Garmin, Google Health and Samsung Health are names in the provider list and nothing more.
+
+Code: `src/lib/anywhere/device-common.ts` (names, limits, consent wording, the owner switch), `devices.ts` (who may connect, pairing codes, tokens, disconnect, delete), `device-ingest.ts` (validation and storing), `device-match.ts` (the pure matching rule), `device-workouts.ts` (matching on the record, attach, detach, rate, read models), `device-reconcile.ts` (two hooks the after-activity check and the practice log call), `device-http.ts` and `device-route.ts` (the phone API's shared pieces). Pages: `/anywhere/devices`, `/anywhere/devices/workout/<id>`, a card on `/settings/calendar` and on `/training/anywhere/workload/<athlete>`. The phone contract is `docs/DEVICE-API.md`.
+
+**Scope: workouts only.** One summary per workout: activity type, start, end, active duration, average and highest heart rate, active calories, distance, the name of the watch or app. Sleep, resting heart rate, heart rate variability, heart rate samples, routes and body measurements are not read from the request and have no column to go into. A test sends them and checks the stored row's column list.
+
+**The owner switch.** "Families may connect watches and trackers" on `/settings/calendar` (owner or admin, audited), **off** until someone turns it on. While off: the Watch page says "Not turned on at this gym yet" and offers no consent form, no pairing code can be made, pairing with a code made earlier answers `not_enabled`, and syncing answers `sync_paused`. Nobody is disconnected and nothing is deleted, so turning it back on resumes where it stopped. A phone can still ask who it is connected for and can still unpair.
+
+**Who may connect** (`deviceAccess`), by the athlete's age on the gym's local date:
+
+| Athlete | Who gives consent and gets a code |
+|---|---|
+| 18 or older | the athlete |
+| 13 to 17 | the athlete, or a parent or guardian |
+| under 13, or no birthday on file | a parent or guardian only |
+
+A guardian must be able to see training, book and sign forms for that athlete (the same three rights the season editor asks for). Staff can never connect a watch for someone. The consent wording is **sample text** (`DEVICE_CONSENT_POINTS`, version `sample-2026-12-15`), labelled so on the page; the tick box is required and the server refuses a request without it or with a wording version other than the current one. The pairing code and the connection it creates both record who agreed, in which role, when, and the wording version.
+
+**Pairing code.** 8 characters shown as `XXXX-XXXX` from an alphabet without look-alike characters, valid 10 minutes, single use, stored as a SHA-256 hash. Shown once in the browser as text, as a `teamworkhub://pair?code=...&hub=...` link and as a QR picture of that link (made on the server with the `qrcode` package already in use; nothing is fetched). A new code ends the previous unused one; at most 6 an hour per athlete; at most 3 phones connected per athlete. The audit entry for a code never contains the code.
+
+**The phone's token.** 32 random bytes, shown to the phone once, stored as SHA-256. Disconnecting erases the hash in the same statement (a CHECK refuses a revoked row that still has one). Unknown and revoked tokens get the same answer.
+
+**Two ways to stop**, as two separate actions:
+
+- **Disconnect** (one phone): new workouts from that phone stop at once; workouts already received stay. The athlete, a guardian who may connect, an owner or admin, or the phone itself.
+- **Disconnect and delete watch data** (the whole athlete, behind its own tick box): every phone is disconnected, unused codes are ended and every watch workout for that athlete is hard-deleted. What a person typed stays: an event's check or log is untouched, and where someone had rated a watch workout the effort they typed is kept on a load row whose minutes are now empty, so its load reads "not known" instead of disappearing or turning into a zero. The person who could consent, or an owner or admin (for a family's deletion request).
+
+Both are audited with counts and no workout data.
+
+**Storing.** Each item in a batch is checked on its own and gets its own result; one bad item never loses the rest. A workout is identified by athlete, provider and the phone's id, so sending it again changes nothing, two phones can send the same one, and a changed workout is updated in place. Ids in `deleted` remove the Hub's copy (and the load row that existed only for it). A zero for heart rate, calories or distance is refused, in code and by CHECK, so a zero can never stand in for "not known". Limits and error codes are in `docs/DEVICE-API.md`.
+
+**Matching (`device_workout_match_v1`, in the formula registry).** On the gym's local day the workout started:
+
+- A **timed item** is an outside event with a start and an end, or a Teamwork session the athlete is booked into or attended.
+- The workout **overlaps substantially** when the time they share is at least **50% of the shorter of the two** and at least **5 minutes**.
+- It is attached **automatically only when exactly one timed item overlaps substantially** and no event with a start and no end could be the same stretch of time (using the two hours the calendar already assumes for such an event).
+- It is **offered to a person, never attached automatically**, when two or more timed items overlap, when an event with a start and no end overlaps by that assumed length, and, when nothing was attached, for everything else on that day that has no time: an untimed event, a line someone typed, an On Your Own session, a Teamwork load row on a day with no booking. The page asks "Was this Ava's practice?" with one button per candidate and "No, it was something else".
+- Something with no time does not stop the automatic match with the one timed item.
+- No health value is read by the rule.
+
+A sync re-applies the rule to the days it touched and to the last 30 days, because the calendar may have changed since the last sync. It never changes what a person decided: `person` (attached by a person) and `detached` (a person said "something else") are left alone, and a workout a person has rated is never attached by the rule; it is offered instead. A person can clear their answer to hand the workout back to the rule.
+
+**Nothing is counted twice.** The rules, each with a test in `tests/devices-matching.test.ts`:
+
+| Situation | What happens to load |
+|---|---|
+| Workout attached to an event day, a booking, a typed line or a logged workout | It **never** has a load row. The line keeps the minutes and effort a person typed; the watch's minutes are shown beside it ("Watch: 58 min") |
+| After-activity check for an event with a watch workout attached | The minutes box is prefilled from the watch, marked "from the watch", and can be changed. What is submitted is what counts |
+| Workout on its own, not rated | Listed in All activity as "Recorded by Apple Watch", minutes from the watch, effort "Not answered", load not known. No load row |
+| Workout on its own, rated (one question, 0 to 10) | Exactly one `activity_sessions` row: source `device`, minutes from the watch, effort typed. Rating again changes that row |
+| Rated workout, then a person attaches it to an event | Its row becomes the event day's one load row if the event had none; otherwise it is removed and the event keeps its own |
+| Rated workout, then someone answers the check for an event at the same time | The watch entry is attached to that event day and its own row is removed (`absorbRatedWorkoutsIntoEventDay`) |
+| Check changed to "did not go" or "cancelled", or the event or booking goes away | The workout is released and stands on its own again |
+| Two recordings of the same stretch of time (two apps wrote the same workout) | The later one is kept as a duplicate of the first and is never listed, matched, rated or counted |
+| The same workout sent twice, or by two phones | One row |
+
+While a question is waiting ("Was this your practice?") the workout is listed on its own with its minutes, so that week's minutes can include both it and the typed line it may belong to until someone answers. Load is not affected: an unanswered workout has none.
+
+The rated row's source is `device`; `loadOrigin` files it under **Outside Teamwork**, so weekly totals, the board and the load screen count it once through the existing `weeklyLoadByOrigin`. No new load formula.
+
+**Where it shows.**
+
+- **All activity** (athlete, guardians, coach's athlete page): a "Watch" mark and "Watch: N min" beside a matched line; an unmatched workout as its own line; the week's totals say how many workouts and minutes the watch recorded and how many are waiting for an answer.
+- **Coach workload board**: a "Watch" mark and the watch minutes under each week that has any.
+- **Coach's athlete page**: a "Watch and tracker" card with what is connected and who agreed. Owners and admins also get "Disconnect and delete watch data" there; coaches get no button.
+- **Guardian weekly view**: the same list and totals as All activity.
+- **Honest states**: nothing connected says "No watch is connected for Ava. Nothing is being received from a watch or tracker."; the switch off says it is not turned on; the page and the settings card both say the iPhone app is not available yet.
+
+**Read access.** Type, times, minutes, distance and the match follow `training.read`. Average heart rate, highest heart rate and active calories follow `health.read`: for anyone without it the read models return `undefined` for those fields and the pages show a sentence instead of the columns. A guardian without health access may still connect the watch and is told what they will and will not see. Attach, detach and rate are for the people who may answer the effort question for that athlete (the athlete, staff who may log their training, a guardian of an athlete under 13), for 30 days.
+
+**The recommendation engine does not read device data.** `recommend.ts` imports nothing from the device files (a test reads its source), and a test compares the recommendations before and after a watch workout with a high heart rate is stored: identical.
+
+**Go-live readiness** has an informational line, "Watches and trackers" (`integrations.watches`): not applicable while the switch is off; needs attention while it is on and the iPhone app does not exist or the consent wording is still the sample. It never blocks.
+
+**Demo.** `scripts/seed/devices.ts` (part of `pnpm db:fresh`): turns the switch on for the demo organization, connects "Sample phone (demo)" for Ava with consent by her guardian, and sends four made-up workouts from "Sample Watch (demo)": three recorded during events on her calendar (matched) and one morning run on a day with nothing else (unmatched, not rated). All rows are flagged demo and labelled on the page. No real identifiers.
+
+### Gaps for section 13
+
+- **No iPhone app, so nothing is verified end to end.** The API has been called only by tests and by a script acting as a phone.
+- The consent wording is sample text. The owner supplies the real wording, and whether a lawyer reviews it is the owner's call.
+- Rate limits are in memory per server process, and the per-address ones trust the first `X-Forwarded-For` value like the Hub's other public limiters.
+- A workout that crosses local midnight is matched on the day it started.
+- An event with a start and no end is only ever offered, never attached automatically.
+- A watch workout that was rated on its own, and a line for the same activity typed by hand later with no time, are both counted until a person answers the question the page then shows.
+- After "Disconnect and delete watch data", a typed effort for a deleted workout stays as a line with no minutes.
+- Disconnecting a phone gives no separate confirmation message: the phone leaves the list and moves under "Disconnected earlier".
+- No notification is sent when a question is waiting; it shows on the Watch page and in All activity.
+- The workload board shows watch minutes per week, not per day, and has no filter for "has a watch".
