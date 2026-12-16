@@ -1,6 +1,6 @@
 # Teamwork Indiana — Go-Live Critical Path
 
-Last updated: 2026-12-14
+Last updated: 2026-12-16
 
 **Site:** WordPress.com blog_id `256688996` — https://rodf6940d88459c-qwrkz.wordpress.com
 **Plan:** Premium (renews 2027-07-11) · **Theme:** Assembler
@@ -28,8 +28,8 @@ until step 8.
 
 ### 2. Rod: review the three drafts (30 min)
 Open the three preview links above, mark anything wrong, send edits.
-Known content gap: **6-month and 12-month training block prices.** Until you
-give me those numbers the FAQ says "ask us" instead of quoting a price.
+Block prices are now filled in from the ZenPlanner membership templates
+(Nov 2026): the Home pricing cards and the FAQ cost answer (full table).
 
 ### 3. ~~Upload the photos~~ — DONE 2026-12-14
 All 18 site photos uploaded at original quality (media IDs 19–36; logo is 10).
@@ -38,9 +38,7 @@ On the Home draft: hero photo (ID 19) behind the headline with a dark
 overlay, and a new "Inside Teamwork." 6-photo gallery between the Five F's
 and pricing (IDs 34, 25, 26, 35, 27, 30).
 
-### 4. Rod: photo releases — before launch, not after
-Several photos include minors. Confirm you have releases on file for
-every athlete pictured, or tell me which ones to pull.
+### 4. ~~Photo releases~~ — CONFIRMED by Rod 2026-12-16
 
 ### 5. Rod: decide what to do with the placeholder "About" page
 WordPress created a sample page (id 1, slug `about`) that is already

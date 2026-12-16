@@ -159,8 +159,16 @@ Parents tell us in their reviews: the culture of safety is the point.
 
 Memberships start at $129/month for 1 session per week. 6- and 12-month
 training blocks earn a price break over month-to-month; think of it as
-investing in a season of development, paid monthly. Ask us for current block
-rates.
+investing in a season of development, paid monthly. Monthly rates per
+athlete:
+
+| Sessions | 12-month block | 6-month block | Month-to-month |
+|---|---|---|---|
+| 1x / week | — | — | $129.00 |
+| 2x / week | $178.99 | $197.99 | $232.99 |
+| 3x / week | $221.99 | $261.99 | $348.00 |
+| 4x / week | $295.99 | $375.99 | $465.00 |
+| Unlimited | $309.99 | $419.99 | $569.00 |
 
 ### How does billing work?
 

@@ -103,7 +103,7 @@ showing which GoHighLevel feature powers each interactive element.
 - Membership: from **$129/mo** (1×/wk), $189 (2×/wk), $249 (3×/wk).
   **6- and 12-month training blocks earn a price break.** Rod's framing:
   *"you're buying development, paid monthly — not renting a gym."*
-  **Exact 6/12-month block prices are still UNKNOWN — ask Rod.**
+  Block prices (ZenPlanner, Nov 2026): 1x/wk $129 M2M · 2x/wk $178.99 / $197.99 / $232.99 · 3x/wk $221.99 / $261.99 / $348 · 4x/wk $295.99 / $375.99 / $465 · Unlimited $309.99 / $419.99 / $569 (12-mo / 6-mo / M2M).
 - **Payments stay in ZenPlanner** — decided against Stripe/on-site checkout.
   Pricing buttons link out to ZenPlanner or "contact us."
 - Billing: prorated first payment on day one, full term starts on the 1st
@@ -215,7 +215,7 @@ The five colors come from the five dots in the logo and map onto the gym's
 ### A. Immediate, Rod-only
 1. **Renew teamworkindiana.com at GoDaddy** (expires 2026-09-16) + auto-renew on.
 2. Request a **site backup from Circle City Digital**.
-3. Provide the **6-month and 12-month membership prices** (only real content gap).
+3. ~~Provide the 6- and 12-month prices~~ — done, from ZenPlanner.
 
 ### B. Get the pages into WordPress
 Either:

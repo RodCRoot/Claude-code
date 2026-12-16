@@ -1,6 +1,6 @@
 # Teamwork Bloomington — Customer Service Knowledge Base
 
-Last synced with the website FAQ: 2026-08-06. When either changes, update the
+Last synced with the website FAQ: 2026-12-16. When either changes, update the
 other.
 
 ## Quick facts (use these exact values)
@@ -170,8 +170,15 @@ load second, under CSCS-certified supervision.
 Memberships start at $129/month for 1 session per week. 6- and 12-month
 training blocks earn a price break over month-to-month. Framing: you're
 investing in a season of development paid monthly, not renting a gym
-month-to-month. (For current plan-by-plan rates, contact us — the bot should
-not quote 6/12-month block prices until they're added here.)
+month-to-month. Monthly rates per athlete (ZenPlanner, Nov 2026):
+
+| Sessions | 12-month block | 6-month block | Month-to-month |
+|---|---|---|---|
+| 1x / week | — | — | $129.00 |
+| 2x / week | $178.99 | $197.99 | $232.99 |
+| 3x / week | $221.99 | $261.99 | $348.00 |
+| 4x / week | $295.99 | $375.99 | $465.00 |
+| Unlimited | $309.99 | $419.99 | $569.00 |
 
 ### How does billing work?
 
@@ -287,7 +294,8 @@ signing-day flags on the gym ceiling each mark an athlete's commitment.
   coach can respond, and do not guess.
 - Cancellations: always direct to email memberships@teamworkbloomington.com
   and state the notice windows exactly as written above.
-- Do not quote 6/12-month block prices (not yet in this document); do quote
-  the $129/month starting point.
+- Quote membership rates only from the table above. For anything not in it
+  (in-season plans, programs, private sessions, discounts), have the
+  customer text (812) 445-5551.
 - If someone worries about an unknown charge, explain T2 Indiana INC is
   Teamwork's billing name before they dispute it.

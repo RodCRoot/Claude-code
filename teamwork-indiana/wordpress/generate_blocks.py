@@ -111,6 +111,43 @@ def image(url, alt, rounded=True):
             '<!-- /wp:image -->')
 
 
+UPLOADS = 'https://rodf6940d88459c-qwrkz.wordpress.com/wp-content/uploads/2026/12/'
+
+
+def cover(inner, url, media_id, overlay=NAVY_DEEP, dim=80, min_h=640, text='#EAF0FA'):
+    """Full-width photo section with a dark overlay (WP Media Library image)."""
+    pad = {'top': 'var:preset|spacing|70', 'bottom': 'var:preset|spacing|70',
+           'left': 'var:preset|spacing|40', 'right': 'var:preset|spacing|40'}
+    a = {'url': url, 'id': media_id, 'dimRatio': dim, 'customOverlayColor': overlay,
+         'isUserOverlayColor': True, 'minHeight': min_h, 'minHeightUnit': 'px',
+         'isDark': True, 'style': {'color': {'text': text}, 'spacing': {'padding': pad}},
+         'layout': {'type': 'constrained'}}
+    st = (f'color:{text};padding-top:var(--wp--preset--spacing--70);'
+          'padding-right:var(--wp--preset--spacing--40);'
+          'padding-bottom:var(--wp--preset--spacing--70);'
+          f'padding-left:var(--wp--preset--spacing--40);min-height:{min_h}px')
+    return (f'<!-- wp:cover {json.dumps(a, separators=(",", ":"))} -->\n'
+            f'<div class="wp-block-cover is-dark has-text-color" style="{st}">'
+            f'<span aria-hidden="true" class="wp-block-cover__background '
+            f'has-background-dim-{dim} has-background-dim" style="background-color:{overlay}"></span>'
+            f'<img class="wp-block-cover__image-background wp-image-{media_id}" alt="" '
+            f'src="{url}" data-object-fit="cover"/>'
+            f'<div class="wp-block-cover__inner-container">{inner}</div></div>\n'
+            '<!-- /wp:cover -->')
+
+
+def gallery(imgs, cols=3):
+    """imgs: list of (media_id, filename, alt) from the WP Media Library."""
+    items = '\n\n'.join(
+        f'<!-- wp:image {{"id":{i},"sizeSlug":"large","linkDestination":"none"}} -->\n'
+        f'<figure class="wp-block-image size-large"><img src="{UPLOADS}{f}" alt="{alt}" '
+        f'class="wp-image-{i}"/></figure>\n<!-- /wp:image -->'
+        for i, f, alt in imgs)
+    return (f'<!-- wp:gallery {{"columns":{cols},"linkTo":"none","align":"wide"}} -->\n'
+            f'<figure class="wp-block-gallery alignwide has-nested-images columns-{cols} '
+            f'is-cropped">{items}</figure>\n<!-- /wp:gallery -->')
+
+
 def stat(n, label, color=BLUE_BRIGHT):
     return (heading(n, 3, color=color, size='large') +
             para(label, color='#93A2BE', size='small'))
@@ -148,7 +185,7 @@ def build_home():
              '<li>No commitment, no pressure</li>'
              '</ul>\n<!-- /wp:list -->' +
              button('Book My Free Session', '#contact'))
-    b.append(group(columns([hero, offer]), bg=NAVY_DEEP, text='#EAF0FA'))
+    b.append(cover(columns([hero, offer]), UPLOADS + 'hero-bg.jpg', 19))
 
     # trust strip
     stats = columns([
@@ -192,22 +229,38 @@ def build_home():
                         'build athletes and people who last.', color='#93A2BE', align='center') +
                    spacer() + fcards, bg=NAVY_DEEP, text='#EAF0FA'))
 
-    # pricing
-    plans = [('Starter', '$129', 'Build the habit',
+    # photo gallery (WP media IDs; uploaded 2026-12-14)
+    photos = [(34, 'training-jump.jpg', 'Athlete exploding into a vertical jump'),
+              (25, 'training-deadlift.jpg', 'Athlete performing a deadlift with a coach nearby'),
+              (26, 'training-splitsquat.jpg', 'A group of athletes doing split squats together'),
+              (35, 'training-sprint.jpg', 'Athlete sprinting on the turf'),
+              (27, 'training-h02.jpg', 'Athletes and coaches during a Teamwork training session'),
+              (30, 'training-h13.jpg', 'Athletes and coaches during a Teamwork training session')]
+    b.append(group(dots() + heading('Inside Teamwork.', 2, align='center') +
+                   para('Real athletes, real coaching, real work on the turf in Bloomington.',
+                        align='center') +
+                   spacer('30px') + gallery(photos)))
+
+    # pricing — rates from the ZenPlanner membership templates (Nov 2026).
+    # Headline price is the best (12-month block) rate; the note lists the others.
+    plans = [('Starter', '$129', 'Build the habit', 'Month-to-month',
               ['1 session / week', 'Personalized plan', 'Progress tracking']),
-             ('Athlete', '$189', 'Our best value — most popular',
+             ('Athlete', '$178.99', 'Our best value — most popular',
+              'on a 12-month block · $197.99 on a 6-month block · $232.99 month-to-month',
               ['2 sessions / week', 'Speed + vertical focus', 'Nutrition guidance',
                'Monthly reassessment']),
-             ('All-Access', '$249', 'Go all in',
+             ('All-Access', '$221.99', 'Go all in',
+              'on a 12-month block · $261.99 on a 6-month block · $348 month-to-month',
               ['3 sessions / week', 'Everything in Athlete', 'Priority scheduling',
                'Recovery &amp; mobility add-ons'])]
     pcards = columns([
         heading(n, 3) + para(sub, size='small') +
         heading(p + '<span style="font-size:.4em">/mo</span>', 2, color=BLUE) +
+        para(note, size='small') +
         '<!-- wp:list -->\n<ul class="wp-block-list">' +
         ''.join(f'<li>{f}</li>' for f in feats) + '</ul>\n<!-- /wp:list -->' +
         button(f'Choose {n}', '#contact', bg=BLUE if n == 'Athlete' else NAVY)
-        for n, p, sub, feats in plans])
+        for n, p, sub, note, feats in plans])
     guarantee = group(
         para(f'<strong style="color:{GREEN}">30-DAY RISK-FREE GUARANTEE.</strong> '
              'If an athlete decides our program isn\'t the perfect fit in the first 30 '
@@ -216,7 +269,8 @@ def build_home():
     b.append(group(dots() + heading('Simple plans. Serious progress.', 2, align='center') +
                    para('You\'re not buying a month of gym — you\'re buying development, paid '
                         'monthly. 6- and 12-month training blocks earn the best rate; '
-                        'month-to-month is available too.', align='center') +
+                        'month-to-month is available too. Training 4x a week or unlimited? '
+                        'Those plans are available as well.', align='center') +
                    spacer() + pcards + spacer('30px') + guarantee))
 
     # coaches
