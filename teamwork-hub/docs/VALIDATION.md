@@ -85,5 +85,5 @@ The risks of the device feature, with the tests that cover them. No iPhone app e
 | A real iPhone app and a real watch | none | **gap**: there is no app. Field shapes, background delivery and HealthKit quirks are untested |
 | Rate limits with more than one server process, or with an untrusted `X-Forwarded-For` | none | **gap**: limits are per process; per-address limits trust the header as the Hub's other public limiters do |
 
-Weekdays. The sample data is relative to today, so the browser spec was also run with `scripts/e2e-at.sh` on other days and in the evening, and the three vitest files with the test runner's clock moved; the runs and results are in the hand-back note for this work.
+Weekdays. The sample data is relative to today, so these tests were also run on other days (2026-12-15, a Tuesday): `e2e/devices.spec.ts` together with `e2e/anywhere.spec.ts`, `e2e/anywhere-calendar.spec.ts` and `e2e/golive.spec.ts` with `scripts/e2e-at.sh` as Thursday 10:00, Saturday 14:00, Sunday 07:15 and Monday 8:30 PM (36 tests passed each time); the three device vitest files with the test runner's clock moved to Sunday 8:30 PM, Monday 9:00, Thursday 11:40 PM and Saturday 6:10 (66 tests passed each time; the database clock was not moved for that vitest check).
 
