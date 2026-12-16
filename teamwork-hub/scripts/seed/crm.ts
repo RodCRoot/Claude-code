@@ -1,6 +1,6 @@
 import { SEEDED_AS_SAMPLE } from "../../src/lib/sample-text";
-import { eq, sql } from "drizzle-orm";
-import { automationRules, campaigns, inboundMessages, leads, messageTemplates, organizations, segments, users } from "../../src/db/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { automationRules, campaigns, inboundMessages, leads, messageTemplates, organizations, segments, threadParticipants, users } from "../../src/db/schema";
 import { recordConsent } from "../../src/lib/messaging/preferences";
 import type { Viewer } from "../../src/lib/authz/policy";
 import { convertLead } from "../../src/lib/crm/convert";
@@ -99,9 +99,11 @@ export async function seedCrm(ctx: SeedCtx) {
     channels: ["email"],
     mode: "separate",
   });
-  const [mayaAlex] = maya.threadIds;
+  // One conversation per guardian. Find each by who is in it, not by its place in the list.
+  const mayaParts = await tx.select({ threadId: threadParticipants.threadId, personId: threadParticipants.personId }).from(threadParticipants).where(and(inArray(threadParticipants.threadId, maya.threadIds), inArray(threadParticipants.personId, [ctx.people.alex_parker, ctx.people.jordan_parker])));
+  const mayaAlex = mayaParts.find((r) => r.personId === ctx.people.alex_parker)!.threadId;
   ctx.extra.crm.thread_maya_alex = mayaAlex;
-  ctx.extra.crm.thread_maya_jordan = maya.threadIds[1];
+  ctx.extra.crm.thread_maya_jordan = mayaParts.find((r) => r.personId === ctx.people.jordan_parker)!.threadId;
   await postMessage(tx, alex, { threadId: mayaAlex, body: "Yes please, Tuesdays and Thursdays work best. (sample)" });
   await postMessage(tx, erin, { threadId: mayaAlex, body: "Alex prefers Tue/Thu; check with Marcus about Saturday capacity before confirming.", internal: true });
 

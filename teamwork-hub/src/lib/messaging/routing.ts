@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { athletes, guardianships, organizations, people, users } from "@/db/schema";
 import { DEFAULT_TZ, todayLocal } from "@/lib/time";
@@ -82,7 +82,10 @@ export async function routeForAthlete(tx: Tx, orgId: string, athleteId: string, 
     })
     .from(guardianships)
     .innerJoin(people, eq(people.id, guardianships.guardianPersonId))
-    .where(and(eq(guardianships.athleteId, athleteId), eq(guardianships.orgId, orgId)));
+    .where(and(eq(guardianships.athleteId, athleteId), eq(guardianships.orgId, orgId)))
+    // A stated order: without one the database may return guardians in any order, and the order
+    // of recipients (and of the separate conversations started for them) would change between runs.
+    .orderBy(asc(people.firstName), asc(people.lastName), asc(guardianships.guardianPersonId));
   const activeLinks = links.filter((l) => l.status === "active");
 
   const today = todayLocal(s.timezone);
