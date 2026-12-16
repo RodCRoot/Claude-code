@@ -22,6 +22,8 @@ export interface TeamworkSync {
   pair(input: { hub: HubAddress; codeDisplay: string; deviceLabel: string }): Promise<PairOutcome>;
   /** Record that the Health permission sheet has been asked for. Only after this is HealthKit read. */
   healthPermissionAsked(): Promise<void>;
+  /** Record that the phone has been asked to wake this app when a workout is saved. */
+  backgroundDeliveryTurnedOn(): Promise<void>;
   sync(trigger: Trigger): Promise<SyncOutcome>;
   disconnect(): Promise<{ hubTold: boolean }>;
   /** Forget the "no longer connected" notice once the person has seen it. */
@@ -44,7 +46,16 @@ export function createTeamworkSync(deps: EngineDeps): TeamworkSync {
     queue = run.then(notify, notify);
     return run;
   };
-  const ready = () => (started ??= enqueue(() => startUp(deps)));
+  /** Start-up runs once. If it could not finish (storage locked before the first unlock), the next call tries again. */
+  const ready = () => {
+    if (started) return started;
+    const attempt = enqueue(() => startUp(deps));
+    started = attempt;
+    attempt.catch(() => {
+      if (started === attempt) started = null;
+    });
+    return attempt;
+  };
 
   return {
     startUp: ready,
@@ -62,6 +73,13 @@ export function createTeamworkSync(deps: EngineDeps): TeamworkSync {
       return enqueue(async () => {
         const state = await loadStateOrInitial(deps.stateStore);
         await saveState(deps.stateStore, { ...state, healthAsked: true });
+      });
+    },
+    async backgroundDeliveryTurnedOn() {
+      await ready();
+      return enqueue(async () => {
+        const state = await loadStateOrInitial(deps.stateStore);
+        if (!state.backgroundOn) await saveState(deps.stateStore, { ...state, backgroundOn: true });
       });
     },
     async sync(trigger) {

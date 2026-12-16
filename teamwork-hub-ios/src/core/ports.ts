@@ -72,6 +72,19 @@ export interface WorkoutQueryResult {
   newAnchor: string;
 }
 
+/**
+ * Thrown by `queryWorkouts` when the saved anchor itself cannot be used (it was damaged in
+ * storage). The sync then starts over as a first sync, which is harmless: the Hub answers
+ * "unchanged" for every workout it already has. Any other error means "Apple Health cannot be
+ * read right now" and changes nothing.
+ */
+export class AnchorNotUsableError extends Error {
+  constructor() {
+    super('The saved anchor cannot be used');
+    this.name = 'AnchorNotUsableError';
+  }
+}
+
 /** HealthKit, as far as this app uses it: an anchored workout query and the statistics of one workout. */
 export interface HealthSource {
   queryWorkouts(query: WorkoutQuery): Promise<WorkoutQueryResult>;

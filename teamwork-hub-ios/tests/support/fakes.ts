@@ -1,5 +1,5 @@
 import type { Connection, HubClient, HubFailure, HubResult, HubWorkout, MeAnswer, PairAnswer, WorkoutsAnswer, WorkoutsRequest } from '../../src/core/hubClient';
-import type { Clock, HealthSource, HealthWorkout, SecureStore, StateStore, WorkoutQuery, WorkoutQueryResult, WorkoutStatistics } from '../../src/core/ports';
+import { AnchorNotUsableError, type Clock, type HealthSource, type HealthWorkout, type SecureStore, type StateStore, type WorkoutQuery, type WorkoutQueryResult, type WorkoutStatistics } from '../../src/core/ports';
 
 /** Fakes shared by the unit tests and by `scripts/contract-check.ts`. Synthetic data only. */
 
@@ -88,6 +88,7 @@ export class FakeHealthSource implements HealthSource {
       throw new Error('protected data unavailable');
     }
     const after = query.anchor === null ? 0 : Number(query.anchor);
+    if (Number.isNaN(after)) throw new AnchorNotUsableError();
     const changes = this.log.filter((entry) => entry.seq > after);
     const addedIds = new Set(changes.filter((c) => c.kind === 'added').map((c) => c.uuid));
     const workouts = [...addedIds]

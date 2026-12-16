@@ -379,6 +379,16 @@ describe('failures keep the anchor where it was', () => {
     expect((await state()).anchor).toBeNull();
   });
 
+  it('when the saved anchor is damaged: starts over as a first sync, and the Hub reports what it has as unchanged', async () => {
+    await sync();
+    stateStore.value = JSON.stringify({ ...(await state()), anchor: 'damaged' });
+    pass(60 * MIN);
+    const outcome = synced(await sync());
+    expect(health.queries.map((q) => q.anchor)).toEqual([null, 'damaged', null]);
+    expect(outcome.counts).toMatchObject({ sent: 2, created: 0, unchanged: 2 });
+    expect((await state()).anchor).toBe('2');
+  });
+
   it("when the app's own storage cannot be read: touches nothing", async () => {
     stateStore.failReads = true;
     expect(await sync()).toEqual({ kind: 'failed', problem: 'unexpected', nextAttemptAt: null });

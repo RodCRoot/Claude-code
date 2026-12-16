@@ -10,6 +10,14 @@ import type { SyncState } from './syncState';
 
 export const APP_NAME = 'Teamwork Sync';
 
+export const TITLES = {
+  notConnected: 'Connect this phone',
+  connected: 'Teamwork Sync',
+};
+
+export const STARTING = 'Opening…';
+export const STORAGE_NOT_READY = 'This app could not read its saved settings. Unlock the phone, close the app and open it again.';
+
 export const INTRO = {
   what: 'This app sends a short summary of each workout in Apple Health on this phone to your gym\'s Teamwork Hub. Workouts from an Apple Watch are included, because the watch saves them to this phone.',
   reads:
@@ -25,6 +33,7 @@ export const FIELDS = {
 
 export const BUTTONS = {
   connect: 'Connect',
+  connecting: 'Connecting…',
   cancel: 'Cancel',
   continue: 'Continue',
   syncNow: 'Sync now',
@@ -33,6 +42,14 @@ export const BUTTONS = {
   ok: 'OK',
   useAnotherCode: 'Type a different code or address',
 };
+
+/** Shown instead of the address field when a scanned link supplied the address. */
+export function fromLink(host: string): string {
+  return `The code and the Hub address came from the picture you scanned. Hub address: ${host}.`;
+}
+
+export const WHAT_IS_SENT_TITLE = 'What this app reads and sends';
+export const HOW_TO_CONNECT_TITLE = 'How to connect';
 
 export function confirmConnect(host: string): { title: string; message: string } {
   return {
@@ -129,6 +146,8 @@ export const HEALTH_INTRO = {
   ],
 };
 
+export const HEALTH_ASK_FAILED = 'The question about Apple Health could not be shown. Tap Continue to try again.';
+
 export const HEALTH_NOT_AVAILABLE = 'Apple Health is not available on this device, so there are no workouts to send.';
 
 export const WHERE_TO_CHECK_PERMISSION =
@@ -220,6 +239,11 @@ export function statusLines(state: SyncState, formatTime: TimeFormatter): Status
 
 export const BACKGROUND_NOTE =
   'After a workout ends, your iPhone usually wakes this app to send it. Your iPhone decides when, and it can take a while. Opening this app always sends what is waiting.';
+
+/** Read aloud by VoiceOver after "Sync now" finishes. */
+export function syncedAnnouncement(sent: number): string {
+  return `Sync finished. ${sent} ${plural(sent, 'workout', 'workouts')} sent.`;
+}
 
 export function waitingMessage(until: string, formatTime: TimeFormatter): string {
   return `The Hub asked this app to wait. You can sync again after ${formatTime(until)}.`;

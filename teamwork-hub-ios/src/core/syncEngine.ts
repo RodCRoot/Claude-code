@@ -2,7 +2,7 @@ import { buildRequests, sortOldestFirst } from './batching';
 import { clearConnection, loadConnection } from './credentials';
 import type { HubClient, HubFailure, HubWorkout } from './hubClient';
 import { EXTERNAL_ID_PATTERN, mapWorkout } from './mapWorkout';
-import type { Clock, HealthSource, SecureStore, StateStore, WorkoutQueryResult } from './ports';
+import { AnchorNotUsableError, type Clock, type HealthSource, type SecureStore, type StateStore, type WorkoutQueryResult } from './ports';
 import { fingerprint, initialState, loadStateOrInitial, saveState, ZERO_COUNTS, type Problem, type SyncCounts, type SyncState } from './syncState';
 
 /**
@@ -138,21 +138,27 @@ export async function runSync(deps: EngineDeps, trigger: Trigger): Promise<SyncO
   }
 
   // 2. What was added or deleted since the anchor.
-  const firstSync = state.anchor === null;
   const healthFailed = async (): Promise<SyncOutcome> => {
     // Not the Hub's doing, so no growing wait: the next time the app runs it simply tries again.
     state.problem = 'health_unavailable';
     await saveState(deps.stateStore, state);
     return { kind: 'failed', problem: 'health_unavailable', nextAttemptAt: null };
   };
+  const read = (anchor: string | null) =>
+    deps.health.queryWorkouts({ anchor, startedOnOrAfter: new Date(phoneMs - (anchor === null ? FIRST_SYNC_DAYS : MAX_AGE_DAYS) * DAY) });
   let found: WorkoutQueryResult;
   try {
-    found = await deps.health.queryWorkouts({
-      anchor: state.anchor,
-      startedOnOrAfter: new Date(phoneMs - (firstSync ? FIRST_SYNC_DAYS : MAX_AGE_DAYS) * DAY),
-    });
-  } catch {
-    return healthFailed();
+    found = await read(state.anchor);
+  } catch (error) {
+    if (!(error instanceof AnchorNotUsableError) || state.anchor === null) return healthFailed();
+    // The saved anchor is damaged. Start over as a first sync; the Hub answers "unchanged" for what it has.
+    state.anchor = null;
+    state.settled = {};
+    try {
+      found = await read(null);
+    } catch {
+      return healthFailed();
+    }
   }
 
   const deletedIds = [...new Set(found.deletedIds.filter((id) => EXTERNAL_ID_PATTERN.test(id)))];

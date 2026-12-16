@@ -21,10 +21,13 @@
     "vitest": "^5.1.2"
   },
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "doctor": "expo-doctor",
+    "contract": "tsx scripts/contract-check.ts",
+    "start": "expo start"
   },
   "private": true
 }

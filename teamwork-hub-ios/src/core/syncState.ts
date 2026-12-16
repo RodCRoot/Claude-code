@@ -37,6 +37,8 @@ export interface SyncState {
   profile: { athleteFirstName: string; organizationName: string; deviceLabel: string } | null;
   /** True once the Health permission sheet has been asked for. HealthKit must not be queried before. */
   healthAsked: boolean;
+  /** True once the phone has been asked to wake this app when a workout is saved. Set again after every new connection. */
+  backgroundOn: boolean;
   /** HealthKit's anchor after the last complete sync. Null until the first sync has finished. */
   anchor: string | null;
   /**
@@ -74,6 +76,7 @@ export function initialState(): SyncState {
     installed: true,
     profile: null,
     healthAsked: false,
+    backgroundOn: false,
     anchor: null,
     settled: {},
     lastSuccessAt: null,
