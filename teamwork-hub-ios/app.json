@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Teamwork Sync",
+    "slug": "teamwork-sync",
+    "version": "1.0.0",
+    "scheme": "teamworkhub",
+    "platforms": ["ios"],
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.teamworkbloomington.hubsync",
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "Teamwork Sync reads your workouts (type, start and end time, length, heart rate, active calories and distance) and sends a summary of each one to your gym's Teamwork Hub.",
+          "NSHealthUpdateUsageDescription": "Teamwork Sync does not add or change anything in Apple Health. It only reads workouts.",
+          "background": true
+        }
+      ]
+    ]
+  }
+}
