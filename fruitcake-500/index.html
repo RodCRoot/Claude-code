@@ -128,6 +128,7 @@ const fbm=(x,y,o=4)=>{let a=.5,s=0;while(o--){s+=a*noise(x,y);x=x*2.03+17;y=y*2.
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 await Promise.race([Promise.all(["italic 900 40px 'Saira Extra Condensed'","800 40px 'Saira Extra Condensed'","600 40px 'Saira Semi Condensed'"].map(f=>document.fonts.load(f))),new Promise(r=>setTimeout(r,2500))]).catch(()=>{}); // signs are painted with these
+const save=(k,v)=>{try{localStorage.setItem('fc500-'+k,v)}catch{}},load=k=>{try{return localStorage.getItem('fc500-'+k)}catch{}};
 /* ---------- renderer ---------- */
 const renderer=new T.WebGLRenderer({canvas:$('view'),powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -199,7 +200,7 @@ function snowMat(road){
    sm=1.;ice=0.;
    ${road?`float al=abs(vl),n1=fb(wp.xz*.35),n2=fb(wp.xz*vec2(1.3)+9.);
    sm=smoothstep(5.4,7.9,al+n1*3.4-1.5+n2*1.2);
-   float rut=exp(-pow((al-2.7+(n1-.45)*1.2)/.85,2.));
+   float rq=(al-2.7+(n1-.45)*1.2)/.85;float rut=exp(-rq*rq);
    float drift=smoothstep(.43,.64,fb(wp.xz*.12+3.)+.16*n2)*(1.-.75*rut);
    sm=max(sm,drift*.85);sm=clamp(sm+(lum-.45)*sm*(1.-sm)*2.,0.,1.);
    ice=smoothstep(.45,.56,fb(wp.xz*.09+40.))*(1.-sm);
@@ -237,7 +238,7 @@ tex.sky.wrapT=T.ClampToEdgeWrapping;tex.sky.generateMipmaps=false;tex.sky.minFil
 const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,uniforms:skyU,vertexShader:'varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
  fragmentShader:`uniform sampler2D map;uniform float time,gain;varying vec3 d;${NOISE}
  void main(){vec3 v=normalize(d);float el=asin(clamp(v.y,-1.,1.))/1.5708;vec2 u=vec2(atan(v.z,v.x)/6.28318+.5,clamp(el,.002,.998));
- vec3 c=texture2D(map,u).rgb;c=mix(c,pow(c,vec3(1.35))*1.1,.7)*gain*vec3(.72,.86,1.1);c=mix(vec3(${HAZE.r},${HAZE.g},${HAZE.b}),c,smoothstep(-.02,.24,el));
+ vec3 c=texture2D(map,u).rgb;c=mix(c,pow(max(c,vec3(0.)),vec3(1.35))*1.1,.7)*gain*vec3(.72,.86,1.1);c=mix(vec3(${HAZE.r},${HAZE.g},${HAZE.b}),c,smoothstep(-.02,.24,el));
  float md=dot(v,vec3(${MOON.x},${MOON.y},${MOON.z}));c+=vec3(1.,.95,.85)*(smoothstep(.99955,.9997,md)*5.+pow(max(md,0.),900.)*.5+pow(max(md,0.),40.)*.06);
  float az=atan(-.717*v.x+.697*v.z,-.697*v.x-.717*v.z);float w=az*2.6+sin(az*3.+time*.05)*.5;float b=el-.30-.10*sin(w*.9+time*.04)-.05*vn(vec2(w*3.,time*.06));
  float cur=smoothstep(0.,.02,b)*exp(-max(b,0.)*8.5)*(.45+.55*vn(vec2(w*22.,time*.25)))*smoothstep(-.8,.6,cos(az));
@@ -369,7 +370,7 @@ const PADS=[[.13,3],[.29,-3],[.57,0],[.755,3.5],[.955,-3]].map(([f,l])=>({s:f*L,
 
 /* ---------- racers ---------- */
 const flameMat=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,uniforms:{time:skyU.time,p:{value:1}},vertexShader:'varying vec2 u;varying vec3 n,v;void main(){u=uv;vec4 m=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);v=normalize(-m.xyz);gl_Position=projectionMatrix*m;}',
- fragmentShader:`uniform float time;varying vec2 u;varying vec3 n,v;${NOISE}void main(){float f=pow(abs(dot(normalize(n),normalize(v))),1.6);float k=1.-u.y;float fl=vn(vec2(u.x*9.,k*5.-time*22.));float a=f*pow(1.-k,1.4)*(.55+.75*fl);vec3 c=mix(vec3(6.,1.5,.25),vec3(1.4,2.6,8.),smoothstep(.55,1.,u.y));gl_FragColor=vec4(c*a,1.);}`});
+ fragmentShader:`uniform float time;varying vec2 u;varying vec3 n,v;${NOISE}void main(){float f=pow(clamp(abs(dot(normalize(n),normalize(v))),.0001,1.),1.6);float k=clamp(1.-u.y,0.,1.);float fl=vn(vec2(u.x*9.,k*5.-time*22.));float a=f*pow(1.-k,1.4)*(.55+.75*fl);vec3 c=mix(vec3(6.,1.5,.25),vec3(1.4,2.6,8.),smoothstep(.55,1.,u.y));gl_FragColor=vec4(c*a,1.);}`});
 function sleigh(c,num){const g=new T.Group(),paint=lac(c),add=(ge,m,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const o=new T.Mesh(ge,m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);o.castShadow=o.receiveShadow=true;g.add(o);return o};
  for(const x of[-.72,.72]){const rc=new T.CatmullRomCurve3([[x,.07,-1.75],[x,.05,-.6],[x,.05,.9],[x,.13,1.6],[x,.5,2.12],[x,.95,2.05],[x,1.08,1.75],[x,.9,1.6]].map(p=>new V3(...p)));add(new T.TubeGeometry(rc,60,.05,10),M.gold);add(ball(.075,14),M.gold,x,.9,1.6);
   for(const z of[-1.15,-.1,.95])add(cyl(.032,.032,.42,8),M.gold,x,.25,z,0,0,x>0?.12:-.12)}
@@ -419,12 +420,15 @@ const FN=3600, flU={cp:{value:camera.position},vel:{value:new V3()},time:skyU.ti
  const s=new T.Mesh(g,m);s.frustumCulled=false;s.renderOrder=4;scene.add(s)}
 
 /* ---------- post ---------- */
-const rt=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:4}), composer=new EffectComposer(renderer,rt);
-composer.addPass(new RenderPass(scene,camera));const bloom=new UnrealBloomPass(new T.Vector2(256,256),.42,.55,1);composer.addPass(bloom);composer.addPass(new OutputPass());
+const rt=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:load('lite')?0:4}), composer=new EffectComposer(renderer,rt);
+composer.addPass(new RenderPass(scene,camera));
+// A single NaN or infinite pixel would be smeared over the whole screen by the bloom blur, so remove them first.
+const guard=new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:`uniform sampler2D tDiffuse;varying vec2 u;
+ float ok(float x){return (x>=0.&&x<=60.)?x:(x>60.?60.:0.);}void main(){vec4 c=texture2D(tDiffuse,u);gl_FragColor=vec4(ok(c.r),ok(c.g),ok(c.b),1.);}`});composer.addPass(guard);const bloom=new UnrealBloomPass(new T.Vector2(256,256),.42,.55,1);composer.addPass(bloom);composer.addPass(new OutputPass());
 const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},t:{value:0},blur:{value:0},tip:{value:0}},vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:`uniform sampler2D tDiffuse;uniform float t,blur,tip;varying vec2 u;
  void main(){vec2 p=u;p+=tip*vec2(sin(u.y*9.+t*3.),cos(u.x*8.+t*2.6))*.007;vec2 d=p-vec2(.5,.52);float r=dot(d,d);vec3 c=vec3(0.);float k=blur*smoothstep(.03,.4,r);vec2 ca=d*r*.005;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);for(int i=0;i<7;i++){vec2 s=p-d*k*(float(i)+j*step(.0001,k))/7.;c+=vec3(texture2D(tDiffuse,s+ca).r,texture2D(tDiffuse,s).g,texture2D(tDiffuse,s-ca).b);}c/=7.;
  float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.08);c*=1.-smoothstep(.12,.62,r)*.5;c+=(fract(sin(dot(gl_FragCoord.xy+fract(t)*91.,vec2(12.9898,78.233)))*43758.5453)-.5)*.022;gl_FragColor=vec4(c,1.);}`});composer.addPass(grade);
-let scale=min(devicePixelRatio||1,1.5),quality=2;
+let scale=load('lite')?.75:min(devicePixelRatio||1,1.5),quality=2;
 function resize(){const w=innerWidth||800,h=innerHeight||600;camera.aspect=w/h;renderer.setPixelRatio(scale);renderer.setSize(w,h,false);composer.setPixelRatio(scale);composer.setSize(w,h);const H=h*scale*.9;dust.m.uniforms.h.value=fire.m.uniforms.h.value=H}
 addEventListener('resize',resize);
 
@@ -500,7 +504,6 @@ const feed=t=>{const p=document.createElement('p');p.textContent=t;$('feed').pre
 /* ---------- race state ---------- */
 const ITEMS={cake:'Fruitcake',nog:'Eggnog',lights:'Tangled lights',globe:'Snow globe',list:'Naughty List'};
 const DIFF=[{n:'Nice',v:.9},{n:'Naughty',v:.975},{n:'Grandma',v:1.04}];
-const save=(k,v)=>{try{localStorage.setItem('fc500-'+k,v)}catch{}},load=k=>{try{return localStorage.getItem('fc500-'+k)}catch{}};
 const race={mode:'menu',sel:max(0,RACERS.findIndex(r=>r.id==load('racer'))),diff:+(load('diff')??1),time:0,count:0,me:null};
 const key={};const VMAX=47;
 function reset(c,slot){const s=-9-floor(slot/2)*7-(slot%2)*3,l=slot%2?3.2:-3.2,q=place(s,l);
@@ -646,15 +649,19 @@ function world(dt){skyU.time.value+=dt;const t=skyU.time.value,c=race.mode=='men
  if(Math.random()<dt*14){const s=pick(SMOKE);if(hypot(s.x-cp.x,s.z-cp.z)<160)dust.emit(s.x,s.y,s.z,.5+R1(.2),1.3,R1(.2),4.5,1.1,.3,.35,.46,.3,3.4)}
  dust.step(dt);fire.step(dt);grade.uniforms.t.value=t%100;grade.uniforms.blur.value=calm||race.mode=='menu'?0:clamp((c.v/VMAX-.75)*.10,0,.05)+(c.boost>0?.09:0);grade.uniforms.tip.value=!calm&&race.mode!='menu'&&c.nog>0?min(1,c.nog):0;
  if(eng&&race.mode!='menu'){const n=AC.currentTime,s=clamp(abs(c.v)/VMAX,0,1.4),f=42+s*78+(c.boost>0?22:0);eng.o.frequency.setTargetAtTime(f,n,.05);eng.o2.frequency.setTargetAtTime(f*.503,n,.05);eng.f.frequency.setTargetAtTime(240+s*900,n,.05);eng.g.gain.setTargetAtTime(.05+s*.05,n,.1);eng.nf.frequency.setTargetAtTime(500+s*1700,n,.1);eng.ng.gain.setTargetAtTime(.02+s*.07+(c.off||c.drift?.12:0)+(c.boost>0?.14:0),n,.08)}}
+// Watchdog: if effects leave the screen black on some graphics card, fall back to plain rendering.
+let plain=false,dark=0,look_=0;const eye=document.createElement('canvas').getContext('2d',{willReadFrequently:true});eye.canvas.width=16;eye.canvas.height=9;
+function draw(dt){if(plain){renderer.setRenderTarget(null);renderer.render(scene,camera)}else{composer.render(dt);if(++look_%12==0){eye.drawImage(renderer.domElement,0,0,16,9);const d=eye.getImageData(0,0,16,9).data;let m=0;for(let i=0;i<d.length;i+=4)m+=d[i]+d[i+1]+d[i+2];dark=m<144*3*6?dark+1:0;if(dark>=2)plain=true}}}
+$('view').addEventListener('webglcontextlost',e=>{e.preventDefault();save('lite',1);race.mode='lost';$('load').hidden=false;bump(0,'Your graphics card ran out of steam. Reload the page and the game will start in a lighter mode.')});
 let last=0,acc=0,fn=0,ft=0;
 function tick(now){requestAnimationFrame(tick);const raw=(now-last)/1000;last=now;const dt=clamp(raw,.001,.05);pad();
- if(race.mode!='pause'){if(race.mode!='menu'){acc=min(acc+clamp(raw,0,.12),.12);while(acc>=1/120){step(1/120);acc-=1/120}hud()}cam(dt);world(dt);music()}
- composer.render(dt);
+ if(race.mode!='pause'&&race.mode!='lost'){if(race.mode!='menu'){acc=min(acc+clamp(raw,0,.12),.12);while(acc>=1/120){step(1/120);acc-=1/120}hud()}cam(dt);world(dt);music()}
+ draw(dt);
  if(raw<.5&&!document.hidden){ft+=raw;if(++fn>=45){const a=ft/fn;fn=ft=0;tune(a)}}}
 // keep the frame rate up on slower machines
 function tune(a){if(a>1/42){if(scale>.62){scale=max(.6,scale*.84);resize()}else if(quality==2){quality=1;moon.shadow.mapSize.set(1024,1024);moon.shadow.map?.dispose();moon.shadow.map=null;scene.traverse(o=>{if(o.isInstancedMesh&&o.customDepthMaterial)o.castShadow=false})}else if(quality==1){quality=0;bloom.enabled=true;scale=.5;resize()}}}
 resize();toMenu();
-window.G={at,place,race,cars,step,world,cam,start,key,L,render:()=>composer.render(.016),camera,scene,renderer,useItem,results,RATS,SNOWMEN,GIFTS,hit,hud,setScale(s){scale=s;resize()}};
+window.G={draw,composer,guard,T,isPlain:()=>plain,at,place,race,cars,step,world,cam,start,key,L,render:()=>composer.render(.016),camera,scene,renderer,useItem,results,RATS,SNOWMEN,GIFTS,hit,hud,setScale(s){scale=s;resize()}};
 await renderer.compileAsync(scene,camera);
 $('load').hidden=true;if(!/[?&]still\b/.test(location.search))requestAnimationFrame(t=>{last=t;tick(t)});
 </script>
