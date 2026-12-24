@@ -594,7 +594,9 @@ describe("recommended training times do not read watch data", () => {
     const R: Record<string, Viewer> = {};
     for (const k of ["rod", "alex", "maya"]) R[k] = await viewerFor(rec, k);
     const seasonRow = await db.transaction((tx) => createSeason(tx, R.maya, { athleteId: rec.athletes.maya, sport: "Volleyball", teamName: "Sample Club", startsOn: D(-45), endsOn: D(30) }));
-    const practice = await db.transaction((tx) => addEvent(tx, R.maya, { seasonId: seasonRow.id, kind: "practice", repeat: "once", date: D(-1), startTime: "16:00", durationMinutes: 90 }));
+    // 1 PM: the scheduling seed books her at 6 AM, 10 AM, 4:30 PM and 6 PM depending on the weekday, and a second
+    // activity at the practice's hour would (rightly) leave the workout unmatched.
+    const practice = await db.transaction((tx) => addEvent(tx, R.maya, { seasonId: seasonRow.id, kind: "practice", repeat: "once", date: D(-1), startTime: "13:00", durationMinutes: 90 }));
     await db.transaction((tx) => addEvent(tx, R.maya, { seasonId: seasonRow.id, kind: "game", repeat: "once", date: D(3), startTime: "10:00", durationMinutes: 90 }));
     const before = await Promise.all(["alex", "maya", "rod"].map((who) => trainingRecommendations(db, R[who], rec.athletes.maya, NOW)));
     expect(before[0].recommendations.length + before[0].ruledOut.length).toBeGreaterThan(0);
@@ -605,7 +607,7 @@ describe("recommended training times do not read watch data", () => {
     if (!paired.ok) throw new Error(paired.error);
     const conn = (await authenticateDevice(db, paired.token, NOW))!;
     const out = await db.transaction((tx) =>
-      ingestWorkouts(tx, conn, { workouts: [w("R-1", D(-1), "16:05", 80, { avgHeartRate: 171, maxHeartRate: 199 }), w("R-2", TODAY, "06:30", 180, { avgHeartRate: 185 }), w("R-3", D(-2), "07:00", 240), w("R-4", D(-3), "07:00", 240), w("R-5", D(-4), "07:00", 240), w("R-6", D(-5), "07:00", 240), w("R-7", D(-6), "07:00", 240)] }, NOW),
+      ingestWorkouts(tx, conn, { workouts: [w("R-1", D(-1), "13:05", 80, { avgHeartRate: 171, maxHeartRate: 199 }), w("R-2", TODAY, "06:30", 180, { avgHeartRate: 185 }), w("R-3", D(-2), "07:00", 240), w("R-4", D(-3), "07:00", 240), w("R-5", D(-4), "07:00", 240), w("R-6", D(-5), "07:00", 240), w("R-7", D(-6), "07:00", 240)] }, NOW),
     );
     if (!out.ok) throw new Error(out.error);
     expect(out.counts.created).toBe(7);

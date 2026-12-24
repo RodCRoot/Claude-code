@@ -17,7 +17,8 @@ production:
   dashboard: service, Environment, `STAGING_BASIC_AUTH_PASSWORD`.
 - **Owner invite on first boot.** With `BOOTSTRAP_OWNER_EMAIL` set, the start script runs
   `pnpm bootstrap:owner` and prints the one-time invite link in the service log. It refuses once an
-  organization exists. Remove the variable after the owner has signed in.
+  organization exists. If the invite ran out before anyone set a password, the next start prints a
+  new link for the same owner. Remove the variable after the owner has signed in.
 - **Auto-deploy is off.** Deploy with Manual Deploy in the dashboard.
 
 The sections below are the original two-service, S3-backed procedure.

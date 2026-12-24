@@ -6,7 +6,8 @@
  *
  * Creates the organization and an owner INVITE, and prints the one-time invite link
  * (APP_URL/invite/<token>, valid 72 h). Open it to set the owner password, then enrol MFA.
- * Refuses if any organization already exists.
+ * Refuses if any organization already exists, except that an owner whose invite ran out before
+ * anyone set a password gets a new link.
  */
 import "dotenv/config";
 import { db, getPool } from "../src/db";
@@ -26,7 +27,7 @@ async function main() {
   const r = await db.transaction((tx) =>
     bootstrapOwner(tx, { orgName: arg("org"), slug: arg("slug"), email: arg("email"), displayName: arg("name") }),
   );
-  console.log(`Organization ${r.orgId} created.`);
+  console.log(r.reissued ? "The first owner invite ran out unused; here is a new one." : `Organization ${r.orgId} created.`);
   console.log(`Owner invite (shown once, valid ${r.expiresInHours} h): ${appUrl}/invite/${r.token}`);
   await getPool().end();
 }
