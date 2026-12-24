@@ -281,3 +281,12 @@ Rod said Apple Watch is by far the main device and that he has an Apple Develope
   - **Still open for Rod:** whether `com.teamworkbloomington.hubsync` is the final bundle identifier (it cannot change once the app exists at Apple); real icon artwork (the current one is a placeholder); how families get the app later (TestFlight external testing or the App Store; either needs a privacy policy address and Apple's review).
 - **Open questions for Rod:** ten, in DECISIONS.md, "Open decisions for Rod (watches and trackers, 2026-12-15)".
 
+## Checkpoint 23 — Staging updated with the calendar and watch work (2026-12-24)
+Rod approved the staging update. Staging now runs commit `0a3b86b` (Checkpoints 21 and 22).
+
+- **Applied:** the one planned Blueprint change (generated `CALENDAR_TOKEN_KEY`). Applying it also deployed the new code, so no separate deploy was needed. The three new migrations ran.
+- **Fixed first:** the first owner invite ran out on 2026-12-17 and the start script refused to print another once the organization existed. The same owner now gets a new link at the next start, only when the old one has expired and nobody in the organization has ever set a password (`reissueLapsedOwnerInvite`). On staging it printed a new link, valid until 2026-12-27 14:15 UTC, which also shows that no password had been set there before.
+- **Fixed test:** one device-matching test put a practice at 4 PM yesterday, on top of the seeded Tuesday and Thursday 4:30 PM session, so it failed on Wednesdays and Fridays. The matcher was right to leave the workout unmatched. The practice is now at 1 PM; the file passes with the clock set to each day of the week.
+- **Checks:** vitest 1916 passed and that 1 failed; after the fix its file passes 29 of 29 (the whole suite was not rerun, only that test changed). Typecheck, lint and production build clean. The browser suite was not rerun.
+- **Checked on staging:** health 200; the sign-in and watch pages ask for the gate password; the phone API answers without it (401 `unauthorized` with no token, 400 `invalid_code` for a wrong code).
+- **Rehearsed locally on an empty database in staging mode:** owner invite, watch switch on, register an adult athlete, invite that athlete, pairing code, pair, one workout accepted. The phone's part was played by hand-written requests; no iPhone has done it.
