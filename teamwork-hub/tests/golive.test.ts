@@ -391,7 +391,7 @@ describe("integrations", () => {
     expect(item(r, "integrations.hawkin").detail).toMatch(/Not connected/);
     expect(item(r, "integrations.google_calendar").detail).toMatch(/Not configured/);
     expect(item(r, "integrations.teambuildr").detail).toMatch(/No TeamBuildr export has been imported/);
-    expect(item(r, "integrations.watches").detail).toMatch(/off, so no family is asked anything.*iPhone app that would send workouts does not exist yet.*sample text/);
+    expect(item(r, "integrations.watches").detail).toMatch(/off, so no family is asked anything.*iPhone app that sends workouts is not in the App Store yet.*sample text/);
     expect(item(r, "integrations.trusted_proxy").detail).toMatch(/first address in the X-Forwarded-For header.*not a hosted deployment/);
     expect(sec.total).toBe(0);
   });
