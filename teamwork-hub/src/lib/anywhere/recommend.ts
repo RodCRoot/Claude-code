@@ -37,11 +37,12 @@ import { eventOccurrences } from "./season";
  * rules a day out or blocks a primer lift. This is still schedule data only.
  *
  * How a day is ranked inside its week, most important first:
- *   1. it has a session the athlete can book that keeps the gap from outside events
- *   2. it is a primer day (switch on)
- *   3. nothing else is on that day (a primer day is not marked down for having a practice)
- *   4. it is furthest from the other gym days of the week
- *   5. it is the earlier date
+ *   1. it has some time left to train: a day whose outside events leave none goes last
+ *   2. it has a session the athlete can book that keeps the gap from outside events
+ *   3. it is a primer day (switch on)
+ *   4. nothing else is on that day (a primer day is not marked down for having a practice)
+ *   5. it is furthest from the other gym days of the week
+ *   6. it is the earlier date
  */
 export const RECOMMENDATION_FORMULA = "training_slot_recommendation_v1" as const;
 export const RECOMMENDATION_DAYS = 14;
@@ -208,6 +209,9 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
     return parts.length ? `${parts.join(" or ").replace(/^b/, "B").replace(/^a/, "A")}${afterSchool}` : null;
   };
 
+  /** No session to book, and the gap from outside events leaves none of the hours sessions run. */
+  const noTimeLeft = (d: string): boolean => !(slotsOn.get(d) ?? []).length && windowsFor(d) === null;
+
   const reasonFor = (d: string): string => {
     const parts: string[] = [];
     const acts = activity(d);
@@ -254,8 +258,8 @@ export function recommendTrainingSlots(input: RecInput): RecResult {
           d,
           // A day with a session to book comes first, then a primer day, then a day with nothing
           // else on. A primer day takes the "nothing else on" point too, so a practice that day
-          // does not mark it down.
-          score: ((slotsOn.get(d) ?? []).length ? 4 : 0) + (primer(d) ? 2 : 0) + (primer(d) || !activity(d).length ? 1 : 0),
+          // does not mark it down. A day with no time left to train goes below every other day.
+          score: (noTimeLeft(d) ? -8 : 0) + ((slotsOn.get(d) ?? []).length ? 4 : 0) + (primer(d) ? 2 : 0) + (primer(d) || !activity(d).length ? 1 : 0),
           // Between equal days, the one furthest from other gym days, so sessions spread over the week.
           spread: gym.length ? Math.min(...gym.map((g) => Math.abs(daysBetween(g, d))), 7) : 7,
         }))

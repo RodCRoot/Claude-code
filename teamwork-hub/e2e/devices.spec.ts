@@ -60,8 +60,8 @@ test("guardian sees the connected phone, the sample consent wording and what the
   await page.goto("/anywhere/devices");
   await expect(page.getByRole("heading", { level: 1, name: "Ava's watch" })).toBeVisible();
 
-  // Honest about what exists: the phone app does not, and the wording is a sample.
-  await expect(page.getByText("The iPhone app is not available yet")).toBeVisible();
+  // Honest about what exists: the phone app is not in the App Store, and the wording is a sample.
+  await expect(page.getByText("The iPhone app is not in the App Store yet")).toBeVisible();
   const connect = page.locator("#connect");
   await expect(connect.getByRole("heading", { name: "Connect Apple Watch" })).toBeVisible();
   await expect(connect.getByText("Sample text", { exact: true })).toBeVisible();

@@ -274,6 +274,14 @@ describe("training_slot_recommendation_v1: the pure rules, one at a time", () =>
     expect(early.recommendations[0].windows).toBe("After 10:30 AM");
   });
 
+  it("a day with no time left to train ranks below any day that has some, even a primer day", () => {
+    const hours = [slot(13, "06:00", "07:00", "early"), slot(13, "18:30", "19:30", "late")];
+    const full = (n: number) => [event(n, "school_workout", "06:45", "07:30"), event(n, "practice", "15:45", "17:30")];
+    // The first week is full except day 3, which has a midday event. Day 4 is a primer day (game on day 5).
+    const r = run({ slots: hours, events: [...[0, 1, 2, 4, 6].flatMap(full), event(3, "practice", "12:00", "13:00"), event(5, "game", "10:00", "11:30")], weeklyTarget: 1, rules: { ...RULES, maxDaysInARow: 14 } });
+    expect(r.recommendations[0]).toMatchObject({ date: day(3), windows: "Before 9:00 AM or after 4:00 PM" });
+  });
+
   it("each recommendation has one plain reason line that names the next game", () => {
     const r = run({ events: [event(5, "game", "10:00", "11:30"), event(0, "practice"), event(2, "practice")], slots: everyEvening(), weeklyTarget: 2 });
     const byDate = new Map(r.recommendations.map((x) => [x.date, x.reason]));

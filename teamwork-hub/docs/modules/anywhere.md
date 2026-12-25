@@ -235,6 +235,8 @@ A named, deterministic calculation in the formula registry (`src/lib/science/for
 4. the day furthest from other gym days of that week;
 5. the earlier date.
 
+Before all of these: a day with no fitting session, whose outside events leave none of the hours sessions usually run, goes below every other day, primer days included. If it is still picked because nothing better is left, it is labelled "Tight day" instead of "Best fit that week" or "Also fits".
+
 So a primer day beats every other day of the same kind, but a primer day with no session to book ranks below any day that has one, and the hard rules above always win over a primer day. With two games on consecutive days, the day before the first is the primer day (the day between is a game day).
 
 **Primer lift label.** A recommended primer day carries the text badge "Primer lift" on the recommendation card and on the calendar, and its reason reads "Primer lift: the day before Saturday's game." A Teamwork session already booked on such a day shows the same badge; that is worked out when the calendar is read (no column on bookings), and a waitlisted booking does not get it. The label text is fixed. The owner switch "Recommend a primer lift the day before a game" (default on) turns the ranking and both badges off.
@@ -324,7 +326,7 @@ No school's real dates are in the code, the seed, the tests or these docs. The d
 
 ## 13. Watches and trackers: the receiving end
 
-Owner request (2026-12-14): connect Apple Watch first. Apple Health can only be read by an app on the athlete's iPhone, so the Hub's part is a receiving end: a page where a family agrees and gets a pairing code, an API the phone app posts workouts to, and the rules that keep one activity from being counted twice. **The iPhone app does not exist.** No real phone or watch has sent anything; every workout in tests and in the demo is made up. Fitbit, Garmin, Google Health and Samsung Health are names in the provider list and nothing more.
+Owner request (2026-12-14): connect Apple Watch first. Apple Health can only be read by an app on the athlete's iPhone, so the Hub's part is a receiving end: a page where a family agrees and gets a pairing code, an API the phone app posts workouts to, and the rules that keep one activity from being counted twice. **The iPhone app is written (`teamwork-hub-ios/`) but has never been built or installed.** No real phone or watch has sent anything; every workout in tests and in the demo is made up. Fitbit, Garmin, Google Health and Samsung Health are names in the provider list and nothing more.
 
 Code: `src/lib/anywhere/device-common.ts` (names, limits, consent wording, the owner switch), `devices.ts` (who may connect, pairing codes, tokens, disconnect, delete), `device-ingest.ts` (validation and storing), `device-match.ts` (the pure matching rule), `device-workouts.ts` (matching on the record, attach, detach, rate, read models), `device-reconcile.ts` (two hooks the after-activity check and the practice log call), `device-http.ts` and `device-route.ts` (the phone API's shared pieces). Pages: `/anywhere/devices`, `/anywhere/devices/workout/<id>`, a card on `/settings/calendar` and on `/training/anywhere/workload/<athlete>`. The phone contract is `docs/DEVICE-API.md`.
 
@@ -390,13 +392,13 @@ The rated row's source is `device`; `loadOrigin` files it under **Outside Teamwo
 - **Coach workload board**: a "Watch" mark and the watch minutes under each week that has any.
 - **Coach's athlete page**: a "Watch and tracker" card with what is connected and who agreed. Owners and admins also get "Disconnect and delete watch data" there; coaches get no button.
 - **Guardian weekly view**: the same list and totals as All activity.
-- **Honest states**: nothing connected says "No watch is connected for Ava. Nothing is being received from a watch or tracker."; the switch off says it is not turned on; the page and the settings card both say the iPhone app is not available yet.
+- **Honest states**: nothing connected says "No watch is connected for Ava. Nothing is being received from a watch or tracker."; the switch off says it is not turned on; the page and the settings card both say the iPhone app is not in the App Store yet.
 
 **Read access.** Type, times, minutes, distance and the match follow `training.read`. Average heart rate, highest heart rate and active calories follow `health.read`: for anyone without it the read models return `undefined` for those fields and the pages show a sentence instead of the columns. A guardian without health access may still connect the watch and is told what they will and will not see. Attach, detach and rate are for the people who may answer the effort question for that athlete (the athlete, staff who may log their training, a guardian of an athlete under 13), for 30 days.
 
 **The recommendation engine does not read device data.** `recommend.ts` imports nothing from the device files (a test reads its source), and a test compares the recommendations before and after a watch workout with a high heart rate is stored: identical.
 
-**Go-live readiness** has an informational line, "Watches and trackers" (`integrations.watches`): not applicable while the switch is off; needs attention while it is on and the iPhone app does not exist or the consent wording is still the sample. It never blocks.
+**Go-live readiness** has an informational line, "Watches and trackers" (`integrations.watches`): not applicable while the switch is off; needs attention while it is on and the iPhone app is not in the App Store, or the consent wording is still the sample. It never blocks.
 
 **Demo.** `scripts/seed/devices.ts` (part of `pnpm db:fresh`): turns the switch on for the demo organization, connects "Sample phone (demo)" for Ava with consent by her guardian, and sends four made-up workouts from "Sample Watch (demo)": three recorded during events on her calendar (matched) and one morning run on a day with nothing else (unmatched, not rated). All rows are flagged demo and labelled on the page. No real identifiers.
 

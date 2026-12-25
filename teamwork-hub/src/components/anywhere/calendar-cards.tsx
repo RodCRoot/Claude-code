@@ -107,7 +107,8 @@ export function RecommendationsCard({ recs, tz, firstName, isAthlete, limit, cal
               <li key={r.date} className="py-2.5 first:pt-0 last:pb-0">
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold leading-snug">
                   <span className="tabular">{longDay(r.date, tz)}</span>
-                  <Badge variant="green">{firstOfWeek.has(r.date) ? "Best fit that week" : "Also fits"}</Badge>
+                  {/* No session and no window: the day has no open time, so it is not called a fit. */}
+                  {r.sessions.length || r.windows ? <Badge variant="green">{firstOfWeek.has(r.date) ? "Best fit that week" : "Also fits"}</Badge> : <Badge variant="yellow">Tight day</Badge>}
                   {r.primer ? <Badge variant="blue">{PRIMER_LABEL}</Badge> : null}
                 </p>
                 <RecommendationBody rec={r} recs={recs} tz={tz} bookLabel={staff ? "Open" : "Book"} />

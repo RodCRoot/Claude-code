@@ -80,7 +80,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
           </Callout>
         ) : null}
         {!DEVICE_APP_AVAILABLE ? (
-          <Callout tone="warn" title="The iPhone app is not available yet">
+          <Callout tone="warn" title="The iPhone app is not in the App Store yet">
             {DEVICE_APP_NOT_AVAILABLE_TEXT}
           </Callout>
         ) : null}

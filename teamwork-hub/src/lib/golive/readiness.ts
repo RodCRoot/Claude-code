@@ -1069,7 +1069,7 @@ export async function goLiveReadiness(tx: Tx, v: Viewer, opts: { env?: GoLiveEnv
       (select count(*) from device_connections where org_id = ${orgId} and revoked_at is null and not is_demo) as live,
       (select count(*) from device_connections where org_id = ${orgId} and revoked_at is null and is_demo) as demo`);
   const watchFacts = [
-    DEVICE_APP_AVAILABLE ? null : "The iPhone app that would send workouts does not exist yet, so nothing can arrive from a real watch.",
+    DEVICE_APP_AVAILABLE ? null : "The iPhone app that sends workouts is not in the App Store yet, so only people given the test version can connect a phone.",
     DEVICE_CONSENT_IS_SAMPLE ? "The consent wording families agree to is sample text and needs a review before real families see it." : null,
   ].filter(Boolean).join(" ");
   add({
@@ -1077,7 +1077,7 @@ export async function goLiveReadiness(tx: Tx, v: Viewer, opts: { env?: GoLiveEnv
     section: "integrations",
     title: "Watches and trackers",
     status: !watchSettings.familiesMayConnect ? "na" : !DEVICE_APP_AVAILABLE || DEVICE_CONSENT_IS_SAMPLE ? "attention" : "done",
-    why: "Families can only send watch workouts once the phone app exists, and they should only be asked to agree to wording someone has reviewed.",
+    why: "Families can only send watch workouts once they can get the phone app, and they should only be asked to agree to wording someone has reviewed.",
     detail: `${watchSettings.familiesMayConnect ? "Families may connect watches and trackers: on." : "Families may connect watches and trackers: off, so no family is asked anything."} ${watchFacts} ${plural(n(watchRow.live), "phone")} connected${n(watchRow.demo) ? `, plus ${plural(n(watchRow.demo), "demo connection")}` : ""}.`,
     href: "/settings/calendar#watches",
     hrefLabel: "Calendar settings",

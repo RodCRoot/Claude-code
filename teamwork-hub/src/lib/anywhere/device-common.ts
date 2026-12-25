@@ -174,7 +174,7 @@ export const DEVICE_CONSENT_POINTS: readonly string[] = [
 
 /** The iPhone app that sends the workouts has not been built. Shown wherever a family could expect it. */
 export const DEVICE_APP_AVAILABLE = false;
-export const DEVICE_APP_NOT_AVAILABLE_TEXT = "The Teamwork iPhone app is not available yet. This page is ready for it: you can read what connecting means, and a code made here will work as soon as the app exists.";
+export const DEVICE_APP_NOT_AVAILABLE_TEXT = "The Teamwork iPhone app is not in the App Store yet. The gym will say when families can get it. If the gym has given you the test version, a code made here works with it.";
 
 // ---------------------------------------------------------------------------
 // Owner switch (organizations.settings.anywhereDevices)

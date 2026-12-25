@@ -7,7 +7,7 @@ import { Callout, Card, CardBody, CardHeader, Field, Input, NotConfigured, PageH
 import { PRIMER_LABEL } from "@/lib/anywhere/recommend";
 import { calendarLinksConfigured } from "@/lib/anywhere/calendar-links";
 import { calendarSettingsOf } from "@/lib/anywhere/calendar-settings";
-import { DEVICE_APP_AVAILABLE, DEVICE_APP_NOT_AVAILABLE_TEXT, DEVICE_CONSENT_IS_SAMPLE, deviceSettingsOf } from "@/lib/anywhere/device-common";
+import { DEVICE_APP_AVAILABLE, DEVICE_CONSENT_IS_SAMPLE, deviceSettingsOf } from "@/lib/anywhere/device-common";
 import { getOrg, requireCap } from "@/lib/auth/viewer";
 
 export const metadata = { title: "Calendar settings" };
@@ -81,7 +81,7 @@ export default async function CalendarSettingsPage() {
               </Link>
               .
             </p>
-            <p className="text-xs text-ink-3">Order inside a week: a day with a session to book, then a primer day, then a day with nothing else on, then the day furthest from other gym days. Formula: training_slot_recommendation_v1.</p>
+            <p className="text-xs text-ink-3">Order inside a week: a day with a session to book, then a primer day, then a day with nothing else on, then the day furthest from other gym days. A day whose other activity leaves no open time goes last. Formula: training_slot_recommendation_v1.</p>
           </CardBody>
         </Card>
 
@@ -145,8 +145,8 @@ export default async function CalendarSettingsPage() {
         <CardBody className="space-y-4">
           <p className="text-sm text-ink-2">Workouts recorded by a family&apos;s own watch, sent to the Hub by a phone app. Off until you turn it on.</p>
           {!DEVICE_APP_AVAILABLE ? (
-            <Callout tone="warn" title="The phone app does not exist yet">
-              {DEVICE_APP_NOT_AVAILABLE_TEXT} Turning this on today lets a family read the consent wording and make a pairing code, and nothing more.
+            <Callout tone="warn" title="The phone app is not in the App Store yet">
+              Only people you give the test version to can connect a phone. Anyone else can read the consent wording and make a pairing code, and nothing more.
             </Callout>
           ) : null}
           {DEVICE_CONSENT_IS_SAMPLE ? (

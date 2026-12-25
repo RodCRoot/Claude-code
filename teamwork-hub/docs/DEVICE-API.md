@@ -2,7 +2,7 @@
 
 This is the contract between a phone app and Teamwork Hub for watch and tracker workouts. It is
 written so the iPhone app can be built without reading the Hub's code. The Hub's side is built and
-tested; **the iPhone app does not exist yet**, so nothing here has been exercised by a real phone or
+tested; **the iPhone app is written (`teamwork-hub-ios/`) but has never been built or installed**, so nothing here has been exercised by a real phone or
 a real watch.
 
 Code: `src/app/api/devices/*/route.ts`, `src/lib/anywhere/device-http.ts`, `devices.ts`,
