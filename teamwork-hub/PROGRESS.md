@@ -292,7 +292,7 @@ Rod approved the staging update. Staging now runs commit `0a3b86b` (Checkpoints 
 - **Rehearsed locally on an empty database in staging mode:** owner invite, watch switch on, register an adult athlete, invite that athlete, pairing code, pair, one workout accepted. The phone's part was played by hand-written requests; no iPhone has done it.
 
 ## Checkpoint 24 — Tight days and watch wording (2026-12-25)
-Not on staging yet (staging runs `0a3b86b`); the change needs no migration and no new setting.
+On staging since 2026-12-26 04:06 UTC (commit `f3fdb0d`, approved by Rod); no migration and no new setting.
 
 - **Recommended times:** a day whose outside events leave no open time could still be picked first and labelled "Best fit that week". Such a day now ranks below every other day, primer days included, and is labelled "Tight day" if it is still picked. The new test fails without the change.
 - **Watch wording:** the family page, the owner setting, go-live readiness and the docs said the iPhone app does not exist. They now say it is not in the App Store yet and that a code works with the test version.
