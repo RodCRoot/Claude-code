@@ -7,6 +7,12 @@
     "production": {
       "distribution": "store",
       "autoIncrement": true
+    },
+    "simulator": {
+      "ios": {
+        "simulator": true
+      },
+      "distribution": "internal"
     }
   },
   "submit": {
