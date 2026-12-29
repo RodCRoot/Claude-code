@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""Teamwork weekly athlete database.  Python 3.9+, nothing to install.
+
+    python3 teamwork_sync.py --init      make the private data folder and templates (once)
+    python3 teamwork_sync.py             weekly run
+
+What a run does
+  1. Reads every CSV in the inbox (TeamBuildr, ZenPlanner, Hawkin, typed-in results) and, when a key
+     is set, pulls new jumps straight from Hawkin Cloud.
+  2. Stores raw rows in teamwork.db. Running twice never makes duplicates.
+  3. Matches names to your roster. Exact name, listed alias or ZenPlanner ID only. Anything else goes
+     to review.csv for a person to sort out. Names are never guessed.
+  4. Writes out/dashboard.html (open it), out/athletes.json, and two CSVs for the Teamwork Hub.
+
+The data folder holds minors' records. It lives outside this code folder and is never uploaded.
+"""
+import argparse, csv, json, os, re, sqlite3, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+try:
+    from zoneinfo import ZoneInfo
+    TZ = ZoneInfo("America/Indiana/Indianapolis")
+except Exception:                                   # Windows without tzdata: use the computer's own zone
+    TZ = None
+
+HERE = Path(__file__).resolve().parent
+KG_LB, N_PER_KG = 2.2046226218, 9.80665
+
+# ---- Things you may need to edit ------------------------------------------------------------------
+# Exercise names in TeamBuildr -> dashboard lift. SKIP words keep variations from counting as the main lift.
+LIFTS = [("frontsquat", r"\bfront squat"), ("gobletsquat", r"\bgoblet squat"), ("backsquat", r"\b(back|barbell) squat|^squat$"),
+         ("trapbar", r"\b(trap|hex) ?bar (dead ?lift|dl)"), ("bench", r"\bbench press|^bench$")]
+SKIP = r"incline|decline|dumb|\bdb\b|split|single|\b1 ?arm|close|floor|band|chain|pin|jump|tempo|iso|eccentric|box|pause|partial"
+# Hawkin labels, first match wins. Compared without spaces, case or punctuation.
+HAWKIN = {
+    "height_m": ["Jump Height(m)"], "height_in": ["Jump Height(in)"], "height_cm": ["Jump Height(cm)"],
+    "rsimod": ["mRSI", "mRSI(m/s)", "RSI-modified(m/s)", "RSI-modified", "RSImod"],
+    "takeoff": ["Time To Takeoff(s)", "Time to Takeoff"],
+    "braking": ["Braking Net Impulse(N.s)", "Braking Impulse(N.s)", "Eccentric Braking Impulse(N.s)"],
+    "asym": ["L|R Avg. Braking Force(%)", "L|R Braking Impulse Index(%)", "L|R Avg. Propulsive Force(%)", "L|R Propulsive Impulse Index(%)"],
+    "bw_lb": ["Body Weight(lb)"], "bw_kg": ["Body Weight(kg)"], "bw_n": ["System Weight(N)", "Body Weight(N)"],
+}
+CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
+TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean"} | {k for k, _ in LIFTS}
+UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
+ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "groups", "coach", "member_since", "phase", "next_test",
+               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_broad", "goal_weight", "membership", "waiver", "jump_protocol", "notes", "parent_note", "active"]
+RESULT_COLS = ["athlete_id", "athlete", "date", "test", "value", "weight", "reps", "t10", "t25", "run10", "run25", "start", "timing", "review"]
+# ---------------------------------------------------------------------------------------------------
+
+squash = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+today = lambda: datetime.now(TZ).date()
+
+def name_key(s):
+    s = str(s or "")
+    if s.count(",") == 1:
+        last, first = s.split(",")
+        s = f"{first} {last}"
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9 ]", "", s.replace("-", " ")).split())
+
+def num(v):
+    m = re.fullmatch(r"\s*'?\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*[a-z%/]*\s*", str(v if v is not None else "").replace(",", ""), re.I)
+    return float(m[1]) if m else None
+
+def day(v):
+    v = str(v or "").strip()
+    for text in (v, v[:10], v.split(" ")[0]):
+        for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%b %d, %Y", "%B %d, %Y"):
+            try:
+                return datetime.strptime(text, fmt).date().isoformat()
+            except ValueError:
+                pass
+    return None
+
+def pick(row, *names):
+    for n in names:
+        if row.get(squash(n)) not in (None, ""):
+            return str(row[squash(n)]).strip()
+    return ""
+
+def read_csv(path):
+    with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
+        for i, row in enumerate(csv.DictReader(fh), 2):
+            yield i, {squash(k): v for k, v in row.items() if k}
+
+
+class Sync:
+    def __init__(self, folder):
+        self.dir = Path(folder).expanduser().resolve()
+        self.db = sqlite3.connect(self.dir / "teamwork.db")
+        self.db.executescript("""
+          create table if not exists raw(source text, key text, person text, person_id text, date text, kind text, data text, primary key(source, key));
+          create table if not exists meta(k text primary key, v text);""")
+        self.review, self.errors, self.counts, self.unmapped, self.metric_labels = [], [], {}, {}, set()
+
+    def put(self, source, key, person, person_id, d, kind, data):
+        self.db.execute("insert or replace into raw values(?,?,?,?,?,?,?)", (source, "|".join(map(str, key)), person, person_id or "", d, kind, json.dumps(data)))
+        self.counts[source] = self.counts.get(source, 0) + 1
+
+    def flag(self, source, who, d, what, fix):
+        self.review.append((source, who, d or "", what, fix))
+
+    # ---------------------------------------------------------------- inbox files
+    def inbox(self):
+        """Files are recognised by their column headings, so the file name does not matter."""
+        for path in sorted((self.dir / "inbox").rglob("*.csv")):
+            with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
+                cols = {squash(c) for c in next(csv.reader(fh), [])}
+            reader = (self.typed if {"athlete", "test", "date"} <= cols else
+                      self.hawkin_csv if {"testid", "testtype", "timestamp"} <= cols else
+                      self.maxes if {"athlete", "exercise", "max"} <= cols else
+                      self.log if {"athlete", "exercise", "reps", "weight"} <= cols else
+                      self.questions if {"athlete", "question", "response"} <= cols else
+                      self.zen_grid if {"firstname", "lastname", "att"} <= cols else
+                      self.zen_simple if {"name", "date", "status"} <= cols else None)
+            if not reader:
+                self.flag("inbox", path.name, "", "Column headings not recognised, file skipped", "Export it again, or ask for a new reader to be added")
+                continue
+            try:
+                reader(path)
+            except Exception as e:
+                self.errors.append(f"{path.name}: {e}")
+
+    def bad_row(self, path, line, who, what):
+        self.flag(path.name, who, "", f"Row {line}: {what}", "Fix the row and run again")
+
+    def lift(self, exercise):
+        if not re.search(SKIP, exercise, re.I):
+            for lift, pattern in LIFTS:
+                if re.search(pattern, exercise.strip(), re.I):
+                    return lift
+        self.unmapped[exercise] = self.unmapped.get(exercise, 0) + 1
+
+    def maxes(self, path):
+        for line, r in read_csv(path):
+            who, ex, d, v = pick(r, "Athlete"), pick(r, "Exercise"), day(pick(r, "Date")), num(pick(r, "Max"))
+            lift = self.lift(ex)
+            if not lift:
+                continue
+            if not d or not v or v <= 0:
+                self.bad_row(path, line, who, "date or max is missing or not a number"); continue
+            if pick(r, "Unit").lower().startswith("k"):
+                v *= KG_LB
+            est = bool(re.search(r"est|calc|proj", pick(r, "Type"), re.I))
+            self.put("teambuildr_max", (name_key(who), lift, d, est), who, "", d, "lift", {"test": lift, "weight": round(v, 1), "reps": 1, "estimated": est})
+
+    def log(self, path):
+        seen = {}
+        for line, r in read_csv(path):
+            who, ex, d = pick(r, "Athlete"), pick(r, "Exercise"), day(pick(r, "Date"))
+            lift, w, reps = self.lift(ex), num(pick(r, "Weight")), num(pick(r, "Reps"))
+            if not lift or not w or not reps:                       # other lifts, bodyweight or skipped sets
+                continue
+            if not d or reps != int(reps) or not 1 <= reps <= 20 or w <= 0:
+                self.bad_row(path, line, who, f"cannot use {ex} {pick(r, 'Weight')} x {pick(r, 'Reps')}"); continue
+            if pick(r, "Unit").lower().startswith("k"):
+                w *= KG_LB
+            base = (name_key(who), d, squash(pick(r, "Workout")), squash(ex))
+            seen[base] = seen.get(base, 0) + 1
+            self.put("teambuildr_log", base + (pick(r, "Set") or f"n{seen[base]}",), who, "", d, "lift", {"test": lift, "weight": round(w, 1), "reps": int(reps)})
+
+    def questions(self, path):
+        for line, r in read_csv(path):
+            who, d, q, v = pick(r, "Athlete"), day(pick(r, "Date")), pick(r, "Question"), num(pick(r, "Response"))
+            low = q.lower()
+            field = ("weight" if re.search(r"body ?weight|weigh", low) else "soreness" if "sore" in low else "strain" if "strain" in low else
+                     "recovery" if re.search(r"recover|readiness", low) else "sleep" if "sleep" in low and re.search(r"hour|hrs|how (long|much)", low) else None)
+            if not field:
+                continue
+            if not d or v is None:
+                self.bad_row(path, line, who, f"no number in the answer to \"{q}\""); continue
+            five, ten = re.search(r"(1|0) ?(-|to) ?5\b|/ ?5\b", low), re.search(r"(1|0) ?(-|to) ?10\b|/ ?10\b", low)
+            if field == "soreness" and five: v *= 2                 # dashboard shows soreness out of 10
+            if field == "recovery" and ten: v *= 10                 # and recovery as a percent
+            if field == "recovery" and five: v *= 20
+            top = {"sleep": 16, "soreness": 10, "strain": 21, "recovery": 100, "weight": 450}[field]
+            if not 0 <= v <= top or (field == "recovery" and v <= 10 and not (five or ten)):
+                self.bad_row(path, line, who, f"\"{q}\" = {v:g} does not fit the expected scale"); continue
+            self.put("teambuildr_checkin", (name_key(who), d, field), who, "", d, "body" if field == "weight" else "recovery", {field: v})
+
+    def visit(self, who, zid, d, t, session, status):
+        if status != "attended" and d >= today().isoformat():       # not over yet, so nobody has missed it
+            return
+        if status == "attended" and re.search(r"make ?-?up", session, re.I):
+            status = "makeup"
+        self.put("zenplanner", (zid or name_key(who), d, t, squash(session)), who, zid, d, "attendance", {"status": status, "time": t, "session": session})
+
+    def zen_grid(self, path):
+        for line, r in read_csv(path):
+            who, d = f"{pick(r, 'First Name')} {pick(r, 'Last Name')}", day(pick(r, "Date"))
+            yes = lambda c: pick(r, c).lower() in ("yes", "y", "true", "1", "x")
+            if not d:
+                self.bad_row(path, line, who, "date not readable"); continue
+            status = "attended" if yes("Att.") else "excused" if yes("Canceled") else "missed" if yes("Rsvp") else None
+            if status:
+                self.visit(who, pick(r, "Bar Code", "Member ID"), d, pick(r, "Time"), pick(r, "Session Type", "Program"), status)
+
+    def zen_simple(self, path):
+        for line, r in read_csv(path):
+            who, d, s = pick(r, "Name"), day(pick(r, "Date")), squash(pick(r, "Status"))
+            status = ("excused" if re.search("cancel|excused", s) else "missed" if re.search("noshow|absent|missed", s) else
+                      "makeup" if "makeup" in s else "attended" if re.search("attend|present|checkedin|signedin", s) else None)
+            if not d or not status:
+                self.bad_row(path, line, who, f"date or status \"{pick(r, 'Status')}\" not recognised"); continue
+            self.visit(who, pick(r, "Member ID", "Bar Code"), d, pick(r, "Time"), pick(r, "Class"), status)
+
+    def typed(self, path):
+        """tests.csv kept by hand, and the file from the dashboard's "Download results" button."""
+        for line, r in read_csv(path):
+            who, d, test, review = pick(r, "athlete"), day(pick(r, "date")), pick(r, "test").lower(), pick(r, "review").lower()
+            if not (who or d or test):
+                continue
+            n = {k: num(pick(r, k)) for k in ("value", "weight", "reps", "t10", "t25")}
+            need = ("t10", "t25") if test == "splits" else ("weight", "reps") if test in dict(LIFTS) else ("value",)
+            if test not in TESTS or not d or any(n[k] is None for k in need) or d > today().isoformat():
+                self.bad_row(path, line, who, "test name, date or number not usable"); continue
+            data = {"test": test, **{k: n[k] for k in need}}
+            if "reps" in data: data["reps"] = int(data["reps"])
+            if test == "splits":
+                data.update({k: pick(r, k) for k in ("run10", "run25", "start", "timing")})
+                data["timing"] = data["timing"] or "hand"           # not stated: do not claim electronic
+            if review in ("accept", "hold", "discard"): data["review"] = review
+            kind = "body" if test in ("weight", "lean") else "lift" if "reps" in data else "test"
+            if kind == "body": data = {test: data["value"]}
+            self.put("typed", (pick(r, "athlete_id") or name_key(who), test, d, *(n[k] for k in need)), who, pick(r, "athlete_id"), d, kind, data)
+
+    # ---------------------------------------------------------------- Hawkin
+    def jump(self, tid, who, d, m):
+        """m = {squashed label: value}. Keeps one row per jump; the best jump of the day is chosen later."""
+        self.metric_labels |= {k for k in m if re.search("jumpheight|rsi|takeoff|braking|^lr|weight", k)}
+        g = {k: next((num(m[squash(c)]) for c in cands if num(m.get(squash(c))) is not None), None) for k, cands in HAWKIN.items()}
+        inches = g["height_in"] or (g["height_m"] or (g["height_cm"] or 0) / 100) / 0.0254
+        lb = g["bw_lb"] or (g["bw_kg"] or (g["bw_n"] or 0) / N_PER_KG) * KG_LB
+        if inches:
+            out = {"vertical": round(inches, 1), "rsimod": g["rsimod"], "takeoff": g["takeoff"], "braking": g["braking"], "asym": g["asym"], "weight": round(lb, 1) or None}
+            self.put("hawkin", (tid,), who, "", d, "jump", {k: round(v, 3) for k, v in out.items() if v is not None})
+
+    def hawkin_csv(self, path):
+        for line, r in read_csv(path):
+            if pick(r, "Trial").lower().startswith("av") or not re.search(r"counter ?movement|\bcmj\b", pick(r, "Test Type"), re.I):
+                continue
+            stamp = pick(r, "Timestamp")
+            d = datetime.fromtimestamp(float(stamp), TZ).date().isoformat() if re.fullmatch(r"\d{10}(\.\d+)?", stamp) else day(stamp.replace("T", " "))
+            if not d or not pick(r, "Test ID"):
+                self.bad_row(path, line, pick(r, "Athlete"), "date or test ID missing"); continue
+            self.jump(f"{pick(r, 'Test ID')}" + (f"-{pick(r, 'Trial')}" if pick(r, "Trial") else ""), pick(r, "Athlete"), d, r)
+
+    def hawkin_api(self, key, base, days_back):
+        def get(url, token):
+            for attempt in range(4):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "athlete-sync"}), timeout=60) as res:
+                        return json.load(res)
+                except urllib.error.HTTPError as e:
+                    if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                        raise RuntimeError(f"Hawkin answered {e.code}" + (". Check the key." if e.code in (401, 403) else "")) from None
+                except urllib.error.URLError as e:
+                    if attempt == 3: raise RuntimeError(f"Hawkin not reachable ({e.reason})") from None
+                time.sleep(2 ** attempt)
+        started, token = int(time.time()), get(f"{base}/token", key)["access_token"]
+        last = self.db.execute("select v from meta where k='hawkin_sync'").fetchone()
+        if last:                                                    # weekly: everything changed since last time, with a one-day overlap
+            windows = [{"syncFrom": int(last[0]) - 86400}]
+        else:                                                       # first run: history in 30-day pieces
+            begin = started - days_back * 86400
+            windows = [{"from": a, "to": min(a + 30 * 86400, started)} for a in range(begin, started, 30 * 86400)]
+        for w in windows:
+            cursor = None
+            while True:
+                q = {**w, "paginate": "true", **({"cursor": cursor} if cursor else {})}
+                page = get(f"{base}/v1?{urllib.parse.urlencode(q)}", token)
+                for t in page.get("data", []):
+                    kind = t.get("testType") or {}
+                    if kind.get("id") != CMJ_TYPE_ID and "countermovement" not in str(kind.get("name")).lower():
+                        continue
+                    if t.get("active") is False:                    # deleted in Hawkin, so remove it here too
+                        self.db.execute("delete from raw where source='hawkin' and key=?", (str(t["id"]),)); continue
+                    d = datetime.fromtimestamp(t["timestamp"], TZ).date().isoformat()
+                    self.jump(str(t["id"]), (t.get("athlete") or {}).get("name", ""), d, {squash(k): v for k, v in t.items() if not isinstance(v, (dict, list))})
+                cursor = page.get("nextCursor")
+                if not page.get("hasMore") or not cursor:
+                    break
+        self.db.execute("insert or replace into meta values('hawkin_sync',?)", (str(started),))
+
+    # ---------------------------------------------------------------- roster and matching
+    def roster(self):
+        people, keys, ids = {}, {}, {}
+        for line, r in read_csv(self.dir / "athletes.csv"):
+            name = pick(r, "name")
+            if not name or pick(r, "active").lower() in ("no", "n", "false", "0"):
+                continue
+            aid = re.sub(r"\s+", "-", name_key(name))
+            if aid in people:
+                self.flag("athletes.csv", name, "", f"Row {line}: two active athletes have this name", "Add a middle initial to one, and set aliases or zenplanner_id"); continue
+            born, age = day(pick(r, "birth_date")), num(pick(r, "age"))
+            if born:
+                b, t = date.fromisoformat(born), today()
+                age = t.year - b.year - ((t.month, t.day) < (b.month, b.day))
+            sex = pick(r, "sex")[:1].upper()
+            if age is None or sex not in ("M", "F"):
+                self.flag("athletes.csv", name, "", "Age (or birth_date) and sex are needed for benchmarks", "Fill in the roster row"); continue
+            goals = {k: num(pick(r, c)) for k, c in (("sprint40", "goal_40"), ("sprint10", "goal_10"), ("sprint25", "goal_25"), ("vertical", "goal_vertical"), ("broad", "goal_broad"), ("weight", "goal_weight"))}
+            people[aid] = {"id": aid, "name": name, "age": int(age), "sex": sex, "sport": pick(r, "sport") or "Not set", "position": pick(r, "position"), "school": pick(r, "school"),
+                           "group": [g.strip() for g in pick(r, "groups").split(";") if g.strip()], "coach": pick(r, "coach"), "memberSince": day(pick(r, "member_since")), "phase": pick(r, "phase"), "nextTest": day(pick(r, "next_test")),
+                           "goals": {k: v for k, v in goals.items() if v is not None}, "membership": {"status": pick(r, "membership").lower(), "waiver": pick(r, "waiver").lower()},
+                           "notes": pick(r, "notes"), "parentNote": pick(r, "parent_note"), "tests": {}, "attendance": [], "recovery": [], "body": []}
+            if pick(r, "jump_protocol"): people[aid]["jumpProtocol"] = pick(r, "jump_protocol")
+            for n in [name, *pick(r, "aliases").split(";")]:
+                if name_key(n): keys.setdefault(name_key(n), set()).add(aid)
+            if pick(r, "zenplanner_id"): ids.setdefault(pick(r, "zenplanner_id"), set()).add(aid)
+        self.zen_ids = {next(iter(v)): k for k, v in ids.items() if len(v) == 1}
+        return people, keys, ids
+
+    def build(self):
+        people, keys, ids = self.roster()
+        lost, rows = {}, {}
+        for source, person, pid, d, kind, data in self.db.execute("select source, person, person_id, date, kind, data from raw where date <= ? order by date", (today().isoformat(),)):
+            hits = ids.get(pid) or ({pid} & set(people) if source == "typed" else set()) or keys.get(name_key(person), set())
+            aid = next(iter(hits)) if len(hits) == 1 else None
+            if aid and source == "zenplanner" and pid and self.zen_ids.get(aid, pid) != pid:
+                aid = None                                          # same name, different ZenPlanner person
+            if aid: rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
+            else:
+                k = (source, person, "Name matches more than one athlete" if len(hits) > 1 else "Name or ID not matched to the roster")
+                n, latest = lost.get(k, (0, "")); lost[k] = (n + 1, max(latest, d))
+        for (source, person, why), (n, latest) in sorted(lost.items()):
+            self.flag(source, person, latest, f"{why} ({n} rows held back)", "Add to athletes.csv, or add this spelling to the athlete's aliases")
+        for aid, a in people.items():
+            self.fill(a, rows.get(aid, []))
+        for ex, n in sorted(self.unmapped.items(), key=lambda x: -x[1]):
+            self.flag("teambuildr", "", "", f"Exercise \"{ex}\" is not tracked ({n} rows)", "Fine to ignore. To track it, add it to LIFTS")
+        if self.metric_labels:
+            for field in ("rsimod", "takeoff", "braking", "asym"):
+                if not {squash(c) for c in HAWKIN[field]} & self.metric_labels:
+                    self.flag("hawkin", "", "", f"No column found for {field}. Labels seen: {', '.join(sorted(self.metric_labels))}", "Add the right label to HAWKIN")
+        return list(people.values())
+
+    def fill(self, a, rows):
+        tests, lifts, jumps, visits, rec, body, calls = {}, {}, {}, {}, {}, {}, {}
+        for source, d, kind, v in rows:
+            if kind == "jump":
+                if v["vertical"] > jumps.get(d, {"vertical": 0})["vertical"]: jumps[d] = v
+            elif kind == "attendance":                              # one mark per day; being there wins
+                rank = ["excused", "missed", "makeup", "attended"]
+                if d not in visits or rank.index(v["status"]) > rank.index(visits[d]): visits[d] = v["status"]
+            elif kind == "recovery": rec.setdefault(d, {}).update(v)
+            elif kind == "body": body.setdefault(d, {}).update(v)
+            else:
+                v = dict(v); test = v.pop("test"); review = v.pop("review", None)
+                mark = tuple(v.get(k) for k in ("value", "weight", "reps", "t10", "t25"))
+                if review: calls[(test, d, mark)] = review
+                (lifts if kind == "lift" else tests).setdefault(test, {}).setdefault(d, {})[mark] = {"date": d, **v, "typed": source == "typed"}
+        for d, j in jumps.items():
+            for k in ("vertical", "rsimod", "takeoff", "braking", "asym"):
+                if k in j: tests.setdefault(k, {}).setdefault(d, {})[(j[k], None, None, None, None)] = {"date": d, "value": j[k]}
+            if "weight" in j: body.setdefault(d, {}).setdefault("weight", j["weight"])
+        for lift, days in lifts.items():                            # best set of the day; sets over 10 reps only when that is all there is
+            for d, sets in days.items():
+                live = {m: s for m, s in sets.items() if calls.get((lift, d, m)) != "discard"}
+                real = [s for s in live.values() if not s.get("estimated")] or list(live.values())
+                pool = [s for s in real if s["reps"] <= 10 or s["typed"]] or real
+                if pool:
+                    top = max(pool, key=lambda s: s["weight"] * (1 if s["reps"] == 1 else 1 + s["reps"] / 30))
+                    tests.setdefault(lift, {})[d] = {(None, top["weight"], top["reps"], None, None): top}
+        for test, days in tests.items():
+            out = []
+            for d in sorted(days):
+                for mark, row in days[d].items():
+                    call = calls.get((test, d, mark))
+                    if call == "discard": continue
+                    row = {k: x for k, x in row.items() if k != "typed" and x not in (False, None)}
+                    if call == "accept": row["verified"] = True
+                    if call == "hold": row["hold"] = True
+                    out.append(row)
+            if out: a["tests"][test] = out
+        a["attendance"] = [{"date": d, "status": s} for d, s in sorted(visits.items())]
+        a["recovery"] = [{"date": d, **{k: v.get(k) for k in ("sleep", "recovery", "soreness", "strain")}} for d, v in sorted(rec.items())]
+        a["body"] = [{"date": d, "weight": v.get("weight"), "lean": v.get("lean")} for d, v in sorted(body.items())]
+
+    # ---------------------------------------------------------------- outputs
+    def write(self, athletes):
+        out = self.dir / "out"; out.mkdir(exist_ok=True)
+        def save(name, text):                                       # write beside, then swap, so a crash never leaves half a file
+            tmp = out / (name + ".tmp"); tmp.write_text(text, encoding="utf-8"); os.replace(tmp, out / name)
+        def table(name, head, rows):
+            import io
+            safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+@-" and num(v) is None and v else v
+            buf = io.StringIO(); w = csv.writer(buf, lineterminator="\n"); w.writerow(head); w.writerows([[safe(x) for x in r] for r in rows]); save(name, buf.getvalue())
+        # Clean tables for anyone who wants to query the database directly
+        self.db.executescript("""drop table if exists athletes; drop table if exists results; drop table if exists attendance;
+          create table athletes(id text primary key, name text, age int, sex text, sport text, coach text, groups text);
+          create table results(athlete_id text, date text, metric text, value real, unit text, detail text);
+          create table attendance(athlete_id text, date text, status text);""")
+        hub, visits = [], []
+        for a in athletes:
+            self.db.execute("insert into athletes values(?,?,?,?,?,?,?)", (a["id"], a["name"], a["age"], a["sex"], a["sport"], a["coach"], ";".join(a["group"])))
+            facts = []
+            for test, rows in a["tests"].items():
+                for r in rows:
+                    if r.get("hold"): continue
+                    if test == "splits": facts += [(r["date"], "sprint10", r["t10"], "s", "split"), (r["date"], "sprint25", r["t25"], "s", "split")]
+                    elif "reps" in r: facts.append((r["date"], test + "_est_1rm", round(r["weight"] * (1 if r["reps"] == 1 else 1 + r["reps"] / 30), 1), "lb", "TeamBuildr estimate" if r.get("estimated") else f"{r['weight']:g} x {r['reps']}"))
+                    else: facts.append((r["date"], test, r["value"], UNITS.get(test, ""), ""))
+            facts += [(b["date"], k, b[f], "lb", "") for b in a["body"] for k, f in (("bodyweight", "weight"), ("lean_mass", "lean")) if b[f] is not None]
+            facts += [(r["date"], k, r[k], u, "") for r in a["recovery"] for k, u in (("sleep", "h"), ("recovery", "%"), ("soreness", "/10"), ("strain", "/21")) if r[k] is not None]
+            self.db.executemany("insert into results values(?,?,?,?,?,?)", [(a["id"], *f) for f in facts])
+            self.db.executemany("insert into attendance values(?,?,?)", [(a["id"], v["date"], v["status"]) for v in a["attendance"]])
+            hub += [(f"{a['id']}|{m}|{d}|{v}", a["id"], a["name"], m, v, u, d) for d, m, v, u, _ in sorted(facts)]
+            visits += [(a["name"], self.zen_ids.get(a["id"], ""), v["date"], "", "", {"attended": "Attended", "makeup": "Attended", "missed": "No Show", "excused": "Canceled"}[v["status"]]) for v in a["attendance"]]
+        table("hub_metrics.csv", ["record_id", "athlete_id", "athlete_name", "metric", "value", "unit", "recorded_at"], hub)
+        table("hub_attendance.csv", ["Name", "Member ID", "Date", "Time", "Class", "Status"], visits)
+        table("review.csv", ["source", "who", "date", "problem", "what to do"], self.review)
+        keep = (today() - timedelta(days=120)).isoformat()          # the page needs recent days only; the database keeps everything
+        slim = [{**a, "attendance": [v for v in a["attendance"] if v["date"] >= keep], "recovery": [v for v in a["recovery"] if v["date"] >= keep]} for a in athletes]
+        blob = json.dumps({"generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "athletes": slim}, indent=1, ensure_ascii=False)
+        save("athletes.json", blob)
+        page, slot = (HERE.parent / "index.html").read_text(encoding="utf-8"), '<script type="application/json" id="synced-data">'
+        if page.count(slot) != 1: raise RuntimeError("index.html has no synced-data slot")
+        save("dashboard.html", page.replace(slot, slot + blob.replace("<", "\\u003c")))
+
+
+def init(folder):
+    root = Path(folder).expanduser(); (root / "inbox").mkdir(parents=True, exist_ok=True); os.chmod(root, 0o700)
+    for name, cols in (("athletes.csv", ROSTER_COLS), ("inbox/tests.csv", RESULT_COLS)):
+        if not (root / name).exists():
+            (root / name).write_text(",".join(cols) + "\n", encoding="utf-8")
+    print(f"Ready: {root}\n1. Fill in athletes.csv\n2. Drop exports in inbox\n3. Run this again without --init")
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Teamwork weekly athlete database")
+    p.add_argument("--data", default=os.environ.get("TEAMWORK_DATA", "~/teamwork-data"), help="private data folder (default ~/teamwork-data)")
+    p.add_argument("--init", action="store_true", help="create the folder and templates")
+    p.add_argument("--no-hawkin", action="store_true", help="skip the Hawkin Cloud pull")
+    p.add_argument("--hawkin-days", type=int, default=730, help="history to load on the first Hawkin pull")
+    o = p.parse_args(argv)
+    folder = Path(o.data).expanduser().resolve()
+    if HERE.parents[1] == folder or HERE.parents[1] in folder.parents:
+        print("Stopped: keep athlete data outside the code folder, because that folder is on public GitHub."); return 2
+    if o.init: init(folder); return 0
+    if not (folder / "athletes.csv").exists():
+        print(f"No athletes.csv in {folder}. Run with --init first."); return 2
+    s = Sync(folder); s.inbox(); s.db.commit()
+    key = os.environ.get("HAWKIN_REFRESH_TOKEN")
+    if key and not o.no_hawkin:
+        try:
+            s.hawkin_api(key, os.environ.get("HAWKIN_API_BASE", "https://cloud.hawkindynamics.com/api").rstrip("/"), o.hawkin_days); s.db.commit()
+        except Exception as e:
+            s.db.rollback(); s.errors.append(f"Hawkin: {e}")
+    elif not o.no_hawkin:
+        print("Hawkin Cloud skipped: HAWKIN_REFRESH_TOKEN is not set. CSV exports still work.")
+    athletes = s.build()
+    if not athletes:
+        print("No usable athletes in athletes.csv, so the last dashboard was left alone."); return 1
+    s.write(athletes); s.db.commit()
+    print(f"{len(athletes)} athletes. Rows read: " + (", ".join(f"{k} {v}" for k, v in sorted(s.counts.items())) or "none") + f". To review: {len(s.review)}.")
+    s.db.close()
+    print(f"Open {folder / 'out' / 'dashboard.html'}")
+    for e in s.errors: print("PROBLEM:", e)
+    return 1 if s.errors else 0
+
+if __name__ == "__main__":
+    sys.exit(main())

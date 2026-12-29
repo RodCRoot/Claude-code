@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teamwork Athlete Dashboard</title>
+<script>
+/* =====================================================================================
+   TEAMWORK ATHLETE DASHBOARD : DATA
+   Everything on screen is calculated from the data in this first <script>. Edit it, save,
+   refresh. There are four parts:
+     1. ATHLETES    who they are and what they did        <- paste real athletes here
+     2. TEST_TYPES  what we test                          <- add a new test here
+     3. NORMS       published numbers we compare against  <- every row names its source
+     4. CONFIG      the rules (8% outlier, 1.4x squat, asymmetry limit...)
+
+   Dates are plain text, 'YYYY-MM-DD'. The sample uses ago(7), meaning "7 days ago", only so
+   the demo never goes stale. In real data write the date: ago(7) becomes '2026-12-22'.
+   Leave out anything you do not have. A missing number shows as "not tested yet", never 0.
+   ===================================================================================== */
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return ymd(d); };
+
+/* Sample-only shortcuts. Real data can list the rows directly:
+     attendance: [{date:'2026-12-01',status:'attended'}, {date:'2026-12-03',status:'missed'}]
+       status = attended | missed | excused | makeup
+     recovery:   [{date:'2026-12-28',sleep:7.5,recovery:68,soreness:3,strain:12.1}]
+       sleep in hours, recovery 0-100, soreness 1 (fresh) to 10 (very sore), strain 0-21      */
+const trainDays = (weekdays, weeks, o = {}) => {            // weekdays: 1=Mon ... 5=Fri
+  const rows = []; let i = 0;
+  for (let n = 1; n <= weeks * 7; n++) {
+    const date = ago(n);
+    if (!weekdays.includes(new Date(date + 'T12:00').getDay())) continue;
+    const status = (o.missed || []).includes(i) ? 'missed' : (o.excused || []).includes(i) ? 'excused' : 'attended';
+    rows.push({ date, status }); i++;                        // i = 0 is the most recent session
+  }
+  (o.makeups || []).forEach(n => rows.push({ date: ago(n), status: 'makeup' }));
+  return rows;
+};
+const nights = rows => rows.map(([sleep, recovery, soreness, strain], i) =>
+  ({ date: ago(rows.length - 1 - i), sleep, recovery, soreness, strain }));   // last row = last night
+
+/* ---------- 1. ATHLETES (all fictional) ----------------------------------------------- */
+const ATHLETES = [
+  {
+    id: 'marcus-bell', name: 'Marcus Bell', age: 17, sex: 'M', sport: 'Football', position: 'Linebacker',
+    school: 'Northside High (sample)', group: ['High School'], coach: 'Rod', memberSince: '2024-06-10',
+    phase: 'Combine Prep', nextTest: ago(-10),
+    goals: { sprint40: 4.60, sprint10: 1.60, sprint25: 3.08, vertical: 19.5, broad: 114, weight: 210 },
+    tests: {
+      // splits: t10 and t25 come from ONE run. run10/run25 name the run each split came from.
+      splits: [
+        { date: ago(84), t10: 1.80, t25: 3.45, run10: 'A', run25: 'A', start: '3-point', timing: 'electronic' },
+        { date: ago(42), t10: 1.75, t25: 3.35, run10: 'A', run25: 'A', start: '3-point', timing: 'electronic' },
+        { date: ago(7),  t10: 1.70, t25: 3.25, run10: 'B', run25: 'B', start: '3-point', timing: 'electronic' }],
+      sprint40: [{ date: ago(84), value: 5.06 }, { date: ago(42), value: 4.89 }, { date: ago(7), value: 4.71 }],
+      vertical: [{ date: ago(84), value: 16.2 }, { date: ago(56), value: 16.9 }, { date: ago(28), value: 17.4 }, { date: ago(7), value: 18.1 }],
+      rsimod:   [{ date: ago(84), value: 0.44 }, { date: ago(56), value: 0.47 }, { date: ago(28), value: 0.49 }, { date: ago(7), value: 0.52 }],
+      takeoff:  [{ date: ago(84), value: 0.94 }, { date: ago(7), value: 0.88 }],
+      braking:  [{ date: ago(84), value: 104 }, { date: ago(28), value: 111 }, { date: ago(7), value: 117 }],
+      asym:     [{ date: ago(84), value: 7.2 }, { date: ago(7), value: 3.8 }],
+      broad:    [{ date: ago(84), value: 103 }, { date: ago(7), value: 109 }],
+      // lifts: the weight and reps they actually did. The max is calculated.
+      bench:      [{ date: ago(80), weight: 225, reps: 9 }, { date: ago(38), weight: 225, reps: 12 }, { date: ago(4), weight: 225, reps: 14 }],
+      frontsquat: [{ date: ago(79), weight: 205, reps: 5 }, { date: ago(37), weight: 225, reps: 4 }, { date: ago(5), weight: 235, reps: 5 }],
+      trapbar:    [{ date: ago(78), weight: 365, reps: 5 }, { date: ago(36), weight: 385, reps: 5 }, { date: ago(3), weight: 405, reps: 5 }],
+    },
+    attendance: trainDays([1, 2, 3, 4, 5], 12, { missed: [16, 31], excused: [24], makeups: [30] }),
+    recovery: nights([[7.6, 66, 4, 12.4], [7.9, 71, 3, 13.8], [7.4, 64, 4, 9.2], [8.1, 74, 3, 14.6], [7.8, 70, 3, 11.0], [8.0, 73, 3, 15.2], [8.3, 78, 2, null]]),
+    body: [{ date: ago(84), weight: 198, lean: 166 }, { date: ago(42), weight: 202, lean: 170 }, { date: ago(5), weight: 205, lean: 174 }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Chin rises on step two of the start. Cue the push, not the reach.',
+    parentNote: 'Marcus has been first in the door all month and it shows in the numbers.',
+  },
+  {
+    id: 'ava-lind', name: 'Ava Lind', age: 16, sex: 'F', sport: 'Volleyball', position: 'Outside hitter',
+    school: 'Lakeview High (sample)', group: ['High School', 'All Girls'], coach: 'Madde', memberSince: '2025-01-13',
+    phase: 'In-Season', nextTest: ago(-16),
+    goals: { sprint10: 1.85, sprint25: 3.60, vertical: 14.5, broad: 84, weight: 146 },
+    tests: {
+      splits: [{ date: ago(70), t10: 1.98, t25: 3.80, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
+               { date: ago(9),  t10: 1.93, t25: 3.70, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' }],
+      vertical: [{ date: ago(70), value: 12.2 }, { date: ago(37), value: 12.9 }, { date: ago(9), value: 13.4 }],
+      rsimod:   [{ date: ago(70), value: 0.33 }, { date: ago(37), value: 0.36 }, { date: ago(9), value: 0.38 }],
+      takeoff:  [{ date: ago(70), value: 0.94 }, { date: ago(9), value: 0.90 }],
+      braking:  [{ date: ago(70), value: 66 }, { date: ago(9), value: 72 }],
+      asym:     [{ date: ago(70), value: 8.1 }, { date: ago(37), value: 10.6 }, { date: ago(9), value: -12.4 }],
+      broad:    [{ date: ago(70), value: 76 }, { date: ago(9), value: 79 }],
+      frontsquat: [{ date: ago(66), weight: 115, reps: 5 }, { date: ago(30), weight: 125, reps: 5 }, { date: ago(8), weight: 135, reps: 5 }],
+      trapbar:    [{ date: ago(65), weight: 185, reps: 5 }, { date: ago(7), weight: 215, reps: 5 }],
+    },
+    attendance: trainDays([1, 3], 12, { missed: [9], makeups: [25] }),
+    recovery: nights([[7.2, 61, 4, 10.1], [7.5, 63, 4, 12.6], [7.0, 58, 5, 8.4], [7.8, 67, 3, 13.1], [7.1, 60, 4, 9.6], [7.9, 69, 3, 11.8], [7.6, 66, 3, null]]),
+    body: [{ date: ago(70), weight: 141, lean: 110 }, { date: ago(8), weight: 143, lean: 113 }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Heavy match week. Keep jumps low and quality high.',
+  },
+  {
+    id: 'dylan-reyes', name: 'Dylan Reyes', age: 17, sex: 'M', sport: 'Baseball', position: 'Shortstop',
+    school: 'Northside High (sample)', group: ['High School'], coach: 'Seth', memberSince: '2023-11-06',
+    phase: 'Winter Strength', nextTest: ago(-6),
+    goals: { sprint10: 1.66, sprint25: 3.18, vertical: 18.5, broad: 108, weight: 182 },
+    tests: {
+      splits: [{ date: ago(75), t10: 1.80, t25: 3.44, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
+               // Splits from two different runs: the 40 estimate is refused and flagged.
+               { date: ago(11), t10: 1.73, t25: 3.36, run10: 'A', run25: 'C', start: '2-point', timing: 'electronic' }],
+      vertical: [{ date: ago(75), value: 15.4 }, { date: ago(40), value: 16.1 }, { date: ago(11), value: 16.8 }],
+      rsimod:   [{ date: ago(75), value: 0.42 }, { date: ago(40), value: 0.44 }, { date: ago(11), value: 0.46 }],
+      takeoff:  [{ date: ago(75), value: 0.93 }, { date: ago(11), value: 0.93 }],
+      braking:  [{ date: ago(75), value: 88 }, { date: ago(11), value: 93 }],
+      asym:     [{ date: ago(75), value: 5.0 }, { date: ago(11), value: 6.1 }],
+      broad:    [{ date: ago(75), value: 98 }, { date: ago(11), value: 102 }],
+      frontsquat: [{ date: ago(72), weight: 185, reps: 5 }, { date: ago(33), weight: 205, reps: 5 }, { date: ago(6), weight: 215, reps: 6 }],
+      trapbar:    [{ date: ago(70), weight: 315, reps: 5 }, { date: ago(5), weight: 345, reps: 5 }],
+      bench:      [{ date: ago(71), weight: 165, reps: 6 }, { date: ago(4), weight: 185, reps: 5 }],
+    },
+    attendance: trainDays([1, 2, 4], 12, { missed: [8, 21], makeups: [19] }),
+    recovery: nights([[7.0, 60, 4, 11.2], [7.4, 66, 3, 13.0], [6.9, 58, 5, 9.8], [7.7, 70, 3, 14.1], [7.2, 63, 4, 10.7], [7.5, 68, 3, 12.9], [7.6, 69, 3, null]]),
+    body: [{ date: ago(72), weight: 171, lean: 146 }, { date: ago(6), weight: 176, lean: 151 }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Re-run the 10 and 25 off one start next session.',
+  },
+  {
+    id: 'owen-park', name: 'Owen Park', age: 12, sex: 'M', sport: 'Basketball', position: '',
+    school: 'Creekside Middle (sample)', group: ['Middle School'], coach: 'Seth', memberSince: '2025-08-18',
+    phase: 'Winter Strength', nextTest: ago(-13),
+    goals: { sprint10: 2.00, sprint25: 3.95, vertical: 12.0, broad: 74 },
+    tests: {
+      splits: [{ date: ago(63), t10: 2.15, t25: 4.18, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
+               { date: ago(8),  t10: 2.10, t25: 4.07, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' }],
+      vertical: [{ date: ago(63), value: 10.3 }, { date: ago(35), value: 10.8 }, { date: ago(8), value: 11.3 }],
+      rsimod:   [{ date: ago(63), value: 0.28 }, { date: ago(8), value: 0.31 }],
+      asym:     [{ date: ago(8), value: 4.4 }],
+      broad:    [{ date: ago(63), value: 67 }, { date: ago(8), value: 70 }],
+      gobletsquat: [{ date: ago(60), weight: 35, reps: 8 }, { date: ago(31), weight: 45, reps: 8 }, { date: ago(5), weight: 50, reps: 10 }],
+      trapbar:     [{ date: ago(4), weight: 95, reps: 8 }],
+    },
+    attendance: trainDays([2, 4], 12, { missed: [7], excused: [12] }),
+    recovery: nights([[8.8, 78, 2, 7.2], [9.1, 82, 2, 8.0], [8.6, 76, 3, 6.4], [9.0, 80, 2, 8.8], [8.9, 81, 2, 7.0], [9.2, 84, 1, 7.9], [9.0, 83, 2, null]]),
+    body: [{ date: ago(60), weight: 92, lean: null }, { date: ago(5), weight: 95, lean: null }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Learning the hinge fast. Movement first, load second.',
+  },
+  {
+    id: 'jordan-hayes', name: 'Jordan Hayes', age: 20, sex: 'M', sport: 'Soccer', position: 'Winger',
+    school: 'State College (sample)', group: ['College'], coach: 'Rod', memberSince: '2022-05-23',
+    phase: 'Winter Strength', nextTest: ago(-4),
+    goals: { sprint40: 4.60, sprint10: 1.62, sprint25: 3.10, vertical: 19.0, broad: 112, weight: 168 },
+    tests: {
+      splits: [{ date: ago(210), t10: 1.73, t25: 3.31, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
+               { date: ago(6),   t10: 1.70, t25: 3.24, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' }],
+      sprint40: [{ date: ago(210), value: 4.82 }, { date: ago(6), value: 4.74 }],
+      vertical: [{ date: ago(210), value: 16.6 }, { date: ago(120), value: 17.0 }, { date: ago(6), value: 17.5 }],
+      rsimod:   [{ date: ago(210), value: 0.46 }, { date: ago(6), value: 0.49 }],
+      takeoff:  [{ date: ago(210), value: 0.92 }, { date: ago(6), value: 0.91 }],
+      braking:  [{ date: ago(210), value: 89 }, { date: ago(6), value: 92 }],
+      asym:     [{ date: ago(210), value: 6.6 }, { date: ago(6), value: 5.2 }],
+      broad:    [{ date: ago(210), value: 104 }, { date: ago(6), value: 107 }],
+      frontsquat: [{ date: ago(205), weight: 185, reps: 5 }, { date: ago(5), weight: 205, reps: 5 }],
+      trapbar:    [{ date: ago(204), weight: 335, reps: 5 }, { date: ago(4), weight: 365, reps: 4 }],
+    },
+    attendance: trainDays([1, 2, 3, 4], 3, { missed: [5] }),
+    recovery: nights([[7.8, 72, 3, 12.2], [8.0, 75, 3, 13.4], [7.9, 74, 3, 12.8], [7.7, 73, 3, 14.9], [7.1, 64, 5, 16.2], [6.4, 55, 6, 17.0], [5.8, 46, 7, null]]),
+    body: [{ date: ago(205), weight: 160, lean: 139 }, { date: ago(4), weight: 163, lean: 142 }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Home on break until mid January. Training alone in the mornings too.',
+  },
+  {
+    id: 'maya-torres', name: 'Maya Torres', age: 14, sex: 'F', sport: 'Softball', position: 'Catcher',
+    school: 'Lakeview High (sample)', group: ['High School', 'All Girls'], coach: 'Madde', memberSince: '2025-03-03',
+    phase: 'Winter Strength', nextTest: ago(-12),
+    goals: { sprint10: 1.85, sprint25: 3.62, vertical: 12.0, broad: 80, weight: 134 },
+    tests: {
+      splits: [{ date: ago(77), t10: 2.02, t25: 3.92, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
+               { date: ago(10), t10: 1.92, t25: 3.74, run10: 'B', run25: 'B', start: '2-point', timing: 'electronic' }],
+      vertical: [{ date: ago(77), value: 10.4 }, { date: ago(44), value: 10.9 }, { date: ago(10), value: 11.4 }],
+      rsimod:   [{ date: ago(77), value: 0.28 }, { date: ago(10), value: 0.32 }],
+      takeoff:  [{ date: ago(77), value: 0.94 }, { date: ago(10), value: 0.90 }],
+      braking:  [{ date: ago(77), value: 58 }, { date: ago(10), value: 63 }],
+      asym:     [{ date: ago(77), value: 8.8 }, { date: ago(10), value: 5.5 }],
+      broad:    [{ date: ago(77), value: 71 }, { date: ago(10), value: 76 }],
+      gobletsquat: [{ date: ago(74), weight: 60, reps: 8 }, { date: ago(39), weight: 75, reps: 8 }, { date: ago(6), weight: 90, reps: 8 }],
+      trapbar:     [{ date: ago(73), weight: 155, reps: 5 }, { date: ago(5), weight: 185, reps: 5 }],
+    },
+    attendance: trainDays([1, 3, 5], 12, { missed: [14], makeups: [28] }),
+    recovery: nights([[8.1, 72, 3, 9.0], [7.8, 69, 3, 11.1], [8.3, 75, 2, 7.8], [8.0, 73, 3, 10.4], [7.9, 71, 3, 9.9], [8.4, 77, 2, 10.8], [8.2, 76, 2, null]]),
+    body: [{ date: ago(74), weight: 126, lean: 98 }, { date: ago(6), weight: 129, lean: 102 }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Ready to move from goblet to front squat.',
+  },
+  {
+    id: 'eli-navarro', name: 'Eli Navarro', age: 16, sex: 'M', sport: 'Basketball', position: 'Guard',
+    school: 'Northside High (sample)', group: ['High School'], coach: 'Seth', memberSince: '2024-09-09',
+    phase: 'In-Season', nextTest: ago(-8),
+    goals: { sprint10: 1.68, sprint25: 3.22, vertical: 18.0, broad: 104, weight: 165 },
+    tests: {
+      splits: [{ date: ago(68), t10: 1.80, t25: 3.48, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
+               { date: ago(20), t10: 1.78, t25: 3.42, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' }],
+      vertical: [{ date: ago(68), value: 15.3 }, { date: ago(20), value: 15.9 }],
+      rsimod:   [{ date: ago(68), value: 0.41 }, { date: ago(20), value: 0.43 }],
+      takeoff:  [{ date: ago(20), value: 0.94 }],
+      braking:  [{ date: ago(68), value: 80 }, { date: ago(20), value: 82 }],
+      asym:     [{ date: ago(20), value: 7.0 }],
+      broad:    [{ date: ago(68), value: 95 }, { date: ago(20), value: 97 }],
+      frontsquat: [{ date: ago(64), weight: 135, reps: 5 }, { date: ago(23), weight: 145, reps: 5 }],
+      bench:      [{ date: ago(63), weight: 135, reps: 6 }, { date: ago(22), weight: 135, reps: 8 }],
+    },
+    attendance: trainDays([1, 3, 4], 12, { missed: [0, 1, 3, 11] }),
+    recovery: nights([[6.8, 57, 4, 13.3], [7.0, 60, 4, 12.2], [6.6, 55, 5, 14.0], [7.2, 62, 4, 11.5], [6.9, 58, 4, 13.7], [7.1, 61, 4, 12.4], [7.3, 63, 3, null]]),
+    body: [{ date: ago(64), weight: 157, lean: 133 }, { date: ago(22), weight: 158, lean: 134 }],
+    membership: { status: 'active', waiver: 'missing' },
+    notes: 'Games on Tuesday and Friday. Ask about school load.',
+  },
+  {
+    id: 'tyrese-cole', name: 'Tyrese Cole', age: 18, sex: 'M', sport: 'Football', position: 'Receiver',
+    school: 'Eastfield High (sample)', group: ['High School'], coach: 'Rod', memberSince: '2023-06-05',
+    phase: 'Combine Prep', nextTest: ago(-10),
+    goals: { sprint40: 4.60, sprint10: 1.61, sprint25: 3.09, vertical: 20.0, broad: 118, weight: 184 },
+    tests: {
+      splits: [{ date: ago(82), t10: 1.74, t25: 3.33, run10: 'A', run25: 'A', start: '3-point', timing: 'electronic' },
+               { date: ago(24), t10: 1.70, t25: 3.24, run10: 'A', run25: 'A', start: '3-point', timing: 'electronic' }],
+      sprint40: [{ date: ago(82), value: 4.84 }, { date: ago(24), value: 4.71 },
+                 { date: ago(2), value: 4.26 }],              // 9.6% faster than the best: held for review
+      vertical: [{ date: ago(82), value: 17.1 }, { date: ago(24), value: 18.3 }],
+      rsimod:   [{ date: ago(82), value: 0.48 }, { date: ago(24), value: 0.53 }],
+      takeoff:  [{ date: ago(82), value: 0.90 }, { date: ago(24), value: 0.88 }],
+      braking:  [{ date: ago(82), value: 96 }, { date: ago(24), value: 101 }],
+      asym:     [{ date: ago(24), value: 4.9 }],
+      broad:    [{ date: ago(82), value: 108 }, { date: ago(24), value: 113 }],
+      frontsquat: [{ date: ago(80), weight: 205, reps: 5 }, { date: ago(22), weight: 225, reps: 5 }],
+      bench:      [{ date: ago(81), weight: 185, reps: 8 }, { date: ago(21), weight: 205, reps: 6 }],
+      trapbar:    [{ date: ago(79), weight: 345, reps: 5 }, { date: ago(20), weight: 385, reps: 4 }],
+    },
+    attendance: trainDays([1, 2, 3, 4, 5], 12, { missed: [13, 28], makeups: [16, 38] }),
+    recovery: nights([[7.5, 68, 3, 13.1], [7.3, 65, 4, 14.4], [7.9, 72, 3, 10.0], [7.6, 70, 3, 14.8], [7.4, 66, 4, 12.6], [7.8, 71, 3, 13.9], [7.7, 70, 3, null]]),
+    body: [{ date: ago(80), weight: 176, lean: 155 }, { date: ago(21), weight: 180, lean: 159 }],
+    membership: { status: 'active', waiver: 'signed' },
+    notes: 'Hand time from the field last weekend looks off. Retest on the gates.',
+  },
+];
+
+/* ---------- 2. TEST TYPES --------------------------------------------------------------
+   To add a test: add one line here, then add rows under that key in an athlete's tests.
+     better     'low' (sprint times) or 'high' (jumps, lifts)
+     kind       'value' one number | 'lift' weight and reps | 'splits' the 10 and 25 pair
+     reviewPct  how big a jump in IMPORTED history gets held for review. The entry form always
+                warns above CONFIG.outlierPct (8%). Lifts are looser because new lifters
+                really do gain more than 8% between tests.
+     range      anything outside is treated as a typing mistake
+   ------------------------------------------------------------------------------------- */
+const TEST_TYPES = {
+  sprint40:    { name: '40-yard dash',        unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  range: [3.9, 12] },
+  splits:      { name: '10 + 25 yard splits', unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  kind: 'splits' },
+  sprint10:    { name: '10-yard sprint',      unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  range: [1.3, 4] },
+  sprint25:    { name: '25-yard sprint',      unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  range: [2.5, 8] },
+  vertical:    { name: 'Vertical jump',       unit: 'in', better: 'high', dec: 1, reviewPct: 12, range: [3, 50] },
+  broad:       { name: 'Broad jump',          unit: 'in', better: 'high', dec: 0, reviewPct: 12, range: [24, 150] },
+  rsimod:      { name: 'RSI modified',        unit: '',   better: 'high', dec: 2, reviewPct: 25, range: [0.05, 1.5] },
+  takeoff:     { name: 'Time to takeoff',     unit: 's',  better: 'low',  dec: 2, reviewPct: 30, range: [0.3, 2] },
+  braking:     { name: 'Braking impulse',     unit: 'N·s', better: 'high', dec: 0, reviewPct: 30, range: [10, 400] },
+  asym:        { name: 'Left/right asymmetry', unit: '%', better: 'zero', dec: 1, range: [-60, 60] },   // + = left does more, - = right
+  frontsquat:  { name: 'Front squat',         unit: 'lb', better: 'high', dec: 0, reviewPct: 25, kind: 'lift', range: [5, 900] },
+  gobletsquat: { name: 'Goblet squat',        unit: 'lb', better: 'high', dec: 0, reviewPct: 40, kind: 'lift', range: [5, 250] },
+  backsquat:   { name: 'Back squat',          unit: 'lb', better: 'high', dec: 0, reviewPct: 25, kind: 'lift', range: [5, 1000] },
+  trapbar:     { name: 'Trap bar deadlift',   unit: 'lb', better: 'high', dec: 0, reviewPct: 25, kind: 'lift', range: [5, 1100] },
+  bench:       { name: 'Bench press',         unit: 'lb', better: 'high', dec: 0, reviewPct: 25, kind: 'lift', range: [5, 800] },
+};
+
+/* ---------- 3. NORMS --------------------------------------------------------------------
+   Published reference numbers. toUnit converts our unit to the study's unit.
+     pct    [[percentile, value], ...]  read straight from the paper's table
+     mean/sd                            percentile is approximate (assumes a bell curve)
+   "protocol" matters: a jump with an arm swing cannot be compared with hands on hips.
+   ------------------------------------------------------------------------------------- */
+const IN_CM = 2.54;
+const S = {   // sources
+  cmjYouth:  { who: 'elite youth athletes, hands on hips', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7425964/', cite: 'PMC7425964' },
+  sljYouth:  { who: 'general school-age youth, not only athletes', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7925655/', cite: 'PMC7925655' },
+  rsiD1:     { who: 'NCAA Division I athletes ages 18 to 23, one university, no arm swing', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC6315647/', cite: 'Sports 2018;6:133' },
+  hsFootball:{ who: 'high school football combine players, all positions and grades', url: 'https://doi.org/10.70252/TNYF3746', cite: 'PMC6355118, n=7,214' },
+  hsSoftball:{ who: 'high school softball players, average age 15', url: 'https://doi.org/10.70252/HFVL3714', cite: 'PMC11042894, n=34' },
+  frontSquat:{ who: 'elite youth soccer players after about 2 years of lifting', url: 'https://doi.org/10.1519/JSC.0b013e3182576fbf', cite: 'Keiner 2013' },
+};
+const tbl = (ps, vs) => ps.map((p, i) => [p, vs[i]]);
+const P5 = [20, 40, 50, 60, 80], P11 = [5, 15, 25, 35, 45, 50, 55, 65, 75, 85, 95];
+const P21 = [97, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 3];
+const NORMS = [
+  // Vertical jump by single year of age, 12 to 15 only (the study stops at 15)
+  ...[['M', 12, [20.6, 24.4, 24.8, 27.3, 30.1]], ['M', 13, [24.4, 26.3, 27.4, 28.4, 30.2]], ['M', 14, [25.4, 27.7, 28.5, 30.8, 33.8]], ['M', 15, [29.9, 32.6, 34.4, 36.9, 41.1]],
+      ['F', 12, [20.1, 22.3, 23.5, 25.3, 26.8]], ['F', 13, [21.4, 23.6, 25.3, 26.5, 28.5]], ['F', 14, [23.0, 25.3, 26.7, 27.3, 30.1]], ['F', 15, [23.0, 25.0, 26.4, 27.7, 31.6]]]
+    .map(([sex, age, v]) => ({ test: 'vertical', sex, ages: [age, age], protocol: 'hands-on-hips', toUnit: IN_CM, unit: 'cm', pct: tbl(P5, v), src: S.cmjYouth })),
+  // Broad jump by single year of age
+  ...[['M', 11, [122.9, 138.1, 147.0, 154.0, 160.2, 163.2, 166.2, 172.3, 179.1, 187.5, 201.4]], ['M', 12, [133.1, 149.0, 158.2, 165.5, 172.0, 175.1, 178.2, 184.6, 191.6, 200.3, 214.7]],
+      ['M', 13, [143.9, 160.5, 170.1, 177.7, 184.4, 187.6, 190.8, 197.4, 204.7, 213.7, 228.6]], ['M', 14, [154.5, 171.6, 181.6, 189.4, 196.3, 199.6, 202.9, 209.7, 217.2, 226.4, 241.7]],
+      ['M', 15, [164.1, 181.5, 191.6, 199.5, 206.6, 209.9, 213.3, 220.2, 227.8, 237.1, 252.6]], ['M', 16, [172.0, 189.5, 199.6, 207.6, 214.6, 218.0, 221.4, 228.3, 235.8, 245.2, 260.6]],
+      ['M', 17, [178.4, 195.9, 205.9, 213.8, 220.8, 224.2, 227.5, 234.3, 241.8, 251.0, 266.2]], ['M', 18, [184.2, 201.4, 211.3, 219.1, 225.9, 229.2, 232.5, 239.2, 246.5, 255.6, 270.5]],
+      ['F', 11, [117.8, 130.3, 137.7, 143.7, 149.1, 151.7, 154.4, 159.8, 165.8, 173.4, 186.2]], ['F', 12, [123.8, 136.2, 143.6, 149.6, 155.0, 157.6, 160.2, 165.6, 171.7, 179.3, 192.2]],
+      ['F', 13, [128.9, 141.1, 148.5, 154.4, 159.7, 162.3, 164.9, 170.3, 176.3, 183.8, 196.6]], ['F', 14, [133.3, 145.2, 152.4, 158.2, 163.4, 165.9, 168.5, 173.7, 179.6, 187.1, 199.7]],
+      ['F', 15, [136.7, 148.3, 155.3, 160.9, 166.0, 168.4, 170.9, 176.1, 181.8, 189.1, 201.4]], ['F', 16, [139.3, 150.4, 157.1, 162.5, 167.4, 169.8, 172.2, 177.2, 182.7, 189.8, 201.7]],
+      ['F', 17, [141.1, 151.7, 158.1, 163.3, 168.0, 170.3, 172.5, 177.3, 182.6, 189.4, 200.9]], ['F', 18, [142.4, 152.5, 158.6, 163.6, 168.0, 170.2, 172.4, 176.9, 182.0, 188.5, 199.5]]]
+    .map(([sex, age, v]) => ({ test: 'broad', sex, ages: [age, age], toUnit: IN_CM, unit: 'cm', pct: tbl(P11, v), src: S.sljYouth })),
+  // RSI modified, college. Used from age 16 up as a "next level" yardstick, never as an age norm.
+  { test: 'rsimod', sex: 'M', ages: [16, 30], nextLevel: true, toUnit: 1, unit: '', src: S.rsiD1,
+    pct: tbl(P21, [.630, .604, .547, .523, .508, .492, .487, .476, .461, .448, .419, .398, .376, .369, .366, .352, .331, .316, .308, .257, .216]) },
+  { test: 'rsimod', sex: 'F', ages: [16, 30], nextLevel: true, toUnit: 1, unit: '', src: S.rsiD1,
+    pct: tbl(P21, [.497, .461, .434, .413, .391, .379, .366, .351, .333, .315, .308, .293, .279, .273, .266, .248, .241, .214, .202, .173, .139]) },
+  // Football
+  { test: 'sprint40', sport: 'Football', sex: 'M', ages: [14, 18], toUnit: 1, unit: 's', mean: 5.3, sd: 0.4, src: S.hsFootball },
+  { test: 'sprint10', sport: 'Football', sex: 'M', ages: [14, 18], toUnit: 1, unit: 's', mean: 1.9, sd: 0.2, src: S.hsFootball },
+  { test: 'broad',    sport: 'Football', sex: 'M', ages: [14, 18], toUnit: IN_CM, unit: 'cm', mean: 245, sd: 28, src: S.hsFootball },
+  { test: 'vertical', sport: 'Football', sex: 'M', ages: [14, 18], protocol: 'arm-swing', toUnit: IN_CM, unit: 'cm', mean: 63, sd: 10, src: S.hsFootball },
+  // Softball (start line was 0.5 m behind the first gate, which makes times look faster)
+  { test: 'sprint10', sport: 'Softball', sex: 'F', ages: [13, 18], toUnit: 1, unit: 's', mean: 1.82, sd: 0.08, src: S.hsSoftball },
+  { test: 'broad',    sport: 'Softball', sex: 'F', ages: [13, 18], toUnit: IN_CM, unit: 'cm', mean: 194, sd: 17, src: S.hsSoftball },
+  // Front squat as a multiple of bodyweight ("squatbw" is calculated, not typed in).
+  // The soccer study's abstract does not state sex, so it is used for boys only.
+  { test: 'squatbw', sex: 'M', ages: [11, 12], toUnit: 1, unit: 'x', mean: 0.9, sd: 0.3, src: S.frontSquat },
+  { test: 'squatbw', sex: 'M', ages: [13, 14], toUnit: 1, unit: 'x', mean: 1.4, sd: 0.2, src: S.frontSquat },
+  { test: 'squatbw', sex: 'M', ages: [15, 16], toUnit: 1, unit: 'x', mean: 1.6, sd: 0.2, src: S.frontSquat },
+  { test: 'squatbw', sex: 'M', ages: [17, 18], toUnit: 1, unit: 'x', mean: 1.7, sd: 0.2, src: S.frontSquat },
+  // Girls: the softball study tested a 3-rep max of 1.06 +/- 0.19 x bodyweight. As a 1-rep max (Epley):
+  //   1.06 x (1 + 3/30) = 1.166   and   0.19 x 1.1 = 0.209
+  { test: 'squatbw', sex: 'F', ages: [13, 18], toUnit: 1, unit: 'x', mean: 1.17, sd: 0.21, src: S.hsSoftball },
+];
+
+/* Which numbers matter most for each sport, in order. Drives the Benchmarks card. */
+const SPORT_PRIORITIES = {
+  Football:   ['sprint10', 'sprint40', 'squatbw', 'broad', 'vertical', 'rsimod'],
+  Volleyball: ['vertical', 'rsimod', 'squatbw', 'broad', 'sprint10'],
+  Baseball:   ['sprint10', 'broad', 'squatbw', 'rsimod', 'vertical'],
+  Softball:   ['sprint10', 'broad', 'squatbw', 'vertical', 'rsimod'],
+  Basketball: ['vertical', 'rsimod', 'sprint10', 'squatbw', 'broad'],
+  Soccer:     ['sprint10', 'rsimod', 'sprint40', 'squatbw', 'broad', 'vertical'],
+  default:    ['sprint10', 'vertical', 'broad', 'squatbw', 'rsimod'],
+};
+
+/* ---------- 4. CONFIG ----------------------------------------------------------------- */
+const CONFIG = {
+  coaches: ['Rod', 'Seth', 'Madde'],
+  groups: ['High School', 'Middle School', 'College', 'All Girls'],
+  outlierPct: 8,                 // entry form warns above this
+  missedLimit: 2, missedWindowDays: 14,
+  asymLimit: 10,                 // percent. A prompt to look closer, not an injury prediction.
+  recoveryDownDays: 3, recoveryDropPct: 10,
+  makeupWindowDays: 60,          // missed sessions in this window can still be made up
+  squatStandard: age => age <= 12 ? 0.9 : 1.4,   // Teamwork standard, x bodyweight. 0.9 at 11-12 is the research average.
+  jumpProtocol: 'hands-on-hips', // or 'arm-swing'. Decides which jump norms may be used.
+  sprint: { plusMinus: 0.07, tauMin: 0.35, tauMax: 1.10,
+            topSpeedMph: { ms: [9, 21], hs: [11, 24], college: [13, 25] } },   // believable range by age group
+  minPeers: 10,                  // athletes needed before a Teamwork percentile is shown
+  staleDays: 8,                  // synced data older than this shows a warning
+};
+
+/* Why each jump number matters, in words an athlete and a parent can use. */
+const JUMP_WHY = {
+  vertical: { what: 'How high you get.', why: 'The final score of leg power. It moves with strength and speed work, so it tells us the training is working.' },
+  rsimod:   { what: 'Height divided by time on the ground.', why: 'Sport does not wait. Two athletes can jump the same height, and the one who gets there faster wins the rebound.' },
+  takeoff:  { what: 'Time from the first dip to leaving the floor.', why: 'Shows how the jump was made. If height goes up because the dip got slower, that is not a quicker athlete.' },
+  braking:  { what: 'How much force you use to stop the dip.', why: 'Good brakes load the spring. Stopping hard is also what cutting and landing ask for. This one bounces around between tests, so trust the trend and not one day.' },
+  asym:     { what: 'Difference between left and right.', why: 'A prompt to look closer. Research does not show that one number predicts injury, so we recheck and watch the trend.' },
+};
+</script>
+<!-- The weekly sync writes real athletes between these tags. Empty = use ATHLETES above. -->
+<script type="application/json" id="synced-data"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07090a; --panel:#101416; --panel2:#161b1e; --line:#232a2e; --line2:#323b40;
+  --ink:#f2f6f3; --ink2:#b3bdb8; --ink3:#8b9690;
+  --volt:#c8ff2e; --volt-dim:#26330a; --blue:#5aa9ff;
+  --ok:#35d07f; --warn:#ffc23d; --bad:#ff6257;
+  --num:"Barlow Condensed","Arial Narrow",Impact,sans-serif; --txt:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{font-size:16px;-webkit-text-size-adjust:100%}
+@media(min-width:1800px){html{font-size:21px}}
+@media(min-width:2500px){html{font-size:28px}}
+@media(min-width:3500px){html{font-size:42px}}
+body{margin:0;background:radial-gradient(90rem 40rem at 75% -18rem,#18210c 0,transparent 65%) var(--bg);color:var(--ink);font:400 1rem/1.5 var(--txt);min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--volt);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+a{color:var(--ink);text-underline-offset:3px}
+.wrap{max-width:100rem;margin:0 auto;padding:1.25rem clamp(1rem,2.5vw,2.5rem) 4rem}
+
+/* header */
+.top{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:center;justify-content:space-between;margin-bottom:1.1rem}
+.brand h1{font:700 1.9rem/1 var(--num);letter-spacing:.01em}
+.brand p{color:var(--ink2);margin-top:.3rem}
+.actions{display:flex;flex-wrap:wrap;gap:.6rem}
+.btn{min-height:2.75rem;padding:.5rem 1.1rem;border-radius:.7rem;border:1px solid var(--line2);background:var(--panel2);font-weight:600}
+.btn:hover{border-color:var(--ink3)}
+.btn.go{background:var(--volt);border-color:var(--volt);color:#0b0f02}
+.btn.sm{min-height:2.75rem;padding:.3rem .85rem;font-size:.92rem}
+.filters{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-bottom:1.25rem}
+.filters input,.filters select,.field input,.field select{min-height:2.75rem;border-radius:.7rem;border:1px solid var(--line2);background:var(--panel);padding:.4rem .85rem;width:100%}
+.filters input{flex:1 1 13rem;width:auto;max-width:22rem}
+.filters select{width:auto}
+.chips{display:flex;gap:.4rem;flex-wrap:wrap}
+.chip{min-height:2.75rem;padding:.3rem .95rem;border-radius:2rem;border:1px solid var(--line2);background:none;color:var(--ink2);font-weight:500}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#0a0d0b}
+
+/* roster */
+.roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(15rem,24%),1fr));gap:.75rem;margin-bottom:1.5rem;max-height:23rem;overflow:auto;padding:3px}
+.who{display:grid;grid-template-columns:auto 1fr;gap:.1rem .8rem;text-align:left;padding:.85rem .95rem;border-radius:1rem;border:1px solid var(--line);background:var(--panel);align-items:center}
+.who:hover{border-color:var(--line2)}
+.who[aria-current=true]{border-color:var(--volt);background:linear-gradient(120deg,var(--volt-dim),var(--panel) 65%)}
+.av{width:3rem;height:3rem;border-radius:.85rem;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line2);font:700 1.25rem/1 var(--num);grid-row:span 2}
+.who[aria-current=true] .av{background:var(--volt);color:#0b0f02;border-color:var(--volt)}
+.who b{font-weight:600;font-size:1.06rem;line-height:1.25}
+.who small{color:var(--ink2);font-size:.9rem;line-height:1.3}
+.who .row{grid-column:1/-1;display:flex;justify-content:space-between;gap:.5rem;margin-top:.55rem;font-size:.9rem;color:var(--ink2)}
+.st{display:inline-flex;align-items:center;gap:.45rem;font-weight:600;color:var(--ink);white-space:nowrap}
+.st i{width:.72rem;height:.72rem;border-radius:50%;background:var(--ok)}
+.st.warn i{background:var(--warn);border-radius:.15rem;transform:rotate(45deg)}
+.st.bad i{background:var(--bad);border-radius:.1rem}
+
+/* layout */
+.main{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem}
+@media(min-width:70rem){.main{grid-template-columns:minmax(0,1fr) 21rem}.attn{order:2}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:1.25rem;padding:1.35rem}
+.attn{align-self:start}
+.attn h2,.card h2{font:600 1.12rem/1.2 var(--txt);color:var(--ink2)}
+.attn .big{font:700 2.1rem/1.05 var(--num);color:var(--ink);margin:.35rem 0 .9rem}
+.flag{border-top:1px solid var(--line);padding:.85rem 0}
+.flag button.name{background:none;border:0;padding:.2rem 0;font-weight:600;font-size:1.05rem;text-align:left}
+.flag button.name:hover{text-decoration:underline;text-underline-offset:3px}
+.flag .hd{display:flex;justify-content:space-between;gap:.5rem;align-items:center}
+.flag p{font-size:.98rem}.flag p+p{color:var(--ink2);margin-top:.25rem}
+.flag .acts{display:flex;gap:.5rem;margin-top:.6rem;flex-wrap:wrap}
+
+/* profile */
+.hero{display:grid;gap:1.25rem;margin-bottom:1.25rem}
+.hero .id{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+.hero .av{width:4.4rem;height:4.4rem;border-radius:1.2rem;font-size:1.9rem;background:var(--volt);color:#0b0f02;border:0}
+.hero h2{font:700 2.7rem/1 var(--num);color:var(--ink)}
+.hero .sub{color:var(--ink2);margin-top:.3rem}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.6rem,1fr));gap:.8rem 1.25rem;margin:0}
+.facts dt{color:var(--ink3);font-size:.9rem}.facts dd{margin:0;font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);padding-top:1.1rem;gap:1rem}
+.kpi .l{color:var(--ink2);font-size:.95rem}
+.kpi .v{font:700 3.6rem/1 var(--num);margin:.15rem 0}
+.kpi .v small,.num small{font-size:.42em;font-weight:600;color:var(--ink2);margin-left:.12em}.num small{font-size:.6em}
+.kpi .d{font-size:.95rem;color:var(--ink2)}
+@media(max-width:44rem){.kpis{grid-template-columns:1fr 1fr}.kpi .v{font-size:3rem}.hero h2{font-size:2.2rem}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1.25rem;margin-bottom:1.25rem}
+.col{display:flex;flex-direction:column;gap:1.25rem;min-width:0}.col .card:last-child{flex:1}
+.wide{margin-bottom:1.25rem}
+.card .say{font:600 1.65rem/1.14 var(--num);margin:.5rem 0 .3rem;text-wrap:balance}
+.card .more{color:var(--ink2);margin-bottom:.9rem}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.4rem,1fr));gap:.8rem 1rem;margin:.9rem 0 0}
+.num .v{font:600 1.7rem/1.05 var(--num)}.num .l{color:var(--ink2);font-size:.9rem;line-height:1.3}
+.note{display:flex;gap:.6rem;background:var(--panel2);border:1px solid var(--line2);border-left:3px solid var(--warn);border-radius:.6rem;padding:.65rem .8rem;margin:.8rem 0;font-size:.97rem}
+details{margin-top:1rem;border-top:1px solid var(--line);padding-top:.35rem}
+summary{cursor:pointer;color:var(--ink2);font-weight:500;padding:.5rem 0;min-height:2.6rem}
+summary:hover{color:var(--ink)}
+.steps{margin:.2rem 0 0;padding-left:1.25rem;color:var(--ink2);font-size:.95rem;font-variant-numeric:tabular-nums}
+.steps li{margin:.2rem 0;overflow-wrap:anywhere}
+.why{margin:.2rem 0;display:grid;gap:.65rem;font-size:.97rem;color:var(--ink2)}.why b{color:var(--ink);font-weight:600}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{font-family:var(--txt);fill:var(--ink2);font-size:14px}
+svg .val{fill:var(--ink);font-weight:600;font-size:16px}
+.hit{fill:transparent;cursor:crosshair}
+.lift{padding:.75rem 0;border-top:1px solid var(--line)}.lift:first-child{border:0;padding-top:.2rem}
+.lift .hd{display:flex;justify-content:space-between;gap:1rem;align-items:baseline}
+.lift .hd b{font-weight:600}.lift .hd span{font:600 1.7rem/1 var(--num)}
+.lift p{color:var(--ink2);font-size:.95rem}
+.bar{height:.55rem;border-radius:.3rem;background:#222a14;margin:.45rem 0;position:relative}
+.bar i{display:block;height:100%;border-radius:.3rem;background:var(--volt)}
+.bar em{position:absolute;top:-.25rem;bottom:-.25rem;width:2px;background:var(--ink)}
+.bench{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1.4rem 2rem}
+.bench h3{font:600 1.05rem var(--txt);display:flex;justify-content:space-between;gap:1rem}
+.bench p{color:var(--ink2);font-size:.95rem;line-height:1.4}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(1.5rem,1fr));gap:.3rem}
+.days span{aspect-ratio:1;border-radius:.35rem;background:var(--volt);min-width:0;display:grid;place-items:center;font-size:.8rem;font-weight:600;color:#0b0f02}
+.days .missed{background:none;border:2px solid var(--bad);color:var(--ink)}
+.days .excused{background:var(--line2);color:var(--ink)}.days .makeup{background:var(--blue)}
+.key{color:var(--ink2);font-size:.9rem;margin-top:.5rem}
+.prog{margin-top:1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1.5rem 2rem}
+.prog h3{font:600 1rem var(--txt);margin-bottom:.5rem}
+.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.95rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--ink2);font-weight:500}
+.empty{padding:2.5rem 1rem;text-align:center;color:var(--ink2)}
+#tip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:#0a0d0b;border-radius:.5rem;padding:.35rem .6rem;font-size:.92rem;font-weight:500;max-width:16rem;opacity:0}
+#tip.on{opacity:1}
+.foot{margin-top:2rem;color:var(--ink3);font-size:.92rem;display:flex;flex-wrap:wrap;gap:.6rem 1.25rem;align-items:center}
+
+/* dialogs */
+dialog{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:1.25rem;padding:1.5rem;width:min(34rem,calc(100vw - 1.5rem));max-height:calc(100vh - 1.5rem)}
+dialog::backdrop{background:rgba(3,5,4,.78)}
+dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
+.field{display:grid;gap:.3rem;margin-top:.9rem}.field label,.field legend{color:var(--ink2);font-size:.95rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.dlgacts{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.25rem}
+.verdict{margin-top:1rem;padding:.9rem 1rem;border-radius:.8rem;border:1px solid var(--line2);background:var(--panel2)}
+.verdict.stop{border-color:var(--warn)}.verdict.fine{border-color:var(--ok)}
+.verdict b{display:block;font:700 1.45rem/1.15 var(--num);margin-bottom:.25rem}
+
+/* parent report: light paper, one Letter page */
+#report{width:min(53rem,calc(100vw - 1rem));background:#fff;color:#14181a;padding:0;border:0;color-scheme:light}
+.paper{padding:clamp(1.1rem,3vw,2.2rem);font:400 1rem/1.45 var(--txt)}
+.paper header{display:flex;justify-content:space-between;gap:1rem;align-items:flex-end;border-bottom:3px solid #14181a;padding-bottom:.7rem}
+.paper header p{color:#49535a}
+.paper h2{font:700 2.4rem/1 var(--num);margin:0}
+.paper h3{font:700 1.35rem/1.1 var(--num);margin:1.1rem 0 .5rem}
+.wins{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem}
+.win{border:1px solid #cfd6d2;border-radius:.8rem;padding:.8rem .9rem}
+.win strong{display:block;font:700 2rem/1 var(--num);margin-bottom:.3rem}
+.win p+p{color:#49535a;margin-top:.35rem;font-size:.95rem}
+.focus{background:#eefbc9;border-radius:.8rem;padding:.9rem 1rem}
+.rowx{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.paper .end{margin-top:1.1rem;padding-top:.6rem;border-top:1px solid #cfd6d2;color:#49535a;font-size:.92rem}
+.repacts{display:flex;gap:.6rem;padding:0 clamp(1.1rem,3vw,2.2rem) 1.4rem;flex-wrap:wrap}
+#report .btn{background:#fff;border-color:#9aa49f;color:#14181a}#report .btn.go{background:#14181a;color:#fff}
+@media(max-width:40rem){svg text{font-size:17.5px}svg .val{font-size:18.5px}}
+@media(max-width:40rem){.wins,.rowx{grid-template-columns:1fr}.top .actions{width:100%}.top .actions .btn{flex:1 1 auto;padding-inline:.6rem}
+  .roster{display:flex;overflow-x:auto;scroll-snap-type:x proximity}.who{flex:0 0 15rem;scroll-snap-align:start}.chips{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:3px}.chip{white-space:nowrap}.filters input{max-width:none;flex-basis:100%}}
+@media print{
+  @page{size:letter portrait;margin:.5in}
+  html{font-size:14.5px}
+  html,body{background:#fff;min-height:0}
+  body.printing>*:not(#report){display:none!important}
+  body.printing #report{display:block;position:static;width:100%;max-width:none;max-height:none;margin:0;overflow:visible;border-radius:0}
+  body.printing #report::backdrop{display:none}
+  .paper{padding:0}.repacts{display:none}
+  .wins{grid-template-columns:repeat(3,1fr)}.rowx{grid-template-columns:1fr 1fr}
+  .focus,.win{-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}
+}
+@media(prefers-reduced-motion:no-preference){.who,.btn,.chip{transition:border-color .15s,background .15s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1>Teamwork Athlete Dashboard</h1><p id="today"></p></div>
+    <div class="actions">
+      <button class="btn go" id="openTest">Testing day</button>
+      <button class="btn" id="openReport">Parent report</button>
+      <button class="btn" id="openData">Data</button>
+    </div>
+  </header>
+  <div class="filters">
+    <input id="q" type="search" placeholder="Search name, sport or school" aria-label="Search athletes">
+    <div class="chips" id="groups" role="group" aria-label="Filter by group"></div>
+    <select id="coach" aria-label="Filter by coach"></select>
+  </div>
+  <div id="dataNote"></div>
+  <nav class="roster" id="roster" aria-label="Athletes"></nav>
+  <div class="main">
+    <aside class="card attn" id="attn" aria-label="Needs attention"></aside>
+    <main id="profile"></main>
+  </div>
+  <footer class="foot" id="foot"></footer>
+</div>
+<dialog id="testDlg" aria-labelledby="testTitle"></dialog>
+<dialog id="report" aria-label="Parent report"></dialog>
+<dialog id="dataDlg" aria-labelledby="dataTitle"></dialog>
+<div id="tip" role="status"></div>
+<script>
+'use strict';
+/* ============================ helpers ============================ */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isN = v => typeof v === 'number' && Number.isFinite(v);
+const f = (v, d = 0) => isN(v) ? (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d) : '–';
+const TODAY = () => ymd(new Date());
+const dayNo = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
+const daysAgo = s => dayNo(TODAY()) - dayNo(s);
+const nice = (s, year) => s ? new Date(s + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) }) : 'not set';
+const inDays = s => { const n = -daysAgo(s); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : `${-n} days ago`; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const ord = n => { const r = Math.round(n), t = r % 100; return r + (t > 10 && t < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][r % 10] || 'th'); };
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const first = a => a.name.split(' ')[0];
+const initials = a => a.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const groupsOf = a => [].concat(a.group || []);
+const level = age => age <= 13 ? 'ms' : age <= 18 ? 'hs' : 'college';
+const LEVEL = { ms: 'middle school', hs: 'high school', college: 'college' };
+
+/* ============================ storage ============================
+   Three small things live in this browser only (localStorage):
+     tw.results  results typed in on testing day
+     tw.review   "accept" or "discard" decisions on held results
+     tw.roster   a roster file loaded with the Data button                              */
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('tw.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('tw.' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem('tw.' + k); } catch {} },
+};
+let SOURCE = { label: 'Sample athletes (fictional)', generatedAt: null };
+let ROSTER = [];
+const validDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + 'T12:00'));
+function cleanAthlete(a, i) {                       // tolerate missing pieces, never invent numbers
+  const tests = {};
+  for (const [k, rows] of Object.entries(a.tests || {}))
+    if (Array.isArray(rows)) tests[k] = rows.filter(r => r && validDate(r.date)).map(r => ({ ...r }));
+  const dated = x => (Array.isArray(x) ? x : []).filter(r => r && validDate(r.date)).sort((p, q) => p.date < q.date ? -1 : 1);
+  return { goals: {}, membership: {}, ...a, id: String(a.id || a.name || i), name: String(a.name || 'No name'),
+    tests, attendance: dated(a.attendance), recovery: dated(a.recovery), body: dated(a.body), goals: a.goals || {}, membership: a.membership || {} };
+}
+function loadRoster() {
+  let list = ATHLETES;
+  SOURCE = { label: 'Sample athletes (fictional)', generatedAt: null };
+  const embedded = document.getElementById('synced-data').textContent.trim();
+  const saved = store.get('roster', null);
+  if (embedded) { const d = JSON.parse(embedded); list = d.athletes; SOURCE = { label: 'Weekly sync', generatedAt: d.generatedAt }; }
+  else if (saved && Array.isArray(saved.athletes)) { list = saved.athletes; SOURCE = { label: 'Loaded roster file', generatedAt: saved.generatedAt }; }
+  ROSTER = list.map(cleanAthlete);
+  const extra = store.get('results', {});
+  for (const a of ROSTER) for (const r of extra[a.id] || []) {
+    const list = a.tests[r.test] ||= [];                        // skip it once the weekly sync has filed the same result
+    if (!list.some(x => reviewKey(a, r.test, x) === reviewKey(a, r.test, r))) list.push({ ...r, typed: true });
+  }
+}
+
+/* ============================ results and outliers ============================ */
+const epley = (w, reps) => reps === 1 ? w : w * (1 + reps / 30);          // same formula as the Teamwork Hub (epley_v1)
+const isLift = t => TEST_TYPES[t]?.kind === 'lift';
+const valueOf = (test, r) => isLift(test) ? (isN(r.weight) && isN(r.reps) ? epley(r.weight, r.reps) : null) : r.value;
+/* Improvement in percent. 4.71 best, 4.26 new: (4.71 - 4.26) / 4.71 = 0.0955 = 9.6% better. */
+const pctBetter = (test, v, best) => (TEST_TYPES[test].better === 'low' ? best - v : v - best) / Math.abs(best) * 100;
+const reviewKey = (a, test, r) => [a.id, test, r.date, isLift(test) ? r.weight + 'x' + r.reps : test === 'splits' ? r.t10 + '/' + r.t25 : r.value].join('|');
+
+/* Walk a test's history oldest to newest. A result is held (not used anywhere) when it beats
+   the best so far by more than reviewPct, or is outside the believable range, until a coach
+   accepts it. "verified: true" in the data also accepts it.                                */
+function hist(a, test) {
+  const T = TEST_TYPES[test], review = store.get('review', {});
+  let rows = (a.tests[test] || []).slice();
+  if (test === 'sprint10' || test === 'sprint25')           // each electronic split is also a 10 or 25 result
+    for (const s of a.tests.splits || []) {
+      const v = test === 'sprint10' ? s.t10 : s.t25;
+      if (isN(v) && review[reviewKey(a, 'splits', s)] !== 'discard') rows.push({ date: s.date, value: v, verified: s.verified, hold: s.hold, fromSplit: s });
+    }
+  rows = rows.map(r => ({ ...r, v: valueOf(test, r), raw: r })).filter(r => isN(r.v)).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+  const good = [], held = [];
+  let best = null;
+  for (const r of rows) {
+    const key = r.fromSplit ? reviewKey(a, 'splits', r.fromSplit) : reviewKey(a, test, r.raw), call = review[key];
+    if (call === 'discard') continue;
+    r.key = key;
+    const accepted = r.verified || call === 'accept';
+    const weird = T.range && (r.v < T.range[0] || r.v > T.range[1]);
+    const jump = best === null || T.better === 'zero' ? 0 : pctBetter(test, r.v, best);
+    if (!accepted && (weird || r.hold || (T.reviewPct && jump > T.reviewPct))) { held.push({ ...r, best, jump, weird }); continue; }
+    good.push(r);
+    if (T.better !== 'zero') best = best === null ? r.v : T.better === 'low' ? Math.min(best, r.v) : Math.max(best, r.v);
+  }
+  return { rows: good, held, best, bestRow: good.find(r => r.v === best) || null, base: good[0] || null, last: good.at(-1) || null };
+}
+const gain = (test, h) => h.rows.length > 1 && h.best !== h.base.v ? (TEST_TYPES[test].better === 'low' ? h.base.v - h.best : h.best - h.base.v) : 0;
+
+/* ============================ sprint estimator ============================
+   Model of a sprint that keeps accelerating toward a top speed:
+       speed     v(t) = Vmax * (1 - e^(-t/tau))
+       distance  x(t) = Vmax * (t - tau * (1 - e^(-t/tau)))
+   Known: x(t10) = 10 yd and x(t25) = 25 yd. Unknown: Vmax and tau.
+
+   Step 1. Divide the two distance equations. Vmax cancels and leaves one unknown:
+             R(tau) = g(t25, tau) / g(t10, tau) = 25 / 10 = 2.5
+             where g(t, tau) = t - tau * (1 - e^(-t/tau))
+   Step 2. R(tau) rises steadily from t25/t10 (tau near 0) to (t25/t10)^2 (tau very large).
+           So there is exactly one answer when t25/t10 < 2.5 < (t25/t10)^2, and bisection
+           finds it: halve the bracket 80 times.
+   Step 3. Vmax = 10 / g(t10, tau).
+   Step 4. x(t) always rises, so bisect again for the time where x(t) = 40 yd.
+   Step 5. mph = yd/s * 3600 / 1760. Average 10 to 25 = 15 yd / (t25 - t10).
+   ========================================================================== */
+const MPH = 3600 / 1760;
+const g = (t, tau) => t - tau * (1 - Math.exp(-t / tau));
+function bisect(fn, lo, hi) { for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; fn(m) < 0 ? lo = m : hi = m; } return (lo + hi) / 2; }
+function fitSprint(t10, t25, age) {
+  const out = { t10, t25, reasons: [], steps: [] }, C = CONFIG.sprint;
+  if (!isN(t10) || !isN(t25) || t10 <= 0 || t25 <= t10) { out.reasons.push('The 25 has to be slower than the 10. Check the entry.'); return out; }
+  const seg1 = 10 / t10, seg2 = 15 / (t25 - t10), q = t25 / t10;
+  out.avgMph = seg2 * MPH;
+  out.steps.push(`Average speed, 10 to 25: 15 yd ÷ (${f(t25, 2)} − ${f(t10, 2)}) = 15 ÷ ${f(t25 - t10, 2)} = ${f(seg2, 3)} yd/s × 2.04545 = ${f(out.avgMph, 1)} mph`);
+  if (seg2 <= seg1) { out.reasons.push('The split says speed dropped after 10 yards. That is a timing problem or an eased-up run.'); return out; }
+  if (q * q <= 2.5) { out.reasons.push('No acceleration curve fits these two times. The 10 looks too slow for the 25.'); return out; }
+  const tau = bisect(x => g(t25, x) / g(t10, x) - 2.5, 0.02, 60), vmax = 10 / g(t10, tau);
+  const t40 = bisect(t => vmax * g(t, tau) - 40, t25, t25 + 40);
+  Object.assign(out, { tau, vmax, t40, topMph: vmax * MPH });
+  out.steps.push(
+    `Find tau so that distance(${f(t25, 2)} s) ÷ distance(${f(t10, 2)} s) = 25 ÷ 10 = 2.5. Result: tau = ${f(tau, 3)} s`,
+    `Vmax = 10 ÷ (${f(t10, 2)} − ${f(tau, 3)} × (1 − e^(−${f(t10, 2)} ÷ ${f(tau, 3)}))) = 10 ÷ ${f(g(t10, tau), 4)} = ${f(vmax, 3)} yd/s`,
+    `Check the 25: ${f(vmax, 3)} × ${f(g(t25, tau), 4)} = ${f(vmax * g(t25, tau), 2)} yd`,
+    `Solve for 40 yd: at ${f(t40, 3)} s, ${f(vmax, 3)} × ${f(g(t40, tau), 4)} = ${f(vmax * g(t40, tau), 2)} yd, so the estimate is ${f(t40, 2)} s`,
+    `Top speed: ${f(vmax, 3)} yd/s × 3600 ÷ 1760 = ${f(out.topMph, 1)} mph`);
+  if (tau < C.tauMin || tau > C.tauMax) out.reasons.push(`The acceleration number (tau ${f(tau, 2)} s) is outside ${f(C.tauMin, 2)} to ${f(C.tauMax, 2)}.`);
+  const [lo, hi] = C.topSpeedMph[level(age)];
+  if (out.topMph < lo || out.topMph > hi) out.reasons.push(`A top speed of ${f(out.topMph, 1)} mph is not believable for a ${LEVEL[level(age)]} athlete (${lo} to ${hi}).`);
+  return out;
+}
+/* Both splits must be from the same run and the same start before any math is trusted. */
+function estimate(run, age) {
+  const e = fitSprint(run.t10, run.t25, age);
+  e.run = run; e.notes = [];
+  if (!run.run10 || !run.run25) e.reasons.unshift('The run was not named, so we cannot confirm both splits came from one run.');
+  else if (run.run10 !== run.run25) e.reasons.unshift(`The 10 is from run ${run.run10} and the 25 is from run ${run.run25}. Both splits must come from the same run.`);
+  if (run.start10 && run.start25 && run.start10 !== run.start25) e.reasons.unshift('The two splits used different starts.');
+  if (run.timing !== 'electronic') e.notes.push('Hand timed. Electronic gates are more reliable, so treat this estimate as rough.');
+  e.ok = !e.reasons.length;
+  return e;
+}
+const goodRuns = a => {
+  const review = store.get('review', {}), held = new Set(['sprint10', 'sprint25'].flatMap(t => hist(a, t).held.map(h => h.key)));
+  return (a.tests.splits || []).filter(s => isN(s.t10) && isN(s.t25) && review[reviewKey(a, 'splits', s)] !== 'discard' && !held.has(reviewKey(a, 'splits', s)))
+    .sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+};
+/* Pair each tested 40 with an estimate from the same week, to see how far off the estimator runs. */
+function calibration(a) {
+  const runs = goodRuns(a).map(r => estimate(r, a.age)).filter(e => e.ok);
+  return hist(a, 'sprint40').rows.map(r => {
+    const e = runs.filter(x => Math.abs(dayNo(x.run.date) - dayNo(r.date)) <= 7).sort((p, q) => Math.abs(dayNo(p.run.date) - dayNo(r.date)) - Math.abs(dayNo(q.run.date) - dayNo(r.date)))[0];
+    return e ? { date: r.date, actual: r.v, est: e.t40, err: e.t40 - r.v } : null;
+  }).filter(Boolean);
+}
+
+/* ============================ strength ============================ */
+const LIFT_KEYS = () => Object.keys(TEST_TYPES).filter(isLift);
+const bodyweight = a => { const r = a.body.filter(b => isN(b.weight)).at(-1); return r ? r.weight : null; };
+/* Lower-body standard: front squat first, goblet squat when there is no front squat yet. */
+function squat(a) {
+  const bw = bodyweight(a), std = CONFIG.squatStandard(a.age);
+  for (const lift of ['frontsquat', 'gobletsquat']) {
+    const h = hist(a, lift);
+    if (h.best !== null) return { lift, h, bw, std, max: h.best, target: bw && bw * std, ratio: bw && h.best / bw };
+  }
+  return null;
+}
+
+/* ============================ attendance ============================ */
+function attendance(a) {
+  const past = a.attendance.filter(s => daysAgo(s.date) >= 0), month = TODAY().slice(0, 7);
+  const counted = s => s.status === 'attended' || s.status === 'missed';           // excused days do not count for or against
+  let win = past.filter(s => s.date.startsWith(month)), label = 'this month';
+  if (win.filter(counted).length < 4) { win = past.filter(s => daysAgo(s.date) < 30); label = 'in the last 30 days'; }   // early in a month
+  const done = win.filter(s => s.status === 'attended').length, total = win.filter(counted).length;
+  let streak = 0;
+  for (const s of past.filter(counted).slice().reverse()) { if (s.status !== 'attended') break; streak++; }
+  const recent = past.filter(s => daysAgo(s.date) <= CONFIG.makeupWindowDays);
+  const missed = recent.filter(s => s.status === 'missed').length, made = recent.filter(s => s.status === 'makeup').length;
+  const missed14 = past.filter(s => s.status === 'missed' && daysAgo(s.date) <= CONFIG.missedWindowDays);
+  return { win, label, done, total, rate: total ? done / total * 100 : null, streak, missed, made, owed: Math.max(0, missed - made), missed14, any: past.length > 0 };
+}
+
+/* ============================ recovery ============================ */
+function recovery(a) {
+  const rows = a.recovery.filter(r => daysAgo(r.date) >= 0 && daysAgo(r.date) < 28), last = rows.at(-1);
+  if (!last) return null;
+  const n = CONFIG.recoveryDownDays, before = rows.slice(0, -1);
+  const avgSleep = mean(before.map(r => r.sleep).filter(isN));
+  /* "Down 3 days" = three drops in a row, or three readings in a row 10% under the athlete's own average. */
+  const down = k => {
+    const v = rows.map(r => r[k]).filter(isN);
+    if (v.length < n + 1) return false;
+    const t = v.slice(-n), prior = mean(v.slice(0, -n));
+    return t.every((x, i) => x < (i ? t[i - 1] : v.at(-n - 1))) || t.every(x => x < prior * (1 - CONFIG.recoveryDropPct / 100));
+  };
+  const yRow = rows.find(r => dayNo(r.date) === dayNo(last.date) - 1);
+  return { rows, last, avgSleep, sleepDown: down('sleep'), recDown: down('recovery'), strain: yRow && isN(yRow.strain) ? yRow.strain : null, fresh: daysAgo(last.date) <= 1 };
+}
+
+/* ============================ percentiles ============================ */
+/* Published table: straight line between the two nearest rows. Never guess past the ends. */
+function pctFromTable(points, v) {
+  const p = points.slice().sort((x, y) => x[1] - y[1]);
+  if (v < p[0][1]) return { below: p[0][0], steps: `${f(v, 2)} is under the table's lowest row (${ord(p[0][0])} = ${p[0][1]})` };
+  if (v > p.at(-1)[1]) return { above: p.at(-1)[0], steps: `${f(v, 2)} is over the table's highest row (${ord(p.at(-1)[0])} = ${p.at(-1)[1]})` };
+  for (let i = 1; i < p.length; i++) if (v <= p[i][1]) {
+    const [p0, v0] = p[i - 1], [p1, v1] = p[i], pct = p0 + (v - v0) / (v1 - v0) * (p1 - p0);
+    return { pct, steps: `Between ${ord(p0)} (${v0}) and ${ord(p1)} (${v1}): ${p0} + (${f(v, 2)} − ${v0}) ÷ (${v1} − ${v0}) × ${p1 - p0} = ${f(pct, 1)}` };
+  }
+}
+/* Average and spread only: turn into a z-score, then a bell-curve percentile (approximate). */
+function normCdf(z) {                                  // Abramowitz and Stegun 26.2.17
+  const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+  const p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - p : p;
+}
+function pctFromMean(n, v, low) {
+  const z = (low ? n.mean - v : v - n.mean) / n.sd, pct = Math.min(99, Math.max(1, normCdf(z) * 100));
+  return { pct, approx: true, steps: `z = (${low ? `${n.mean} − ${f(v, 2)}` : `${f(v, 2)} − ${n.mean}`}) ÷ ${n.sd} = ${f(z, 2)}, which is about the ${ord(pct)} percentile on a bell curve` };
+}
+const BENCH_NAME = { squatbw: 'Squat vs bodyweight' };
+function benchValue(a, key) {
+  if (key === 'squatbw') { const s = squat(a); return s && s.ratio ? s.ratio : null; }
+  return hist(a, key).best;
+}
+function normFor(a, key) {
+  return NORMS.filter(n => n.test === key && (n.sex === 'any' || n.sex === a.sex) && a.age >= n.ages[0] && a.age <= n.ages[1]
+    && (!n.sport || n.sport === a.sport) && (!n.protocol || n.protocol === (a.jumpProtocol || CONFIG.jumpProtocol)))
+    .sort((x, y) => !!y.sport - !!x.sport)[0];
+}
+function benchmark(a, key) {
+  const v = benchValue(a, key), low = TEST_TYPES[key]?.better === 'low', n = normFor(a, key);
+  const T = key === 'squatbw' ? { name: 'Squat vs bodyweight', unit: 'x', dec: 2 } : TEST_TYPES[key];
+  const out = { key, v, T, low, n, peers: peerPct(a, key, v, low) };
+  if (v === null || !n) return out;
+  const conv = v * n.toUnit;
+  Object.assign(out, n.pct ? pctFromTable(n.pct, conv) : pctFromMean(n, conv, low));
+  if (n.toUnit !== 1) out.steps = `${f(v, T.dec)} in × 2.54 = ${f(conv, 1)} cm. ` + out.steps;
+  /* "Elite" = 90th percentile of that group, or the top row when the table stops sooner. */
+  if (n.pct) {
+    const p = n.pct.slice().sort((x, y) => x[0] - y[0]), i = p.findIndex(r => r[0] >= 90);
+    out.eliteP = i < 0 ? p.at(-1)[0] : 90;
+    out.elite = (i < 0 ? p.at(-1)[1] : p[i][0] === 90 ? p[i][1] : p[i - 1][1] + (90 - p[i - 1][0]) / (p[i][0] - p[i - 1][0]) * (p[i][1] - p[i - 1][1])) / n.toUnit;
+  } else { out.eliteP = 90; out.elite = (n.mean + (low ? -1 : 1) * 1.2816 * n.sd) / n.toUnit; }
+  return out;
+}
+/* Teamwork's own percentile: same sex, same age group, from whoever is loaded. */
+function peerPct(a, key, v, low) {
+  const vals = ROSTER.filter(x => x.sex === a.sex && level(x.age) === level(a.age)).map(x => benchValue(x, key)).filter(isN);
+  if (v === null || vals.length < CONFIG.minPeers) return { n: vals.length };
+  const worse = vals.filter(x => low ? x > v : x < v).length, tie = vals.filter(x => x === v).length;
+  return { n: vals.length, pct: (worse + tie / 2) / vals.length * 100 };
+}
+const pctText = b => b.below ? `under ${ord(b.below)}` : b.above ? `over ${ord(b.above)}` : isN(b.pct) ? `${b.approx ? '~' : ''}${ord(b.pct)}` : null;
+
+/* ============================ coach attention flags ============================ */
+function flags(a) {
+  const out = [], add = (sev, type, reason, next, extra) => out.push({ sev, type, reason, next, ...extra });
+  const at = attendance(a);
+  if (at.missed14.length >= CONFIG.missedLimit)
+    add('bad', 'attendance', `Missed ${at.missed14.length} sessions in the last ${CONFIG.missedWindowDays} days (${at.missed14.map(s => nice(s.date)).join(', ')}).`, `Call or text home today. Ask what is getting in the way, then book ${plural(at.owed, 'makeup')}.`);
+  const seen = new Set();
+  for (const test of Object.keys(TEST_TYPES)) for (const h of hist(a, test).held) {
+    if (seen.has(h.key)) continue; seen.add(h.key);
+    const T = TEST_TYPES[test], shown = isLift(test) ? `${h.weight} x ${h.reps}` : `${f(h.v, T.dec)}${T.unit ? ' ' + T.unit : ''}`;
+    add('warn', 'outlier', h.weird ? `${T.name} of ${shown} on ${nice(h.date)} is outside the believable range.`
+      : h.jump > 0 ? `${T.name} of ${shown} on ${nice(h.date)} is ${f(h.jump, 1)}% better than the best of ${f(h.best, T.dec)}. Looks like an entry error.`
+      : `${T.name} of ${shown} on ${nice(h.date)} was saved for a second look.`,
+      'Check the sheet or retest. It is not counted until a coach accepts it.', { key: h.key });
+  }
+  const run = goodRuns(a).at(-1);
+  if (run) { const e = estimate(run, a.age); if (!e.ok) add('warn', 'splits', `40 estimate needs coach review. ${e.reasons[0]}`, 'Re-time the 10 and 25 off one start, same run.'); }
+  const as = hist(a, 'asym').last;
+  if (as && Math.abs(as.v) > CONFIG.asymLimit)
+    add('warn', 'asymmetry', `Left/right difference is ${f(Math.abs(as.v), 1)}%, with the ${as.v > 0 ? 'left' : 'right'} side doing more (${nice(as.date)}).`, 'Retest with three clean jumps and ask about soreness. If it repeats, add single-leg work.');
+  const r = recovery(a);
+  if (r && (r.sleepDown || r.recDown))
+    add('warn', 'recovery', `${r.sleepDown && r.recDown ? 'Sleep and recovery are' : r.sleepDown ? 'Sleep is' : 'Recovery is'} down ${CONFIG.recoveryDownDays} days in a row. Last night: ${f(r.last.sleep, 1)} h, recovery ${f(r.last.recovery)}%.`, 'Keep technique, cut volume today, and talk about bedtime.');
+  const m = a.membership;
+  if (m.status && m.status !== 'active') add('warn', 'membership', `Membership shows "${m.status}".`, 'Check ZenPlanner before the next session.');
+  if (m.waiver && m.waiver !== 'signed') add('warn', 'membership', `Waiver is ${m.waiver}.`, 'Get it signed at the front desk before they train.');
+  return out;
+}
+const statusOf = fl => fl.some(x => x.sev === 'bad') ? 'bad' : fl.length ? 'warn' : 'ok';
+const STATUS = { ok: 'On track', warn: 'Watch', bad: 'Needs attention' };
+const dot = s => `<span class="st ${s}"><i></i>${STATUS[s]}</span>`;
+
+/* ============================ charts ============================ */
+/* One line, first to latest. Goal is a dashed line. Every point shows its value on hover, tap or focus. */
+function lineChart(rows, { fmt, goal, goalText, label, h = 150, w = 400 }) {
+  if (!rows.length) return '';
+  const W = w, L = 8, R = 62, T = 28, B = 26, xs = rows.map(r => dayNo(r.date)), ys = rows.map(r => r.v).concat(isN(goal) ? [goal] : []);
+  let lo = Math.min(...ys), hi = Math.max(...ys); const pad = (hi - lo || Math.abs(hi) * .1 || 1) * .14; lo -= pad; hi += pad;
+  const x0 = xs[0], x1 = xs.at(-1), X = d => rows.length === 1 ? L + (W - L - R) / 2 : L + 6 + (d - x0) / (x1 - x0 || 1) * (W - L - R - 6), Y = v => T + (hi - v) / (hi - lo) * (h - T - B);
+  const pts = rows.map((r, i) => [X(xs[i]), Y(r.v)]), end = pts.at(-1), base = pts[0];
+  const gy = isN(goal) ? Y(goal) : null, clash = gy !== null && Math.abs(gy - end[1]) < 17;
+  return `<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(label)}: ${esc(rows.map(r => nice(r.date) + ' ' + fmt(r.v)).join(', '))}">
+    <line x1="${L}" x2="${W - R}" y1="${h - B}" y2="${h - B}" stroke="var(--line2)"/>
+    ${gy === null ? '' : `<line x1="${L}" x2="${W - R}" y1="${gy}" y2="${gy}" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${rows.length > 1 && gy < base[1] - 42 ? L : (W - R) * .42}" y="${gy - 6}">${esc(goalText || 'Goal ' + fmt(goal))}</text>`}
+    <polyline points="${pts.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="var(--volt)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i === pts.length - 1 ? 5 : 4}" fill="${i ? 'var(--volt)' : 'var(--ink2)'}" stroke="var(--panel)" stroke-width="2"/>`).join('')}
+    <text class="val" x="${end[0] + 10}" y="${end[1] + 5 + (clash ? (end[1] >= gy ? 5 : -5) : 0)}">${esc(fmt(rows.at(-1).v))}</text>
+    ${rows.length > 1 ? `<text x="${base[0] - 4}" y="${base[1] - 11}">${esc(fmt(rows[0].v))}</text>` : ''}
+    <text x="${L}" y="${h - 6}">${nice(rows[0].date)}</text>${rows.length > 1 ? `<text x="${W - R}" y="${h - 6}" text-anchor="end">${nice(rows.at(-1).date)}</text>` : ''}
+    ${pts.map((p, i) => `<circle class="hit" tabindex="0" cx="${p[0]}" cy="${p[1]}" r="16" data-tip="${esc(nice(rows[i].date) + ': ' + fmt(rows[i].v))}"/>`).join('')}</svg>`;
+}
+/* Where the time is lost: one bar per segment, seconds behind the goal. */
+function splitBars(segs) {
+  const max = Math.max(...segs.map(s => Math.abs(s.gap)), .01);
+  return `<svg viewBox="0 0 400 ${segs.length * 46 + 2}" role="img" aria-label="${esc(segs.map(s => `${s.name}: ${f(s.gap, 2)} seconds behind goal`).join(', '))}">
+    ${segs.map((s, i) => { const w = Math.max(6, Math.abs(s.gap) / max * 300), y = i * 46;
+      return `<text x="0" y="${y + 13}">${s.name}: ran ${f(s.t, 2)}, goal ${f(s.goal, 2)}</text>
+      <path d="M0 ${y + 20}h${w - 4}q4 0 4 4v8q0 4 -4 4h${-(w - 4)}z" fill="${s.gap > 0.004 ? 'var(--volt)' : 'var(--line2)'}"/>
+      <text class="val" x="${w + 8}" y="${y + 33}">${s.gap > 0.004 ? '+' + f(s.gap, 2) + ' s' : 'at goal'}</text>
+      <rect class="hit" tabindex="0" x="0" y="${y}" width="400" height="42" data-tip="${esc(`${s.name}: ${f(s.t, 2)} − ${f(s.goal, 2)} = ${f(s.gap, 2)} s`)}"/>`; }).join('')}</svg>`;
+}
+/* Fitted speed curve in mph across 40 yards. */
+function speedCurve(e) {
+  const W = 400, H = 170, L = 34, B = 26, T = 14, top = e.topMph * 1.08, X = yd => L + yd / 40 * (W - L - 14), Y = m => T + (1 - m / top) * (H - T - B);
+  const pts = []; for (let i = 0; i <= 60; i++) { const t = e.t40 * i / 60; pts.push([X(e.vmax * g(t, e.tau)), Y(e.topMph * (1 - Math.exp(-t / e.tau)))]); }
+  const mark = [[10, e.t10], [25, e.t25], [40, e.t40]].map(([yd, t]) => ({ yd, t, m: e.topMph * (1 - Math.exp(-t / e.tau)) }));
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Fitted speed by distance">
+    ${[0, 10, 20].filter(m => m < top).map(m => `<line x1="${L}" x2="${W - 14}" y1="${Y(m)}" y2="${Y(m)}" stroke="var(--line)"/><text x="0" y="${Y(m) + 4}">${m}</text>`).join('')}
+    <polyline points="${pts.map(p => p.map(n => n.toFixed(1)).join()).join(' ')}" fill="none" stroke="var(--volt)" stroke-width="2.5"/>
+    ${mark.map(k => `<circle cx="${X(k.yd)}" cy="${Y(k.m)}" r="5" fill="${k.yd === 40 ? 'var(--panel)' : 'var(--volt)'}" stroke="${k.yd === 40 ? 'var(--volt)' : 'var(--panel)'}" stroke-width="2"/>
+      <text class="val" x="${X(k.yd)}" y="${Y(k.m) + 22}" text-anchor="${k.yd === 40 ? 'end' : 'middle'}">${f(k.m, 1)}</text><text x="${X(k.yd)}" y="${H - 6}" text-anchor="${k.yd === 40 ? 'end' : 'middle'}">${k.yd} yd</text>
+      <circle class="hit" tabindex="0" cx="${X(k.yd)}" cy="${Y(k.m)}" r="18" data-tip="${k.yd} yd at ${f(k.t, 2)} s, ${f(k.m, 1)} mph${k.yd === 40 ? ' (estimate)' : ''}"/>`).join('')}</svg>`;
+}
+function sleepBars(r) {
+  const rows = r.rows.slice(-7), W = 400, H = 150, T = 20, B = 24, R = 60, max = Math.max(...rows.map(x => x.sleep || 0), 9), slot = (W - R) / rows.length, Y = v => T + (1 - v / max) * (H - T - B);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Sleep by night: ${rows.map(x => f(x.sleep, 1)).join(', ')} hours">
+    ${rows.map((x, i) => { if (!isN(x.sleep)) return ''; const bx = i * slot + slot / 2 - 11, y = Y(x.sleep), b = H - B, last = i === rows.length - 1;
+      return `<path d="M${bx} ${b}V${y + 4}q0 -4 4 -4h14q4 0 4 4V${b}z" fill="${last ? 'var(--volt)' : '#5f7a1d'}"/>${last ? `<text class="val" x="${bx + 11}" y="${y - 6}" text-anchor="middle">${f(x.sleep, 1)}</text>` : ''}
+      <text x="${bx + 11}" y="${H - 6}" text-anchor="middle">${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'narrow' })}</text>
+      <rect class="hit" tabindex="0" x="${i * slot}" y="0" width="${slot}" height="${H}" data-tip="${esc(`${nice(x.date)}: ${f(x.sleep, 1)} h sleep, recovery ${f(x.recovery)}%`)}"/>`; }).join('')}
+    ${isN(r.avgSleep) ? `<line x1="0" x2="${W - R}" y1="${Y(r.avgSleep)}" y2="${Y(r.avgSleep)}" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - R + 6}" y="${Y(r.avgSleep) + 4}">Avg ${f(r.avgSleep, 1)}</text>` : ''}</svg>`;
+}
+const pctBar = b => { const p = b.below ? b.below / 2 : b.above ? b.above : b.pct; return `<div class="bar" role="img" aria-label="${pctText(b)} percentile"><i style="width:${f(p, 1)}%"></i></div>`; };
+
+/* ============================ cards ============================ */
+const num = (v, unit, l) => `<div class="num"><div class="v">${v}${unit ? `<small> ${unit}</small>` : ''}</div><div class="l">${l}</div></div>`;
+const math = (steps, title = 'Show the math') => steps.filter(Boolean).length ? `<details><summary>${title}</summary><ol class="steps">${steps.filter(Boolean).map(s => `<li>${s}</li>`).join('')}</ol></details>` : '';
+const card = (title, say, more, body, cls = '') => `<section class="card ${cls}"><h2>${title}</h2><p class="say">${say}</p>${more ? `<p class="more">${more}</p>` : ''}${body || ''}</section>`;
+const signed = (v, d) => (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d);
+
+function speedCard(a) {
+  const h40 = hist(a, 'sprint40'), h10 = hist(a, 'sprint10'), key = h40.best !== null ? 'sprint40' : 'sprint10', h = key === 'sprint40' ? h40 : h10, nm = key === 'sprint40' ? '40' : '10';
+  if (h.best === null) return card('Speed', 'No sprint times yet.', 'Get a 10 and a 25 off the same start at the next testing day.');
+  const G = a.goals, goal = G[key], gap = isN(goal) ? h.best - goal : null, steps = [], runs = goodRuns(a).filter(r => r.run10 && r.run10 === r.run25);
+  let say, more, body = '';
+  if (gap !== null) steps.push(`Gap to goal: ${f(h.best, 2)} − ${f(goal, 2)} = ${f(gap, 2)} s`);
+  const run = runs.slice().sort((x, y) => x.t25 - y.t25)[0];
+  if (run && isN(G.sprint10) && isN(G.sprint25)) {
+    const segs = [{ name: 'First 10', t: run.t10, goal: G.sprint10 }, { name: '10 to 25', t: run.t25 - run.t10, goal: G.sprint25 - G.sprint10 }].map(s => ({ ...s, gap: s.t - s.goal }));
+    const total = run.t25 - G.sprint25, worst = segs[0].gap >= segs[1].gap ? segs[0] : segs[1];
+    steps.push(`Goal for 10 to 25: ${f(G.sprint25, 2)} − ${f(G.sprint10, 2)} = ${f(segs[1].goal, 2)} s`, ...segs.map(s => `${s.name}: ${f(s.t, 2)} − ${f(s.goal, 2)} = ${f(s.gap, 2)} s`), `Total to the 25: ${f(run.t25, 2)} − ${f(G.sprint25, 2)} = ${f(total, 2)} s`);
+    body = splitBars(segs) + `<p class="key">From your ${nice(run.date)} run.</p>`;
+    if (total <= 0.004) { say = 'You beat your 25-yard goal. Time to set a new one.'; more = `Your best run was ${f(run.t10, 2)} at 10 and ${f(run.t25, 2)} at 25.`; }
+    else if (Math.abs(segs[0].gap - segs[1].gap) < 0.005) { say = `You are even across both parts. ${f(worst.gap, 2)} to find in each.`; more = 'Push hard out of the start, then stay tall and keep building.'; }
+    else if (worst === segs[0]) { say = `The start is costing you. ${f(segs[0].gap, 2)} of the ${f(total, 2)} is in the first 10.`; more = `${segs[1].gap <= 0.004 ? 'Once you are rolling you are already at goal speed.' : `The other ${f(segs[1].gap, 2)} is from 10 to 25.`} Win the first three steps.`; }
+    else { say = `Your start is ${segs[0].gap <= 0.004 ? 'there' : 'close'}. ${f(segs[1].gap, 2)} of the ${f(total, 2)} is from 10 to 25.`; more = 'You get out fine, then stop building speed. Next up: longer sprints with full rest.'; }
+  } else if (gap !== null) say = gap <= 0.004 ? `Goal hit. Your best ${nm} is ${f(h.best, 2)}.` : `${f(gap, 2)} to go on your ${nm}.`;
+  else { say = `Your best ${nm} is ${f(h.best, 2)}.`; more = 'Set a goal time so we can show where to find it.'; }
+  if (!body) body = lineChart(h.rows, { fmt: v => f(v, 2), goal, label: TEST_TYPES[key].name });
+  const better = gain(key, h); if (better) steps.push(`Since baseline: ${f(h.base.v, 2)} − ${f(h.best, 2)} = ${f(better, 2)} s faster`);
+  return card('Speed', say, more, body + `<div class="nums">${num(f(h.best, 2), 's', `best ${nm}, ${nice(h.bestRow.date)}`)}${isN(goal) ? num(f(goal, 2), 's', 'goal') + num(gap <= 0.004 ? 'Hit' : f(gap, 2), gap <= 0.004 ? '' : 's', gap <= 0.004 ? 'goal' : 'to go') : ''}${key === 'sprint40' && h10.best !== null ? num(f(h10.best, 2), 's', 'best 10') : ''}${num(better ? '−' + f(better, 2) : '0.00', 's', 'since baseline')}</div>` + math(steps));
+}
+
+function sprintCard(a) {
+  const run = goodRuns(a).at(-1), cal = calibration(a);
+  if (!run) return card('40-yard estimate', 'No split times yet.', 'We need a 10 and a 25 from the same run and the same start.');
+  const e = estimate(run, a.age), when = `Splits from ${nice(run.date)}: ${f(run.t10, 2)} at 10, ${f(run.t25, 2)} at 25. ${esc(run.start || 'Start not noted')}, ${run.timing === 'electronic' ? 'electronic timing' : 'hand timed'}.`;
+  let calHtml = '';
+  if (cal.length) {
+    const avg = mean(cal.map(c => Math.abs(c.err)));
+    calHtml = `<details><summary>Estimate vs real 40s: off by ${f(avg, 2)} s on average</summary><div class="tablewrap"><table><tr><th>Date</th><th>Estimate</th><th>Tested</th><th>Error</th></tr>${cal.map(c => `<tr><td>${nice(c.date)}</td><td>${f(c.est, 2)}</td><td>${f(c.actual, 2)}</td><td>${signed(c.err, 3)}</td></tr>`).join('')}</table></div><p class="key">Error = estimate − tested. ${Math.abs(mean(cal.map(c => c.err))) > CONFIG.sprint.plusMinus ? 'It leans one way for this athlete. Trust the tested time.' : 'Inside the ± ' + f(CONFIG.sprint.plusMinus, 2) + ' s we allow.'}</p></details>`;
+  } else calHtml = '<p class="key">No tested 40 within a week of these splits yet. Log one to see how close the estimate runs.</p>';
+  if (!e.ok) return card('40-yard estimate', 'Needs coach review', when, e.reasons.map(r => `<div class="note">${esc(r)}</div>`).join('') + '<p class="more">No estimate is shown until the splits are clean.</p>' + calHtml);
+  return card('40-yard estimate', `Your splits point to about a ${f(e.t40, 2)} in the 40.`, when,
+    e.notes.map(n => `<div class="note">${n}</div>`).join('') + speedCurve(e) + '<p class="key">Fitted speed (mph) at 10, 25 and 40 yards. The open dot is an estimate.</p>' +
+    `<div class="nums">${num(f(e.t40, 2), `± ${f(CONFIG.sprint.plusMinus, 2)} s`, 'estimated 40')}${num(f(e.topMph, 1), 'mph', 'estimated top speed')}${num(f(e.avgMph, 1), 'mph', 'average, 10 to 25')}</div>` + math(e.steps) + calHtml);
+}
+
+function jumpCard(a) {
+  const h = hist(a, 'vertical');
+  if (h.best === null) return card('Vertical jump', 'No jump test yet.', 'Three clean jumps on the force plates sets the baseline.');
+  const G = a.goals.vertical, up = gain('vertical', h), togo = isN(G) ? G - h.best : null, rsi = hist(a, 'rsimod'), to = hist(a, 'takeoff'), br = hist(a, 'braking'), as = hist(a, 'asym').last;
+  let say = up > 0 ? `You are up ${f(up, 1)} inches since ${nice(h.base.date)}.` : h.rows.length > 1 ? 'Your jump is holding at baseline.' : 'Baseline is set.';
+  say += togo === null ? '' : togo <= 0 ? ' Goal hit.' : ` ${f(togo, 1)} to go.`;
+  const rg = gain('rsimod', rsi), slower = to.rows.length > 1 && to.last.v > to.base.v + 0.03;
+  const more = rg > 0 ? (slower ? 'You are jumping higher but taking longer to do it. Next step: get off the floor faster.' : 'You are also getting off the floor faster for the height you reach. That is real spring.') : 'Next step: same height, less time on the ground.';
+  const kg = bodyweight(a) ? bodyweight(a) * 0.45359237 : null;
+  const steps = [h.rows.length > 1 && `Since baseline: ${f(h.best, 1)} − ${f(h.base.v, 1)} = ${f(h.best - h.base.v, 1)} in (${f((h.best - h.base.v) / h.base.v * 100, 1)}%)`, togo !== null && `To goal: ${f(G, 1)} − ${f(h.best, 1)} = ${f(togo, 1)} in`,
+    rg > 0 && `RSI modified: ${f(rsi.best, 2)} − ${f(rsi.base.v, 2)} = +${f(rg, 2)}`, br.last && kg && `Braking per kg: ${f(br.last.v)} N·s ÷ ${f(kg, 1)} kg = ${f(br.last.v / kg, 2)}`];
+  const show = { vertical: true, rsimod: rsi.best !== null, takeoff: !!to.last, braking: !!br.last, asym: !!as };
+  return card('Vertical jump', say, more, lineChart(h.rows, { fmt: v => f(v, 1), goal: G, label: 'Vertical jump, inches' }) +
+    `<div class="nums">${num(f(h.best, 1), 'in', 'best jump')}${rsi.best !== null ? num(f(rsi.best, 2), '', 'RSI modified') : ''}${to.last ? num(f(to.last.v, 2), 's', 'time to takeoff') : ''}${br.last ? num(f(br.last.v), 'N·s', 'eccentric braking impulse') : ''}${as ? num(f(Math.abs(as.v), 1), '%', `${as.v === 0 ? 'even' : as.v > 0 ? 'more on the left' : 'more on the right'}`) : ''}</div>` +
+    `<details><summary>Why these numbers matter</summary><div class="why">${Object.keys(JUMP_WHY).filter(k => show[k]).map(k => `<p><b>${TEST_TYPES[k].name}.</b> ${JUMP_WHY[k].what} ${JUMP_WHY[k].why}</p>`).join('')}</div></details>` + math(steps));
+}
+
+function strengthCard(a) {
+  const lifts = LIFT_KEYS().map(k => ({ k, h: hist(a, k) })).filter(x => x.h.last), sq = squat(a), bw = bodyweight(a);
+  if (!lifts.length) return card('Strength', 'No lifts logged yet.', 'Log weight and reps. We work out the max.');
+  const steps = [], hiRep = lifts.filter(x => x.h.last.reps >= 8 && x.k !== 'gobletsquat').sort((x, y) => y.h.last.reps - x.h.last.reps)[0];
+  let say, more = '';
+  const sqText = sq && sq.target ? (sq.max >= sq.target ? `${TEST_TYPES[sq.lift].name} is ${f(sq.ratio, 2)}x bodyweight. That clears our ${sq.std}x standard.` : `${TEST_TYPES[sq.lift].name} is ${f(sq.ratio, 2)}x bodyweight. ${f(Math.max(1, sq.target - sq.max))}&nbsp;lb more reaches our ${sq.std}x standard.`) : '';
+  if (hiRep) { const r = hiRep.h.last; say = `You hit ${r.reps} reps. ${r.reps + 1} takes a ${f(epley(r.weight, r.reps + 1))} max.`; more = `That is ${TEST_TYPES[hiRep.k].name.toLowerCase()} at ${f(r.weight)}. ${sqText}`; }
+  else if (sqText) { [say, more] = [sqText, '']; const t = lifts.map(x => ({ ...x, up: gain(x.k, x.h) })).sort((x, y) => y.up - x.up)[0]; if (t.up > 0) more = `Biggest gain: ${TEST_TYPES[t.k].name.toLowerCase()}, up ${f(t.up)} lb since ${nice(t.h.base.date)}.`; }
+  else { const t = lifts[0]; say = `${TEST_TYPES[t.k].name} is at a ${f(t.h.best)} max.`; more = 'Log a bodyweight to compare against our squat standard.'; }
+  const rows = lifts.map(({ k, h }) => {
+    const r = h.last, isSq = sq && sq.lift === k && sq.target, up = gain(k, h), top = isSq ? Math.max(sq.target, h.best) * 1.08 : Math.max(h.best, h.base.v) * 1.08;
+    steps.push(`${TEST_TYPES[k].name}: ${r.estimated ? `${r.weight} lb, estimated by TeamBuildr` : r.reps === 1 ? `${r.weight} x 1 is the max` : `${r.weight} × (1 + ${r.reps} ÷ 30) = ${f(r.v, 1)} lb`}${up > 0 ? `. Baseline ${f(h.base.v, 1)}, up ${f(up, 1)}` : ''}`);
+    return `<div class="lift"><div class="hd"><b>${TEST_TYPES[k].name}</b><span>${f(h.best)}<small style="font-size:.6em;color:var(--ink2)"> lb est. max</small></span></div>
+      <div class="bar" ${isSq ? `data-tip="Standard: ${sq.std} × ${f(bw)} lb = ${f(sq.target)} lb" tabindex="0"` : ''}><i style="width:${f(h.best / top * 100, 1)}%"></i>${isSq ? `<em style="left:${f(sq.target / top * 100, 1)}%"></em>` : ''}</div>
+      <p>${r.estimated ? `TeamBuildr estimated max, ${nice(r.date)}.` : `${f(r.weight)} lb x ${r.reps} on ${nice(r.date)}. ${r.reps + 1} reps would be a ${f(epley(r.weight, r.reps + 1))} max.`}${bw ? ` ${f(h.best / bw, 2)}x bodyweight.` : ''}${isSq ? ` White line: ${sq.std}x standard.` : ''}${r.reps > 10 ? ' Over 10 reps, so the max is a rougher guess.' : ''}</p></div>`;
+  }).join('');
+  if (sq && sq.target) steps.push(`Squat standard: ${sq.std} × ${f(bw)} lb = ${f(sq.target, 1)} lb. Now: ${f(sq.max, 1)} ÷ ${f(bw)} = ${f(sq.ratio, 2)}x`);
+  return card('Strength', say, more, rows + math(steps));
+}
+
+function attendanceCard(a) {
+  const t = attendance(a);
+  if (!t.any || !t.total) return card('Attendance', 'No sessions on record yet.', 'Sessions come from ZenPlanner.');
+  const say = `${t.done} of ${t.total} training days done.`, more = t.missed14.length >= CONFIG.missedLimit ? `You missed ${t.missed14.length} in the last two weeks. Let's get you back in this week.` : t.rate === 100 ? 'You have not missed one. Keep stacking days.' : t.rate >= 85 ? 'That is the kind of consistency that shows up on testing day.' : 'More days in the gym is your fastest way to improve.';
+  const letter = { attended: '', missed: '×', excused: 'e', makeup: '+' };
+  return card('Attendance', say, more, `<div class="days" role="img" aria-label="${t.done} attended, ${t.total - t.done} missed ${t.label}">${t.win.map(s => `<span class="${esc(s.status)}" tabindex="0" data-tip="${esc(nice(s.date) + ': ' + s.status)}">${letter[s.status] ?? ''}</span>`).join('')}</div><p class="key">Each box is a session ${t.label}. × missed, e excused, + makeup.</p>
+    <div class="nums">${num(f(t.rate), '%', t.label)}${num(t.streak, '', 'session streak')}${num(t.owed, '', t.owed === 1 ? 'makeup owed' : 'makeups owed')}</div>` +
+    math([`Rate: ${t.done} ÷ ${t.total} = ${f(t.rate / 100, 3)} = ${f(t.rate)}%. Excused days are left out.`, `Makeups owed, last ${CONFIG.makeupWindowDays} days: ${t.missed} missed − ${t.made} made up = ${t.owed}`]));
+}
+
+function recoveryCard(a) {
+  const r = recovery(a);
+  if (!r) return card('Recovery', 'No recovery data yet.', 'A morning check-in in TeamBuildr is enough to start.');
+  const d = isN(r.avgSleep) && isN(r.last.sleep) ? r.last.sleep - r.avgSleep : null;
+  const say = r.sleepDown || r.recDown ? `${r.sleepDown && r.recDown ? 'Sleep and recovery have' : r.sleepDown ? 'Sleep has' : 'Recovery has'} been down three days. Go lighter today.` : d === null ? (isN(r.last.recovery) ? `Recovery is at ${f(r.last.recovery)}%.` : isN(r.last.sleep) ? `You slept ${f(r.last.sleep, 1)} hours. A few more check-ins and we can compare.` : 'Check-in is logged. Add sleep to see more.') : d >= 0.25 ? 'You slept better than usual. Good day to push.' : d <= -0.5 ? 'Short night. Move well today and get to bed early.' : 'You are recovering well. Train as planned.';
+  const more = d === null ? '' : `${f(r.last.sleep, 1)} hours ${r.fresh ? 'last night' : 'on ' + nice(r.last.date)}, ${Math.abs(d) < 0.05 ? 'right at your average' : `${f(Math.abs(d), 1)} ${d > 0 ? 'over' : 'under'} your ${f(r.avgSleep, 1)} average`}.`;
+  return card('Recovery', say, more, sleepBars(r) + `<div class="nums">${num(f(r.last.sleep, 1), 'h', 'sleep last night')}${isN(r.last.recovery) ? num(f(r.last.recovery), '%', 'recovery') : ''}${isN(r.last.soreness) ? num(f(r.last.soreness), '/10', 'soreness') : ''}${r.strain !== null ? num(f(r.strain, 1), '/21', 'strain yesterday') : ''}</div>` +
+    math([d !== null && `Average of the ${r.rows.length - 1} nights before: ${r.rows.slice(0, -1).map(x => x.sleep).filter(isN).join(' + ')} = ${f(r.rows.slice(0, -1).map(x => x.sleep).filter(isN).reduce((x, y) => x + y, 0), 1)} ÷ ${r.rows.slice(0, -1).filter(x => isN(x.sleep)).length} = ${f(r.avgSleep, 2)} h`, d !== null && `Last night vs average: ${f(r.last.sleep, 1)} − ${f(r.avgSleep, 2)} = ${signed(d, 2)} h`]));
+}
+
+function bodyCard(a) {
+  const w = a.body.filter(b => isN(b.weight)).map(b => ({ date: b.date, v: b.weight })), l = a.body.filter(b => isN(b.lean)), G = a.goals.weight;
+  if (!w.length) return card('Body composition', 'No weigh-in yet.', 'The force plates record bodyweight on every jump.');
+  const dw = w.at(-1).v - w[0].v, dl = l.length > 1 ? l.at(-1).lean - l[0].lean : null, togo = isN(G) ? G - w.at(-1).v : null;
+  const say = w.length < 2 ? `Starting weight is ${f(w[0].v)} lb.` : dl !== null && dl > 0 ? `You added ${f(dl)} lb of lean mass since ${nice(w[0].date)}.` : dl === null && a.age <= 13 ? `Weight is ${Math.abs(dw) < .5 ? 'steady' : `${dw > 0 ? 'up' : 'down'} ${f(Math.abs(dw))} lb`}. Eat well, sleep, train.` : `Weight is ${Math.abs(dw) < .5 ? 'steady' : `${dw > 0 ? 'up' : 'down'} ${f(Math.abs(dw))} lb`} since ${nice(w[0].date)}.`;
+  const more = `${w.length > 1 ? `Total weight change is ${signed(dw, 0)} lb. ` : ''}${togo === null ? (a.age <= 13 ? 'No weight goal at this age. We just make sure lifts are scaled right.' : '') : Math.abs(togo) < .5 ? 'You are at your goal weight.' : `${f(Math.abs(togo))} lb ${togo > 0 ? 'to gain' : 'to lose'} to reach ${f(G)}.`}`;
+  return card('Body composition', say, more, lineChart(w, { fmt: v => f(v), goal: G, label: 'Bodyweight, pounds' }) + `<div class="nums">${num(f(w.at(-1).v), 'lb', 'weight')}${w.length > 1 ? num(signed(dw, 0), 'lb', 'weight change') : ''}${dl !== null ? num(signed(dl, 0), 'lb', 'lean mass change') : l.length ? '' : num('–', '', 'lean mass not measured')}${isN(G) ? num(f(G), 'lb', 'goal weight') : ''}</div>` +
+    math([w.length > 1 && `Weight: ${f(w.at(-1).v)} − ${f(w[0].v)} = ${signed(dw, 0)} lb`, dl !== null && `Lean mass: ${f(l.at(-1).lean)} − ${f(l[0].lean)} = ${signed(dl, 0)} lb`]));
+}
+
+function compLine(a) {                                 // older athletes only
+  if (a.age < 16) return '';
+  const b = benchmark(a, 'rsimod');
+  if (b.v === null || !b.n) return '';
+  const who = `NCAA Division I ${a.sex === 'F' ? 'women' : 'men'}`, p = b.below ? 0 : b.above ? 99 : b.pct;
+  return p >= 50 ? `Athletes with your jump quickness (${f(b.v, 2)}) typically play college sports. It matches the top half of ${who} in one study.`
+    : p >= 20 ? `Your jump quickness (${f(b.v, 2)}) is already inside the college range, ${ord(p)} percentile of ${who} in one study.`
+    : `College athletes typically jump quicker than your ${f(b.v, 2)}. The middle ${who} score in one study is ${f(b.n.pct.find(r => r[0] === 50)[1], 2)}.`;
+}
+function benchmarksCard(a) {
+  const list = (SPORT_PRIORITIES[a.sport] || SPORT_PRIORITIES.default).map(k => benchmark(a, k)), ranked = list.filter(b => pctText(b) && !b.n.nextLevel).sort((x, y) => (y.above || y.pct || 0) - (x.above || x.pct || 0)), top = ranked[0], low = ranked.at(-1), nm = b => (BENCH_NAME[b.key] || TEST_TYPES[b.key].name).toLowerCase();
+  const say = !top && list.every(b => b.v === null) ? 'Nothing to compare yet. Test first.' : !top ? `No published match for ${esc(a.sport)} at age ${a.age} yet.` : (top.above || top.pct) >= 50 ? `Your best mark is ${nm(top)}: ${pctText(top)} percentile.` : `Your closest mark is ${nm(top)}: ${pctText(top)} percentile.`;
+  const comp = compLine(a), more = [low && low !== top ? `Most room to grow: ${nm(low)}.` : '', comp].filter(Boolean).join(' ');
+  const body = list.map(b => {
+    const u = b.T.unit, val = b.v === null ? '' : `${f(b.v, b.T.dec)}${u === 'x' ? 'x' : u ? ' ' + u : ''}`, name = b.T.name;
+    if (b.v === null) return `<div><h3>${name}<span>Not tested yet</span></h3></div>`;
+    const peer = b.peers.pct !== undefined ? `Teamwork: ${ord(b.peers.pct)} percentile of ${b.peers.n} athletes.` : `Teamwork percentile starts at ${CONFIG.minPeers} similar athletes (${b.peers.n} now).`;
+    if (!b.n) return `<div><h3>${name}<span>${val}</span></h3><p>No published norm fits this age, sport and test method. ${peer}</p></div>`;
+    const there = b.low ? b.v <= b.elite : b.v >= b.elite;
+    return `<div><h3>${name}<span>${val}</span></h3>${pctBar(b)}<p><b style="color:var(--ink)">${pctText(b)} percentile</b> of ${b.n.src.who}. ${there ? `At or past the ${ord(b.eliteP)}` : `${b.eliteP === 90 ? 'Elite (90th)' : `Top of table (${ord(b.eliteP)})`} is ${f(b.elite, b.T.dec)}${u === 'x' ? 'x' : u ? ' ' + u : ''}`}. <a href="${b.n.src.url}" target="_blank" rel="noopener">Source</a>. ${peer}</p></div>`;
+  }).join('');
+  return card('Benchmarks', say, more, `<div class="bench">${body}</div><p class="key">~ means approximate: the study gave only an average and a spread. One number never decides where someone plays.</p>` + math(list.filter(b => b.steps).map(b => `${b.T.name}: ${b.steps}`)), 'wide');
+}
+
+function progressCard(a) {
+  const h40 = hist(a, 'sprint40'), sk = h40.rows.length > 1 ? 'sprint40' : 'sprint10', sq = squat(a), lift = sq ? sq.lift : (LIFT_KEYS().find(k => hist(a, k).rows.length > 1));
+  const items = [['vertical', 'Vertical jump, inches', v => f(v, 1), a.goals.vertical], [sk, TEST_TYPES[sk].name + ', seconds (lower is faster)', v => f(v, 2), a.goals[sk]], [lift, lift && TEST_TYPES[lift].name + ', estimated max in lb', v => f(v), sq && sq.target, sq && `Standard ${f(sq.target)}`]].filter(x => x[0]).map(x => [...x, hist(a, x[0])]).filter(x => x.at(-1).rows.length);
+  if (!items.length) return card('Progress over time', 'Nothing to chart yet.', 'Two test dates make a trend.', '', 'wide');
+  const ups = items.filter(x => gain(x[0], x.at(-1)) > 0).length, multi = items.filter(x => x.at(-1).rows.length > 1).length;
+  const since = items.map(x => x.at(-1).rows[0].date).sort()[0];
+  const bits = items.map(x => [x, gain(x[0], x.at(-1))]).filter(y => y[1] > 0).map(([x, up]) => x[0] === 'vertical' ? `jump up ${f(up, 1)} in` : x[0] === sk ? `${sk === 'sprint40' ? '40' : '10'} down ${f(up, 2)} s` : `${TEST_TYPES[x[0]].name.toLowerCase()} up ${f(up)} lb`);
+  const say = !multi ? 'Baseline is in. The next test draws the line.' : ups ? `Since ${nice(since)}: ${bits.join(', ')}.` : 'Numbers are flat since baseline. Time to change something.';
+  const more = !multi ? '' : ups === multi ? 'Every trend is moving the right way.' : ups ? `${ups} of ${multi} trends are better than baseline.` : '';
+  const table = `<details><summary>Show every result</summary><div class="tablewrap"><table><tr><th>Test</th><th>Date</th><th>Result</th></tr>${items.flatMap(x => x.at(-1).rows.map(r => `<tr><td>${TEST_TYPES[x[0]].name}</td><td>${nice(r.date, 1)}</td><td>${x[2](r.v)}</td></tr>`)).join('')}</table></div></details>`;
+  return card('Progress over time', say, more, `<div class="prog">${items.map(x => `<div><h3>${x[1]}</h3>${lineChart(x.at(-1).rows, { fmt: x[2], goal: x[3], goalText: x.length > 5 && x[4] ? x[4] : null, label: x[1], h: 160, w: 300 })}</div>`).join('')}</div>` + table, 'wide');
+}
+
+/* ============================ page ============================ */
+const ui = { id: null, q: '', group: 'All', coach: 'All' };
+const current = () => ROSTER.find(a => a.id === ui.id) || ROSTER[0];
+const visible = () => ROSTER.filter(a => (ui.group === 'All' || groupsOf(a).includes(ui.group)) && (ui.coach === 'All' || a.coach === ui.coach) && (a.name + ' ' + a.sport + ' ' + a.school).toLowerCase().includes(ui.q.toLowerCase().trim()));
+
+function renderShell() {
+  $('#today').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  $('#groups').innerHTML = ['All', ...CONFIG.groups].map(x => `<button class="chip" data-group="${esc(x)}" aria-pressed="${ui.group === x}">${esc(x)}</button>`).join('');
+  const coaches = [...new Set([...CONFIG.coaches, ...ROSTER.map(a => a.coach).filter(Boolean)])];
+  $('#coach').innerHTML = `<option value="All">All coaches</option>` + coaches.map(c => `<option${ui.coach === c ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  const stale = SOURCE.generatedAt && (Date.now() - new Date(SOURCE.generatedAt)) / 864e5 > CONFIG.staleDays;
+  $('#dataNote').innerHTML = stale ? `<div class="note" style="margin:0 0 1.25rem">This data was last synced ${nice(ymd(new Date(SOURCE.generatedAt)), 1)}. Run the weekly sync before trusting the flags.</div>` : '';
+  $('#foot').innerHTML = `<span>${esc(SOURCE.label)}${SOURCE.generatedAt ? ', synced ' + nice(ymd(new Date(SOURCE.generatedAt)), 1) : ''}. ${plural(ROSTER.length, 'athlete')}.</span><span>Everything stays on this device. Nothing is uploaded.</span>`;
+}
+function renderRoster() {
+  const list = visible();
+  $('#roster').innerHTML = list.length ? list.map(a => { const t = attendance(a);
+    return `<button class="who" data-id="${esc(a.id)}" aria-current="${a.id === current()?.id}"><span class="av" aria-hidden="true">${esc(initials(a))}</span><b>${esc(a.name)}</b><small>${esc(a.sport)}, ${esc(groupsOf(a).join(' + '))}</small><span class="row">${dot(statusOf(flags(a)))}<span>${t.streak} in a row</span></span></button>`; }).join('')
+    : '<p class="empty">No athletes match. Clear the search or pick another group.</p>';
+}
+function renderAttention() {
+  const list = visible().map(a => ({ a, fl: flags(a) })).filter(x => x.fl.length).sort((x, y) => (statusOf(y.fl) === 'bad') - (statusOf(x.fl) === 'bad') || y.fl.length - x.fl.length);
+  $('#attn').innerHTML = `<h2>Needs attention</h2><p class="big">${list.length ? `${plural(list.length, 'athlete')} to check today` : 'Everyone is on track today'}</p>` +
+    list.flatMap(({ a, fl }) => fl.slice().sort((x, y) => (y.sev === 'bad') - (x.sev === 'bad')).map(x => `<div class="flag"><div class="hd"><button class="name" data-id="${esc(a.id)}">${esc(a.name)}</button>${dot(x.sev)}</div><p>${esc(x.reason)}</p><p>Next: ${esc(x.next)}</p>${x.key ? `<div class="acts"><button class="btn sm" data-review="accept" data-key="${esc(x.key)}">Accept as real</button><button class="btn sm" data-review="discard" data-key="${esc(x.key)}">Discard</button></div>` : ''}</div>`)).join('');
+}
+function renderProfile() {
+  const a = current();
+  if (!a) { $('#profile').innerHTML = '<p class="empty">No athletes loaded.</p>'; return; }
+  const h40 = hist(a, 'sprint40'), sk = h40.best !== null ? 'sprint40' : 'sprint10', hs = hist(a, sk), hv = hist(a, 'vertical'), sq = squat(a), at = attendance(a), fl = flags(a);
+  const kpi = (l, v, u, d) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}${u ? `<small>${u}</small>` : ''}</div><div class="d">${d}</div></div>`;
+  const fact = (k, v) => `<div><dt>${k}</dt><dd>${esc(v || 'Not set')}</dd></div>`;
+  $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusOf(fl))}</span></div>
+    <dl class="facts">${fact('School', a.school)}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
+    <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Vertical', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div></section>
+    <div class="grid"><div class="col">${speedCard(a)}${sprintCard(a)}${jumpCard(a)}${a.notes ? `<section class="card"><h2>Coach notes</h2><p class="say" style="font:500 1.15rem/1.45 var(--txt)">${esc(a.notes)}</p><p class="key">Staff only. Never printed on the parent report.</p></section>` : ''}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${recoveryCard(a)}${bodyCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
+}
+function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); }
+function pick(id, scroll) { ui.id = id; setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
+function setHash(id) { try { window.history.replaceState(null, '', '#' + encodeURIComponent(id)); } catch {} }
+
+/* ============================ testing day ============================ */
+let draft = null;
+function openTest() {
+  const a = current(); if (!a) return;
+  const order = ['splits', ...Object.keys(TEST_TYPES).filter(k => !['splits'].includes(k))];
+  $('#testDlg').innerHTML = `<form id="testForm" novalidate><h2 id="testTitle">Testing day</h2><p style="color:var(--ink2)">Every result is checked against history before it saves.</p>
+    <div class="field"><label for="tA">Athlete</label><select id="tA">${ROSTER.map(x => `<option value="${esc(x.id)}"${x.id === a.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div class="two"><div class="field"><label for="tT">Test</label><select id="tT">${order.map(k => `<option value="${k}">${TEST_TYPES[k].name}</option>`).join('')}</select></div>
+    <div class="field"><label for="tD">Date</label><input id="tD" type="date" max="${TODAY()}" value="${TODAY()}"></div></div>
+    <div id="tF"></div><div id="tV" aria-live="polite"></div>
+    <div class="dlgacts" id="tB"></div></form>`;
+  $('#tT').value = 'sprint40'; testFields(); $('#testDlg').showModal();
+}
+const checkBtn = '<button class="btn go" type="submit">Check result</button><button class="btn" type="button" data-close>Close</button>';
+function testFields() {
+  const k = $('#tT').value, T = TEST_TYPES[k], a = ROSTER.find(x => x.id === $('#tA').value), n = (id, l, step) => `<div class="field"><label for="${id}">${l}</label><input id="${id}" type="number" inputmode="decimal" step="${step}"></div>`;
+  let html;
+  if (T.kind === 'lift') html = `<div class="two">${n('tW', 'Weight (lb)', 'any')}${n('tR', 'Reps', 1)}</div>`;
+  else if (T.kind === 'splits') html = `<div class="two">${n('t10', '10-yard split (s)', 0.01)}${n('t25', '25-yard split (s)', 0.01)}</div>
+    <div class="two"><div class="field"><label for="tSame">Same run, same start?</label><select id="tSame"><option value="">Choose</option><option value="yes">Yes, one run</option><option value="no">No, different runs</option></select></div>
+    <div class="field"><label for="tTime">Timing</label><select id="tTime"><option value="electronic">Electronic gates</option><option value="hand">Hand timed</option></select></div></div>
+    <div class="field"><label for="tStart">Start</label><select id="tStart"><option>2-point</option><option>3-point</option></select></div>`;
+  else html = n('tVal', `Result${T.unit ? ` (${T.unit === 'in' ? 'inches' : T.unit === 's' ? 'seconds' : T.unit})` : ''}`, 'any');
+  const b = T.kind === 'splits' ? ['sprint10', 'sprint25'].map(t => hist(a, t).best).map(v => f(v, 2)).join(' and ') : hist(a, k).best;
+  html += `<p class="key">${T.better === 'zero' ? 'Use a minus sign when the right side does more.' : b === null ? 'No result on file yet. This sets the baseline.' : `Best on file: ${T.kind === 'splits' ? b : f(b, T.dec)}${T.kind === 'lift' ? ' lb estimated max' : T.unit ? ' ' + T.unit : ''}`}</p>`;
+  $('#tF').innerHTML = html; $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; draft = null;
+}
+const readNum = id => { const v = $(id)?.value.trim(); return v ? Number(v) : NaN; };
+function checkResult() {
+  const a = ROSTER.find(x => x.id === $('#tA').value), test = $('#tT').value, T = TEST_TYPES[test], date = $('#tD').value, warn = [], lines = [];
+  const stop = m => { draft = null; $('#tV').innerHTML = `<div class="verdict stop"><b>Fix this first</b>${m}</div>`; $('#tB').innerHTML = checkBtn; };
+  if (!validDate(date) || daysAgo(date) < 0) return stop('Pick today or an earlier date.');
+  let row, checks;
+  if (T.kind === 'lift') { row = { weight: readNum('#tW'), reps: readNum('#tR') }; if (!(row.weight > 0) || !Number.isInteger(row.reps) || row.reps < 1 || row.reps > 30) return stop('Enter a weight and 1 to 30 whole reps.');
+    checks = [[test, epley(row.weight, row.reps)]]; lines.push(row.reps === 1 ? `Max: ${row.weight} lb` : `Estimated max: ${row.weight} × (1 + ${row.reps} ÷ 30) = ${f(checks[0][1], 1)} lb`); }
+  else if (T.kind === 'splits') { row = { t10: readNum('#t10'), t25: readNum('#t25'), timing: $('#tTime').value, start: $('#tStart').value }; const same = $('#tSame').value;
+    if (!(row.t10 > 0) || !(row.t25 > 0)) return stop('Both splits are required, from the same run.');
+    if (!same) return stop('Say whether both splits came from the same run and the same start.');
+    if (row.t25 <= row.t10) return stop('The 25 has to be slower than the 10.');
+    row.run10 = 'A'; row.run25 = same === 'yes' ? 'A' : 'B';
+    const e = estimate(row, a.age); if (e.ok) lines.push(`Estimated 40: ${f(e.t40, 2)} s ± ${f(CONFIG.sprint.plusMinus, 2)}`, ...e.notes); else warn.push('Needs coach review: ' + e.reasons.join(' '));
+    checks = [['sprint10', row.t10], ['sprint25', row.t25]]; }
+  else { row = { value: readNum('#tVal') }; if (!isN(row.value) || (T.better !== 'zero' && row.value <= 0)) return stop('Enter a number.'); checks = [[test, row.value]]; }
+  let outlier = false;
+  for (const [t, v] of checks) {
+    const C = TEST_TYPES[t], h = hist(a, t);
+    if (C.range && (v < C.range[0] || v > C.range[1])) { outlier = true; warn.push(`${f(v, C.dec)} is outside the believable range for ${C.name.toLowerCase()} (${C.range.join(' to ')}).`); }
+    if (h.best !== null && C.better !== 'zero') {
+      const p = pctBetter(t, v, h.best), lo = C.better === 'low';
+      if (p > CONFIG.outlierPct) { outlier = true; warn.push(`${C.name}: ${f(v, C.dec)} is ${f(p, 1)}% better than the best of ${f(h.best, C.dec)}. (${lo ? `${f(h.best, C.dec)} − ${f(v, C.dec)}` : `${f(v, C.dec)} − ${f(h.best, C.dec)}`}) ÷ ${f(h.best, C.dec)} = ${f(p, 1)}%.`); }
+      else if (p < -25) warn.push(`${C.name}: ${f(v, C.dec)} is ${f(-p)}% worse than the best of ${f(h.best, C.dec)}. Check for a typo.`);
+      else lines.push(p > 0 ? `New best. ${f(p, 1)}% better than ${f(h.best, C.dec)}.` : `Best on file stays ${f(h.best, C.dec)}.`);
+    } else if (C.better !== 'zero') lines.push(`${C.name}: first result. This sets the baseline.`);
+  }
+  draft = { athleteId: a.id, test, row: { test, date, ...row } };
+  $('#tV').innerHTML = `<div class="verdict ${warn.length ? 'stop' : 'fine'}" id="verdict"><b>${warn.length ? (outlier ? 'That looks too good. Check it.' : 'Check this before saving.') : `Save this for ${esc(first(a))}?`}</b>${[...warn, ...lines].map(x => `<p>${esc(x)}</p>`).join('')}</div>`;
+  $('#tB').innerHTML = (warn.length ? `<button class="btn go" type="button" data-save="hold">${outlier ? 'Save for coach review' : 'Save anyway'}</button>${outlier ? '<button class="btn" type="button" data-save="verified">I checked it, count it</button>' : ''}` : '<button class="btn go" type="button" data-save="ok">Save result</button>') + '<button class="btn" type="button" data-edit>Change it</button>';
+  draft.outlier = outlier; $('#tB button').focus();
+}
+function saveResult(mode) {
+  if (!draft) return;
+  const all = store.get('results', {}), row = { ...draft.row };
+  if (mode === 'verified' || mode === 'ok') row.verified = true;             // a coach confirmed it
+  if (mode === 'hold' && draft.outlier) row.hold = true;                     // stays out of bests and charts
+  (all[draft.athleteId] ||= []).push(row);
+  const ok = store.set('results', all), id = draft.athleteId, held = row.hold;
+  loadRoster(); ui.id = id; renderAll(); testFields();
+  $('#tV').innerHTML = `<div class="verdict ${ok ? 'fine' : 'stop'}"><b>${ok ? (held ? 'Held for review' : 'Saved') : 'Not saved'}</b>${ok ? (held ? 'It is in the attention panel. It will not change any card until a coach accepts it.' : 'Cards and charts are updated. Add another or close.') : 'This browser is blocking storage. Try a normal, not private, window.'}</div>`;
+}
+
+/* ============================ parent report ============================ */
+function reportData(a) {
+  const wins = [], add = (big, text, why, rank) => wins.push({ big, text, why, rank }), n = esc(first(a)), at = attendance(a);
+  const hv = hist(a, 'vertical'), up = gain('vertical', hv), h40 = hist(a, 'sprint40'), sk = gain('sprint40', h40) || (h40.best !== null && hist(a, 'sprint10').best === null) ? 'sprint40' : 'sprint10', hs = hist(a, sk), fast = gain(sk, hs), hb = hist(a, 'broad'), bu = gain('broad', hb);
+  if (up > 0) add(`+${f(up, 1)} in`, `${n}'s jump went from ${f(hv.base.v, 1)} to ${f(hv.best, 1)} inches since ${nice(hv.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1);
+  if (fast >= 0.01) add(`${f(fast, 2)} s faster`, `The ${sk === 'sprint40' ? '40-yard dash' : '10-yard sprint'} went from ${f(hs.base.v, 2)} to ${f(hs.best, 2)} seconds.`, sk === 'sprint40' ? 'This is the speed coaches time and remember.' : 'Most plays are won in the first few steps.', 2);
+  const g1 = LIFT_KEYS().map(k => ({ k, h: hist(a, k) })).map(x => ({ ...x, up: gain(x.k, x.h) })).sort((x, y) => y.up / (y.h.base?.v || 1) - x.up / (x.h.base?.v || 1))[0];
+  if (g1 && g1.up >= 1) add(`+${f(g1.up)} lb`, `Estimated best on the ${TEST_TYPES[g1.k].name.toLowerCase()} is up from ${f(g1.h.base.v)} to ${f(g1.h.best)} pounds.`, 'Stronger legs and hips help an athlete start, stop and land with control.', 3);
+  if (at.rate >= 85) add(`${at.done} of ${at.total}`, `${n} made ${f(at.rate)}% of training days ${at.label}.`, 'Showing up is what makes the other numbers move.', 4);
+  if (bu >= 1) add(`+${f(bu)} in`, `Broad jump went from ${f(hb.base.v)} to ${f(hb.best)} inches.`, 'Jumping forward is the same push used to accelerate.', 5);
+  if (at.streak >= 3) add(`${at.streak} in a row`, `${n} has not missed any of the last ${at.streak} sessions.`, 'Habits like this last longer than any one test.', 6);
+  if (wins.length < 3 && at.done) add(plural(at.done, 'session'), `${n} put in ${plural(at.done, 'session')} ${at.label}.`, 'Every session builds the base.', 7);
+  if (wins.length < 3 && hv.best !== null) add(`${f(hv.best, 1)} in`, `Current best jump is on record.`, 'It gives us a clear starting point to beat.', 8);
+  if (wins.length < 3 && hs.best !== null) add(`${f(hs.best, 2)} s`, `Current best ${sk === 'sprint40' ? '40' : '10'}-yard time is on record.`, 'We will retest and show the change.', 9);
+  /* One focus area: the first of these that applies. */
+  const r = recovery(a), sq = squat(a), run = goodRuns(a).filter(x => x.run10 && x.run10 === x.run25).sort((x, y) => x.t25 - y.t25)[0], G = a.goals; let focus;
+  if (at.missed14.length >= CONFIG.missedLimit) focus = ['Getting back in the gym', `${n} missed ${at.missed14.length} sessions in the last two weeks. ${at.owed ? `There ${at.owed === 1 ? 'is 1 session' : `are ${at.owed} sessions`} to make up. ` : ''}Tell us which days work and we will get it on the calendar.`];
+  else if (r && (r.sleepDown || r.recDown)) focus = ['Sleep', `${n}'s sleep or recovery has slipped three days in a row, with ${f(r.last.sleep, 1)} hours last night. A steady bedtime this week will help training stick.`];
+  else if (sq && sq.target && sq.max < sq.target) focus = ['Leg strength', `${n} can squat an estimated ${f(sq.max)} pounds. Our next goal is ${f(sq.target)}. Stronger legs help every sprint and jump, so this is where we will spend extra time.`];
+  else if (run && isN(G.sprint10) && run.t10 > G.sprint10) focus = ['The first few steps', `${n} runs the first 10 yards in ${f(run.t10, 2)} seconds and the goal is ${f(G.sprint10, 2)}. We are working on a harder push off the line.`];
+  else if (isN(G.vertical) && hv.best !== null && hv.best < G.vertical) focus = ['Jumping higher', `${n} is ${f(G.vertical - hv.best, 1)} inches from the jump goal of ${f(G.vertical, 1)}.`];
+  else if (isN(G.sprint40) && h40.best !== null && h40.best > G.sprint40) focus = ['Top speed', `${n} runs the 40 in ${f(h40.best, 2)} seconds and the goal is ${f(G.sprint40, 2)}. We are working on building speed and holding it.`];
+  else if ((isN(G.vertical) && hv.best !== null) || (isN(G.sprint40) && h40.best !== null) || (isN(G.sprint10) && hist(a, 'sprint10').best !== null)) focus = ['Setting new goals', `${n} has reached the goals we tested. We will set the next ones together.`];
+  else focus = ['Setting a starting point', `We will test ${n} and set the first goals together.`];
+  return { wins: wins.sort((x, y) => x.rank - y.rank).slice(0, 3), focus, at };
+}
+function openReport() {
+  const a = current(); if (!a) return;
+  const d = reportData(a);
+  $('#report').innerHTML = `<article class="paper"><header><div><p>Teamwork progress report</p><h2>${esc(a.name)}</h2></div><p style="text-align:right">${nice(TODAY(), 1)}<br>Coach ${esc(a.coach || 'Teamwork')}</p></header>
+    <h3>${d.wins.length === 3 ? 'Three wins' : 'Wins'}</h3><div class="wins">${d.wins.map(w => `<div class="win"><strong>${w.big}</strong><p>${w.text}</p><p>${w.why}</p></div>`).join('') || '<p>First tests are coming up. Wins will show here after that.</p>'}</div>
+    <h3>One focus area: ${d.focus[0].toLowerCase()}</h3><div class="focus">${d.focus[1]}</div>
+    <div class="rowx"><div><h3>Attendance</h3><p>${d.at.total ? `${d.at.done} of ${d.at.total} training days ${d.at.label}.${d.at.owed ? ` ${plural(d.at.owed, 'makeup session')} available.` : ' Nothing to make up.'}` : 'No sessions on record yet.'}</p></div><div><h3>Next testing date</h3><p>${a.nextTest && daysAgo(a.nextTest) <= 0 ? new Date(a.nextTest + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '. Good sleep and a normal breakfast is all the prep needed.' : 'To be scheduled. We will let you know.'}</p></div></div>
+    ${a.parentNote ? `<h3>From the coach</h3><p>${esc(a.parentNote)}</p>` : ''}
+    <p class="end">Questions? Ask Coach ${esc(a.coach || 'at the front desk')} any time. Lift numbers are estimates from sets of several reps, not max attempts.</p></article>
+    <div class="repacts"><button class="btn go" id="printBtn">Print or save PDF</button><button class="btn" data-close>Close</button></div>`;
+  $('#report').showModal(); $('#report').scrollTop = 0;
+}
+addEventListener('beforeprint', () => document.body.classList.toggle('printing', $('#report').open));
+addEventListener('afterprint', () => document.body.classList.remove('printing'));
+
+/* ============================ data in and out ============================ */
+const csvCell = v => { let s = String(v ?? ''); if (/^[=+@]/.test(s) || (/^-/.test(s) && isNaN(s))) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+function download(name, text, type) { const u = URL.createObjectURL(new Blob([text], { type })), l = document.createElement('a'); l.href = u; l.download = name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
+/* Same columns the weekly sync reads: athlete,date,test,value,weight,reps,t10,t25,run10,run25,start,timing,review */
+function resultsCsv() {
+  const cols = ['athlete_id', 'athlete', 'date', 'test', 'value', 'weight', 'reps', 't10', 't25', 'run10', 'run25', 'start', 'timing', 'review'], calls = store.get('review', {}), rows = [cols.join(',')];
+  for (const a of ROSTER) for (const [test, list] of Object.entries(a.tests)) for (const x of list) {     // typed results, plus accept and discard calls on synced ones
+    const r = { ...x, test }, c = calls[reviewKey(a, test, r)];
+    if (!r.typed && !c) continue;
+    const review = c || (r.hold ? 'hold' : r.verified ? 'accept' : ''); rows.push(cols.map(k => csvCell(k === 'athlete_id' ? a.id : k === 'athlete' ? a.name : k === 'review' ? review : r[k])).join(',')); }
+  return rows.join('\n');
+}
+function openData() {
+  const n = Object.values(store.get('results', {})).flat().length;
+  $('#dataDlg').innerHTML = `<h2 id="dataTitle">Data</h2><p>Showing: ${esc(SOURCE.label)}.</p>
+    <div class="field"><label for="rosterFile">Load a roster file from the weekly sync (athletes.json)</label><input id="rosterFile" type="file" accept=".json,application/json" style="padding:.5rem"></div>
+    <p class="key">${plural(n, 'result')} typed in on this device. Download them each week so the sync can file them in the database.</p><div id="dMsg"></div>
+    <div class="dlgacts"><button class="btn go" id="dlCsv">Download results</button><button class="btn" id="clearRes">Clear typed results</button>${store.get('roster', null) ? '<button class="btn" id="dropRoster">Back to built-in data</button>' : ''}<button class="btn" data-close>Close</button></div>`;
+  $('#dataDlg').showModal();
+}
+const dMsg = (t, ok) => $('#dMsg').innerHTML = `<div class="verdict ${ok ? 'fine' : 'stop'}">${t}</div>`;
+async function loadFile(file) {
+  try {
+    const d = JSON.parse(await file.text()), list = Array.isArray(d) ? d : d.athletes;
+    if (!Array.isArray(list) || !list.length || !list.every(x => x && x.name && isN(x.age))) throw 0;
+    if (document.getElementById('synced-data').textContent.trim()) return dMsg('This copy already has synced data built in. Open the plain dashboard file to load a different roster.');
+    if (!store.set('roster', { athletes: list, generatedAt: d.generatedAt || null })) return dMsg('The file is fine but this browser could not store it.');
+    ui.id = null; loadRoster(); renderAll(); dMsg(`Loaded ${plural(list.length, 'athlete')}.`, true);
+  } catch { dMsg('That file is not a roster. It needs an "athletes" list where each one has a name and an age.'); }
+}
+
+/* ============================ events ============================ */
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.id) pick(b.dataset.id, true);
+  else if (b.dataset.group) { ui.group = b.dataset.group; afterFilter(); }
+  else if (b.dataset.review) { const r = store.get('review', {}); r[b.dataset.key] = b.dataset.review; store.set('review', r); renderAll(); }
+  else if (b.dataset.save) saveResult(b.dataset.save);
+  else if ('edit' in b.dataset) { $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; $('#tF input')?.focus(); }
+  else if ('close' in b.dataset) b.closest('dialog').close();
+  else if (b.id === 'openTest') openTest(); else if (b.id === 'openReport') openReport(); else if (b.id === 'openData') openData();
+  else if (b.id === 'printBtn') window.print();
+  else if (b.id === 'dlCsv') download(`teamwork-results-${TODAY()}.csv`, resultsCsv(), 'text/csv');
+  else if (b.id === 'clearRes') { if (confirm('Remove every result typed in on this device? Download them first if you need them.')) { store.del('results'); loadRoster(); renderAll(); dMsg('Typed results removed.', true); } }
+  else if (b.id === 'dropRoster') { store.del('roster'); ui.id = null; loadRoster(); renderAll(); $('#dataDlg').close(); }
+});
+/* Changing a filter also moves the profile to someone in the filtered list. */
+function afterFilter() { const v = visible(); if (v.length && !v.some(a => a.id === current()?.id)) ui.id = v[0].id; renderAll(); }
+$('#q').addEventListener('input', e => { ui.q = e.target.value; afterFilter(); });
+$('#coach').addEventListener('change', e => { ui.coach = e.target.value; afterFilter(); });
+document.addEventListener('change', e => { if (e.target.id === 'tT' || e.target.id === 'tA') testFields(); if (e.target.id === 'rosterFile' && e.target.files[0]) loadFile(e.target.files[0]); });
+document.addEventListener('input', e => { if (e.target.closest?.('#tF') || e.target.id === 'tD') { draft = null; $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; } });
+document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } });
+const tip = $('#tip');
+function showTip(e) { const t = e.target.closest?.('[data-tip]'); if (!t) return tip.classList.remove('on'); tip.textContent = t.dataset.tip; const r = t.getBoundingClientRect(), w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(6, r.top - tip.offsetHeight - 6) + 'px'; tip.classList.add('on'); }
+document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip); document.addEventListener('focusout', () => tip.classList.remove('on')); addEventListener('scroll', () => tip.classList.remove('on'), { passive: true });
+
+/* ============================ start ============================ */
+loadRoster();
+ui.id = decodeURIComponent(location.hash.slice(1)) || ROSTER[0]?.id;
+renderAll();
+let shownDay = TODAY(); setInterval(() => { if (TODAY() !== shownDay) { shownDay = TODAY(); loadRoster(); renderAll(); } }, 60000);   // a gym TV left on overnight rolls to the new day
+</script>
+</body>
+</html>
