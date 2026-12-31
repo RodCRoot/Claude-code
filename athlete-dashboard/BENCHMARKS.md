@@ -38,6 +38,18 @@ For girls, high school softball players averaged a 3-rep max of 1.06 ± 0.19 x b
 - Differences of 5 to 15% usually do not raise injury risk ([Afonso 2025](https://consensus.app/papers/details/w:bcf5bbe5-f6c8-4a74-9e99-b43731d11b1b/?utm_source=claude_code)), and findings conflict ([Guan 2022](https://consensus.app/papers/details/w:5dc5d1c2-f637-48a3-9e4f-ab610645031e/?utm_source=claude_code)). The 10% flag means retest and look.
 - Teamwork runs two jumps and keeps them apart. **Countermovement jump:** Hawkin plates, hands on hips, standardized. **Standing vertical:** OVR, arm swing. Arm swing adds height, so each has its own history, goal and norms.
 
+## Jump momentum: power for bigger athletes
+
+Body mass (kg) x takeoff speed (m/s). A lineman will not jump as high as a receiver, but moving more mass at speed takes a lot of power, and this gives credit for it. It is calculated from each force plate jump. It has no published norm here, only Teamwork's own percentile.
+
+Read it next to jump height. A simulation study found it mostly reflects body size, and bodyweight alone predicted sprint momentum just as well ([McErlain-Naylor 2021](https://consensus.app/papers/details/w:5761c1fc-6fb6-408d-9ca3-ed02ceb5a9ce/?utm_source=claude_code)). A growing athlete's number rises without better jumping. So it is not a goal for everyone, and it is never ranked or shown on the gym TV.
+
+## Strength for your size
+
+Squat max divided by bodyweight is the main body-related number. In 492 elite youth soccer players, relative squat strength explained 45 to 53% of the differences in jumping and 30 m sprinting ([Keiner 2022](https://consensus.app/papers/details/w:48c01716-e506-4702-9d40-5e21dea9a446/?utm_source=claude_code)). That is a link, not proof that one causes the other. The message to athletes is always to get stronger, never to lose weight.
+
+**Weight and lean mass are opt-in.** They show only when `body_opt_in` is `yes`, meaning the athlete and a parent agreed. They sit behind a tap on the athlete's own page. A 2026 review found the risk comes mostly from how results are communicated and the setting around them, and it recommends privacy and voluntary participation ([Lundberg 2026](https://consensus.app/papers/details/w:b8e048df-c571-45ae-8e3e-dac5758a99fc/?utm_source=claude_code)).
+
 ## Published norms in the dashboard
 
 | Test | Group | Source |

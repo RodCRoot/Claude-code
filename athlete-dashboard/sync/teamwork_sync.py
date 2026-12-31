@@ -46,9 +46,9 @@ HAWKIN = {
 }
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
 TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean"} | {k for k, _ in LIFTS}
-UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
+UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
 ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "groups", "coach", "member_since", "phase", "next_test",
-               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "notes", "parent_note", "active"]
+               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "notes", "parent_note", "active"]
 RESULT_COLS = ["athlete_id", "athlete", "date", "test", "value", "weight", "reps", "t10", "t25", "run10", "run25", "start", "timing", "review"]
 # ---------------------------------------------------------------------------------------------------
 
@@ -296,6 +296,7 @@ class Sync:
         lb = g["bw_lb"] or (g["bw_kg"] or (g["bw_n"] or 0) / N_PER_KG) * KG_LB
         if inches:
             out = {"vertical": round(inches, 1), "rsimod": g["rsimod"], "takeoff": g["takeoff"], "braking": g["braking"], "asym": g["asym"], "weight": round(lb, 1) or None}
+            if lb: out["momentum"] = round(lb / KG_LB * (2 * N_PER_KG * inches * 0.0254) ** .5, 1)      # body mass x takeoff speed
             self.put("hawkin", (tid,), who, "", d, "jump", {k: round(v, 3) for k, v in out.items() if v is not None})
 
     def hawkin_csv(self, path):
@@ -369,6 +370,9 @@ class Sync:
                            "group": [g.strip() for g in pick(r, "groups").split(";") if g.strip()], "coach": pick(r, "coach"), "memberSince": day(pick(r, "member_since")), "phase": pick(r, "phase"), "nextTest": day(pick(r, "next_test")),
                            "goals": {k: v for k, v in goals.items() if v is not None}, "membership": {"status": pick(r, "membership").lower(), "waiver": pick(r, "waiver").lower()},
                            "notes": pick(r, "notes"), "parentNote": pick(r, "parent_note"), "tests": {}, "attendance": [], "recovery": [], "body": []}
+            opted = pick(r, "body_opt_in").lower() in ("yes", "y", "true", "1")
+            if opted: people[aid]["bodyOptIn"] = True
+            else: people[aid]["goals"].pop("weight", None)
             for n in [name, *pick(r, "aliases").split(";")]:
                 if name_key(n): keys.setdefault(name_key(n), set()).add(aid)
             if pick(r, "zenplanner_id"): ids.setdefault(pick(r, "zenplanner_id"), set()).add(aid)
@@ -415,7 +419,7 @@ class Sync:
                 if review: calls[(test, d, mark)] = review
                 (lifts if kind == "lift" else tests).setdefault(test, {}).setdefault(d, {})[mark] = {"date": d, **v, "typed": source == "typed"}
         for d, j in jumps.items():
-            for k in ("vertical", "rsimod", "takeoff", "braking", "asym"):
+            for k in ("vertical", "momentum", "rsimod", "takeoff", "braking", "asym"):
                 if k in j: tests.setdefault(k, {}).setdefault(d, {})[(j[k], None, None, None, None)] = {"date": d, "value": j[k]}
             if "weight" in j: body.setdefault(d, {}).setdefault("weight", j["weight"])
         for lift, days in lifts.items():                            # best set of the day; sets over 10 reps only when that is all there is
@@ -439,7 +443,9 @@ class Sync:
             if out: a["tests"][test] = out
         a["attendance"] = [{"date": d, "status": s} for d, s in sorted(visits.items())]
         a["recovery"] = [{"date": d, **{k: v.get(k) for k in ("sleep", "recovery", "soreness", "strain")}} for d, v in sorted(rec.items())]
-        a["body"] = [{"date": d, "weight": v.get("weight"), "lean": v.get("lean")} for d, v in sorted(body.items())]
+        lean = a.get("bodyOptIn")                                    # lean mass leaves the database only with an opt-in
+        if not lean and any(v.get("lean") for v in body.values()): self.flag("athletes.csv", a["name"], "", "Lean mass is on file but body_opt_in is not yes, so it is left out", "Ask the athlete and a parent, then enter yes")
+        a["body"] = [{"date": d, "weight": v.get("weight"), "lean": v.get("lean") if lean else None} for d, v in sorted(body.items()) if v.get("weight") or lean]
 
     # ---------------------------------------------------------------- outputs
     def write(self, athletes):

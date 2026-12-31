@@ -59,6 +59,7 @@ python3 sync/teamwork_sync.py            # every week
 - `teamwork.db` is SQLite with clean `athletes`, `results` and `attendance` tables. Running twice adds no duplicates.
 - Names match on exact name, a listed alias or ZenPlanner ID. The rest wait in `review.csv`. Add an alias and past rows fill in on the next run.
 - Sprints count as electronic gates unless `timing` says `hand`.
+- Weight and lean mass show only for athletes with `yes` under `body_opt_in`. The force plates still record weight for the strength math, and it is stored in the data files, so keep that folder private.
 - If Hawkin fails, the run says so and keeps the old data.
 - ZenPlanner does not export sex, so fill that column in. Without it, that athlete gets no percentiles. Group comes from age until you change it.
 - Membership status comes from the roster file.

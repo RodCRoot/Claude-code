@@ -68,6 +68,11 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
   const j = await p.evaluate(() => { const m = ROSTER.find(a => a.id === 'marcus-bell'), girl = ROSTER.find(a => a.sex === 'F' && a.age > 12); return { cmj: hist(m, 'vertical').best, ovr: hist(m, 'standvert').best, cmjNorm: normFor(m, 'vertical') || null, ovrNorm: normFor(m, 'standvert')?.sport, std: [squat(m).std, squat(girl).std] }; });
   ok(j.cmj === 18.1 && j.ovr === 23.5 && j.cmjNorm === null && j.ovrNorm === 'Football' && j.std.join() === '1.4,1.4', 'Jump tests stay apart, squat standard is 1.4 for both sexes: ' + JSON.stringify(j));
 
+  // Momentum math, body composition opt-in, and nothing weight-related on shared screens
+  const bz = await p.evaluate(() => { const m = ROSTER.find(a => a.id === 'marcus-bell'), out = {}; out.mom = hist(m, 'momentum').best; for (const a of ROSTER) { pick(a.id); const t = document.querySelector('#profile').textContent, w = a.body.filter(b => b.weight).map(b => Math.round(b.weight)); out[a.id] = { opt: !!a.bodyOptIn, body: /Body composition/.test(t), leak: w.some(x => new RegExp('\\b' + x + ' lb(?! x| max| est| [×x])').test(t)) }; } out.typed = GROUP_TESTS().includes('momentum'); out.board = boardTests().includes('momentum'); return out; });
+  const own = 205 / 2.2046226218 * Math.sqrt(2 * 9.80665 * 18.1 * .0254), ath = Object.values(bz).filter(x => x && typeof x === 'object');
+  ok(Math.abs(bz.mom - own) < .05 && !bz.typed && !bz.board && ath.every(x => x.opt === x.body) && ath.filter(x => !x.opt).every(x => !x.leak), `Momentum ${bz.mom.toFixed(1)} matches ${own.toFixed(1)}; body composition shows for ${ath.filter(x => x.body).length} opted-in athletes only ${JSON.stringify(Object.entries(bz).filter(([, x]) => x?.leak && !x.opt).map(x => x[0]))}`);
+
   // Extras: group sheet, team view, batch reports, gym TV
   p = await open(); await p.click('#toggleTeam'); ok(await p.locator('#team .big-table tbody tr').count() === 8, 'Team view lists all 8');
   await p.click('.chip[data-group="All Girls"]'); ok(await p.locator('#team .big-table tbody tr').count() === 2, 'Team view follows the group filter'); await p.click('.chip[data-group="All"]');

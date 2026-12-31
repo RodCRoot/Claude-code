@@ -89,6 +89,15 @@ class SyncTest(unittest.TestCase):
         t = self.run_sync("--no-hawkin")["pat-sample"]["tests"]
         self.assertEqual((t["vertical"][0]["value"], t["standvert"][0]["value"]), (17.7, 23.5)); self.assertEqual(len(t["vertical"]), 1)
 
+    def test_momentum_and_opt_in(self):
+        self.fill(); self.w("lean.csv", ts.RESULT_COLS, [dict(athlete="Pat Sample", date=iso(4), test="lean", value=150)])
+        p = self.run_sync("--no-hawkin")["pat-sample"]
+        self.assertEqual(p["tests"]["momentum"][0]["value"], 237.7)                     # 80 kg x sqrt(2 x 9.80665 x 0.45 m) = 80 x 2.971
+        self.assertTrue(all(b["lean"] is None for b in p["body"])); self.assertNotIn("bodyOptIn", p); self.assertTrue(any("body_opt_in" in x["problem"] for x in self.reviews()))
+        rows = list(csv.DictReader(open(self.d / "athletes.csv"))); rows[0]["body_opt_in"] = "yes"
+        with open(self.d / "athletes.csv", "w", newline="") as fh: w = csv.DictWriter(fh, list(rows[0])); w.writeheader(); w.writerows(rows)
+        self.assertEqual([b["lean"] for b in self.run_sync("--no-hawkin")["pat-sample"]["body"]], [None, 150])
+
     def test_roster_from_zenplanner(self):
         c = ["First Name", "Last Name", "Birth Date", "Status", "Medications", "Primary Instructor", "Signup Date", "Signed Documents", "Groups", "Bar Code"]
         by = lambda years: (ts.today() - timedelta(days=int(years * 365.25))).strftime("%m/%d/%Y")
