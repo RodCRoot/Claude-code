@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { organizations, users } from "@/db/schema";
 import { MFA_REQUIRED_REDIRECT, shouldRequireMfa } from "./mfa-policy";
 import { createSession, destroySession, markSessionMfaVerified, recordMfaFailure } from "./session";
+import { safeNext, withNext } from "./next-path";
 import { getPendingMfaUser } from "./viewer";
 import type { ActionState } from "@/lib/actions";
 import { audit } from "@/lib/audit";
@@ -21,7 +22,8 @@ export async function loginAction(_prev: ActionState, fd: FormData): Promise<Act
   const res = await verifyCredentials(parsed.data.email, parsed.data.password);
   if (!res.ok) return { ok: false, error: res.error };
   await createSession(res.userId, { mfaVerified: !res.needsMfa });
-  redirect(res.needsMfa ? "/login/mfa" : await postLoginPath(res.userId));
+  const next = safeNext(fd.get("next"));
+  redirect(res.needsMfa ? withNext("/login/mfa", next) : await postLoginPath(res.userId, next));
 }
 
 /**
@@ -29,10 +31,10 @@ export async function loginAction(_prev: ActionState, fd: FormData): Promise<Act
  * to /today and letting the app layout redirect leaves the browser on a blank page after the
  * sign-in action's own redirect, so the policy is applied here as well.)
  */
-async function postLoginPath(userId: string) {
+async function postLoginPath(userId: string, next: string | null) {
   const [u] = await db.select({ role: users.role, orgId: users.orgId, mfaEnabled: users.mfaEnabled }).from(users).where(eq(users.id, userId));
   const [org] = u ? await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, u.orgId)) : [];
-  return u && shouldRequireMfa(u, org?.settings, "/today") ? MFA_REQUIRED_REDIRECT : "/today";
+  return u && shouldRequireMfa(u, org?.settings, "/today") ? MFA_REQUIRED_REDIRECT : (next ?? "/today");
 }
 
 export async function mfaAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -54,7 +56,7 @@ export async function mfaAction(_prev: ActionState, fd: FormData): Promise<Actio
   }
   await markSessionMfaVerified();
   await db.update(users).set({ lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null }).where(eq(users.id, user.id));
-  redirect("/today");
+  redirect(safeNext(fd.get("next")) ?? "/today");
 }
 
 export async function logoutAction() {

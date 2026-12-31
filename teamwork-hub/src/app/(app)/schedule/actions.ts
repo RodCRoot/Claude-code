@@ -23,7 +23,7 @@ import {
   timeOffSchema,
 } from "@/lib/scheduling/admin";
 import { bookPrivateSlot } from "@/lib/scheduling/availability";
-import { bookSession, cancelBooking, markAttendance, promoteWaitlist, rescheduleBooking, restoreBookingCredit } from "@/lib/scheduling/booking";
+import { bookSession, cancelBooking, markAttendance, markRemaining, promoteWaitlist, rescheduleBooking, restoreBookingCredit } from "@/lib/scheduling/booking";
 import { cancelSession, createSession, generateSeriesSessions, substituteCoach, updateSession } from "@/lib/scheduling/sessions";
 import { fmt, localToUtc } from "@/lib/time";
 import { canRunSession, getSession, orgTimezone } from "@/lib/scheduling/common";
@@ -54,10 +54,14 @@ export async function bookAction(_prev: ActionState, fd: FormData): Promise<Acti
     const comp = checked(fd, "comp") ? { reason: str(fd, "compReason") } : null;
     const override = checked(fd, "override") ? { reason: str(fd, "overrideReason") } : null;
     const capOverride = checked(fd, "capOverride") ? { reason: str(fd, "capOverrideReason") } : null;
-    const r = await db.transaction((tx) =>
-      bookSession(tx, v, { sessionId: reqId(fd, "sessionId"), athleteId: reqId(fd, "athleteId"), idempotencyKey: str(fd, "idem") || null, comp, override, capOverride }),
-    );
+    const checkIn = checked(fd, "checkIn") && isStaff(v);
+    const r = await db.transaction(async (tx) => {
+      const b = await bookSession(tx, v, { sessionId: reqId(fd, "sessionId"), athleteId: reqId(fd, "athleteId"), idempotencyKey: str(fd, "idem") || null, comp, override, capOverride });
+      if (checkIn && b.status === "booked") await markAttendance(tx, v, { bookingId: b.booking.id, outcome: "attended", method: "staff" });
+      return b;
+    });
     refresh();
+    if (checkIn && r.status === "booked") return { ok: true, message: "Added and checked in." };
     return { ok: true, message: r.status === "booked" ? (isStaff(v) ? "Booked." : "Reserved.") : `Added to the waitlist (#${r.booking.waitlistPosition}).` };
   });
 }
@@ -84,6 +88,18 @@ export async function attendanceAction(_prev: ActionState, fd: FormData): Promis
     const delta = "creditDelta" in r ? r.creditDelta : null;
     const credit = delta == null ? "" : delta < 0 ? " Corrected: the session credit was charged." : delta > 0 ? " Corrected: the session credit was returned." : " Corrected (credits unchanged).";
     return { ok: true, message: `${outcome === "attended" ? "Checked in." : "Marked no-show."}${credit}` };
+  });
+}
+
+export async function attendanceRestAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const v = await requireViewer();
+    const outcome = str(fd, "outcome") === "no_show" ? "no_show" : "attended";
+    const r = await db.transaction((tx) => markRemaining(tx, v, { sessionId: reqId(fd, "sessionId"), outcome }));
+    refresh();
+    const what = outcome === "attended" ? "checked in" : "marked no-show";
+    const message = `${r.done} ${what}.${r.failed.length ? ` Not ${what}: ${r.failed.map((f) => `${f.name} (${f.reason})`).join(" ")}` : ""}`;
+    return r.failed.length ? { ok: false, error: message } : { ok: true, message };
   });
 }
 
@@ -238,6 +254,7 @@ export async function seriesEditAction(_prev: ActionState, fd: FormData): Promis
     const changes = {
       startTimeLocal: str(fd, "startTimeLocal") || undefined,
       durationMinutes: optInt("durationMinutes", 5, 24 * 60),
+      weekday: optInt("weekday", 1, 7),
       coachUserId: optRef("coachUserId"),
       resourceId: optRef("resourceId"),
       capacity: optInt("capacity", 0, 500),

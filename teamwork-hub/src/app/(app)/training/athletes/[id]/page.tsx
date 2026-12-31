@@ -18,7 +18,7 @@ import { TrainingNav } from "../../_components/training-nav";
 import { AthleteSeasonCard } from "@/components/anywhere/coach-cards";
 import { AthleteCalendarCards } from "@/components/anywhere/coach-calendar-cards";
 import { E1rmChart } from "../../_components/e1rm-chart";
-import { confirmEstimateAction, confirmVbtMaxAction, dismissVbtMaxAction, leaderboardOptInAction, recordMaxAction } from "../../actions";
+import { confirmEstimateAction, confirmVbtMaxAction, dismissVbtMaxAction, leaderboardOptInAction, recordMaxAction, saveBodyWeightAction } from "../../actions";
 import { guarded, isYmd, sp } from "../../_lib/helpers";
 
 export const metadata = { title: "Athlete training" };
@@ -58,6 +58,7 @@ export default async function AthleteTraining({ params, searchParams }: { params
   const vbtSuggestions = canWrite && isStaff(viewer) ? await pendingVbtSuggestions(db, viewer, id, { today }) : [];
   const vbtDone = canWrite && isStaff(viewer) ? await vbtDecisions(db, viewer, id) : [];
   const rel = (await canSeeRelativeStrength(db, viewer, id)) ? await relativeStrengthFor(db, viewer, id) : null;
+  const canWeigh = !!rel && caps.has("health.write");
   const lbOf = (kg: number) => Math.round((kg / 0.45359237) * 10) / 10;
   const vbt = await recentVbt(db, viewer, id, 15);
   const optedIn = await leaderboardOptIn(db, viewer.orgId, id);
@@ -312,6 +313,24 @@ export default async function AthleteTraining({ params, searchParams }: { params
                 Method: {VBT_METHOD_LABEL.rel_strength_v1} (rel_strength_v1). The current max for each lift divided by body weight. Tiers are coaching guidelines, not norms. Body weight is sensitive: this card is shown only to staff with health access for
                 this athlete and is never shown to families, on leaderboards or on the TV board.
               </p>
+              {canWeigh && rel.bodyMass?.source !== "hawkin_trial" ? (
+                <ActionForm action={saveBodyWeightAction} className="mb-3 flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="athleteId" value={id} />
+                  <Field label="Body weight" htmlFor="body-weight" hint="Leave empty to remove it. A force-plate trial replaces this number.">
+                    <Input id="body-weight" name="bodyWeight" type="number" step="0.1" min={0} inputMode="decimal" defaultValue={rel.bodyMass ? lbOf(rel.bodyMass.kg) : ""} className="w-32" />
+                  </Field>
+                  <label className="mb-6 text-sm">
+                    <span className="sr-only">Unit</span>
+                    <Select name="unit" defaultValue="lb">
+                      <option value="lb">lb</option>
+                      <option value="kg">kg</option>
+                    </Select>
+                  </label>
+                  <SubmitButton variant="secondary" className="mb-6">
+                    Save
+                  </SubmitButton>
+                </ActionForm>
+              ) : null}
               {!rel.bodyMass ? (
                 <p className="text-sm text-ink-3" data-testid="rel-strength-missing">
                   No body weight on file (no Hawkin body-weight trial and none recorded), so relative strength is not calculated.

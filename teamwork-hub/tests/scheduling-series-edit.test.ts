@@ -257,3 +257,53 @@ describe("cancel a series from a date", () => {
     expect(new Set(after.map((s) => s.startsAt.getUTCHours())).size).toBe(2);
   });
 });
+
+describe("moving a class to another day", () => {
+  const dayOf = (d: Date) => isoWeekday(localYmd(d, ctx.tz));
+  const other = (d: number) => (d === 7 ? 6 : d + 1);
+  const edit = async (sessionId: string, version: number, scope: "this" | "following" | "all", weekday: number, startTimeLocal?: string) =>
+    db().transaction(async (tx) => editSeriesSessions(tx, await viewerFor(ctx, "erin"), { sessionId, version, scope, changes: { weekday, startTimeLocal } }));
+  const reload = (seriesId: string) => db().select().from(scheduleSessions).where(eq(scheduleSessions.seriesId, seriesId)).orderBy(asc(scheduleSessions.startsAt));
+
+  it("moves this and following in their own week, keeps the clock time and bookings, and the template follows", async () => {
+    const { series, sessions } = await mkSeries({ time: "05:15", weeks: 5 });
+    const erin = await viewerFor(ctx, "erin");
+    const b = await db().transaction((tx) => bookSession(tx, erin, { sessionId: sessions[2].id, athleteId: ctx.athletes.leo }));
+    const from = dayOf(sessions[2].startsAt);
+    const to = other(from);
+    expect(await edit(sessions[2].id, sessions[2].version, "following", to)).toMatchObject({ applied: true, updated: 3 });
+    const after = await reload(series.id);
+    expect(after.map((s) => dayOf(s.startsAt))).toEqual([from, from, to, to, to]);
+    expect(after.every((s) => fmt(s.startsAt, "HH:mm", ctx.tz) === "05:15")).toBe(true);
+    expect(localYmd(after[2].startsAt, ctx.tz)).toBe(addDaysYmd(localYmd(sessions[2].startsAt, ctx.tz), to - from));
+    expect((await db().select().from(bookings).where(eq(bookings.id, b.booking.id)))[0]).toMatchObject({ status: "booked", sessionId: sessions[2].id });
+    expect((await db().select().from(classSeries).where(eq(classSeries.id, series.id)))[0].weekdays).toEqual([to]);
+  });
+  it("on a class with two days, only the edited day moves, and it can't land on the other day", async () => {
+    const { series, sessions } = await mkSeries({ time: "04:00", weeks: 3 });
+    const a = dayOf(sessions[0].startsAt);
+    const b = ((a + 1) % 7) + 1;
+    await db().update(classSeries).set({ weekdays: [a, b].sort() }).where(eq(classSeries.id, series.id));
+    await db().transaction(async (tx) => generateSeriesSessions(tx, await viewerFor(ctx, "erin"), { seriesId: series.id, fromYmd: localYmd(sessions[0].startsAt, ctx.tz), weeks: 3 }));
+    const all = await reload(series.id);
+    const first = all.filter((s) => dayOf(s.startsAt) === a)[1];
+    await expect(edit(first.id, first.version, "following", b)).rejects.toThrow("already runs on that day");
+    const free = [1, 2, 3, 4, 5, 6, 7].filter((d) => d !== a && d !== b).at(-1)!;
+    await edit(first.id, first.version, "following", free);
+    const after = await reload(series.id);
+    expect(after.filter((s) => dayOf(s.startsAt) === b).length).toBe(all.filter((s) => dayOf(s.startsAt) === b).length);
+    expect(after.filter((s) => dayOf(s.startsAt) === free).length).toBe(2);
+    expect((await db().select().from(classSeries).where(eq(classSeries.id, series.id)))[0].weekdays).toEqual([free, b].sort());
+  });
+  it("one session can move on its own without touching the template", async () => {
+    const { series, sessions } = await mkSeries({ time: "03:30", weeks: 3 });
+    const to = other(dayOf(sessions[1].startsAt));
+    await edit(sessions[1].id, sessions[1].version, "this", to, "04:45");
+    const moved = (await reload(series.id)).find((s) => s.id === sessions[1].id)!;
+    expect([dayOf(moved.startsAt), fmt(moved.startsAt, "HH:mm", ctx.tz)]).toEqual([to, "04:45"]);
+    const before = (await reload(series.id)).length;
+    await db().transaction(async (tx) => generateSeriesSessions(tx, await viewerFor(ctx, "erin"), { seriesId: series.id, fromYmd: series.startsOn, weeks: 3 }));
+    expect((await reload(series.id)).length).toBe(before); // no twin on the day it left
+    expect((await db().select().from(classSeries).where(eq(classSeries.id, series.id)))[0].weekdays).toEqual(series.weekdays);
+  });
+});

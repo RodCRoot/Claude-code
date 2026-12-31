@@ -1,0 +1,1 @@
+ALTER TABLE "schedule_sessions" ADD COLUMN "moved_from" date;

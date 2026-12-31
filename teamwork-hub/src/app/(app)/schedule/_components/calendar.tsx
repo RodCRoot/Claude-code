@@ -143,9 +143,7 @@ export function DaysView({
 }) {
   const grouped = byDay(sessions, tz);
   const multi = days.length > 1;
-  return (
-    <div className={cn("space-y-3", className)}>
-      {days.map((d) => {
+  const day = (d: string) => {
         const list = grouped.get(d) ?? [];
         const live = list.filter((s) => s.status !== "cancelled").length;
         return (
@@ -176,7 +174,18 @@ export function DaysView({
             )}
           </section>
         );
-      })}
+      };
+  // In the week that holds today, the days already gone fold away so today is at the top.
+  const gone = multi && days.includes(today) ? days.filter((d) => d < today && grouped.get(d)?.length) : [];
+  return (
+    <div className={cn("space-y-3", className)}>
+      {gone.length ? (
+        <details>
+          <summary className="flex min-h-10 cursor-pointer items-center rounded-md border border-edge bg-surface px-3 text-sm font-semibold text-ink-2">Earlier this week</summary>
+          <div className="mt-3 space-y-3">{gone.map(day)}</div>
+        </details>
+      ) : null}
+      {days.filter((d) => !gone.includes(d)).map(day)}
     </div>
   );
 }

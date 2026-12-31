@@ -7,6 +7,7 @@ import { DEFAULT_TZ, fmtTime } from "@/lib/time";
 import { kioskPinOnly } from "@/lib/scheduling/common";
 import { kioskCheckInAction } from "./actions";
 import { boundLocationId, getLocation } from "@/lib/locations";
+import { DoorCode } from "./door-code";
 import { KioskPinPad } from "./pin-pad";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,7 @@ export default async function KioskPage({ searchParams }: { searchParams: Promis
         {locationLabel}
         <h1 className="text-2xl font-bold">Welcome! Enter your PIN to check in.</h1>
         <KioskPinPad />
+        <DoorCode />
         <p className="text-center text-ink-3">No PIN yet? Please see the front desk.</p>
       </div>
     );
@@ -35,6 +37,7 @@ export default async function KioskPage({ searchParams }: { searchParams: Promis
     <div className="space-y-6">
       {locationLabel}
       <h1 className="text-2xl font-bold">Welcome! Enter your PIN or find your name to check in.</h1>
+      <DoorCode />
       <details className="rounded-2xl border border-edge bg-surface sm:max-w-md" open={!q}>
         <summary className="flex min-h-14 cursor-pointer items-center px-4 text-lg font-semibold">Check in with a PIN</summary>
         <div className="px-2 pb-2">

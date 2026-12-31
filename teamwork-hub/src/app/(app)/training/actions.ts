@@ -10,6 +10,7 @@ import { safeAction, UserError, type ActionState } from "@/lib/actions";
 import { assertCan, type Viewer } from "@/lib/authz/policy";
 import { audit } from "@/lib/audit";
 import { actor, TrainingError } from "@/lib/training/common";
+import { setBodyWeight } from "@/lib/training/rel-strength";
 import { createExercise, updateExercise, type ExerciseInput } from "@/lib/training/exercises";
 import {
   addDay,
@@ -418,4 +419,12 @@ export const saveTrainingSettingsAction = safeAction(async (_p: ActionState, fd:
   });
   revalidatePath("/training/settings");
   return { ok: true, message: "Saved. New increments apply to workouts instantiated or recomputed from now on." };
+});
+
+export const saveBodyWeightAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  const athleteId = str(fd, "athleteId");
+  const raw = str(fd, "bodyWeight").trim();
+  await run((tx, v) => setBodyWeight(tx, v, { athleteId, value: raw === "" ? null : Number(raw), unit: str(fd, "unit") === "kg" ? "kg" : "lb" }));
+  revalidatePath(`/training/athletes/${athleteId}`);
+  return { ok: true, message: raw === "" ? "Body weight removed." : "Body weight saved." };
 });

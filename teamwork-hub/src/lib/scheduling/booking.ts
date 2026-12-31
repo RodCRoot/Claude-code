@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
-import { bookings, creditLedger, memberships, scheduleSessions } from "@/db/schema";
+import { athletes, bookings, creditLedger, memberships, people, scheduleSessions } from "@/db/schema";
 import { UserError } from "@/lib/actions";
 import { audit } from "@/lib/audit";
 import { AuthzError, athleteCapabilities, can, type Viewer } from "@/lib/authz/policy";
@@ -434,10 +434,38 @@ export type AttendanceOutcome = "attended" | "no_show";
  * Record attendance. attended → credit consumed. no_show → policy (forfeit / release / fee).
  * Corrections between attended and no_show are allowed for staff and keep credits consistent.
  */
+/**
+ * Record the same outcome for everyone still only booked. One athlete who can't be recorded (no credit
+ * left, say) is reported by name and does not undo the others.
+ */
+export async function markRemaining(tx: Tx, v: Viewer, input: { sessionId: string; outcome: AttendanceOutcome; now?: Date }) {
+  const session = await lockSession(tx, v.orgId, input.sessionId);
+  if (v.role === "kiosk" || !canRunSession(v, session)) throw new AuthzError("Only schedule managers or this session's coach can take attendance.");
+  const left = await tx
+    .select({ id: bookings.id, first: people.firstName, last: people.lastName })
+    .from(bookings)
+    .innerJoin(athletes, eq(athletes.id, bookings.athleteId))
+    .innerJoin(people, eq(people.id, athletes.personId))
+    .where(and(eq(bookings.sessionId, session.id), eq(bookings.status, "booked")))
+    .orderBy(asc(people.lastName), asc(people.firstName));
+  const failed: { name: string; reason: string }[] = [];
+  for (const b of left) {
+    try {
+      await tx.transaction((sp) => markAttendance(sp, v, { bookingId: b.id, outcome: input.outcome, method: "staff", now: input.now }));
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      failed.push({ name: `${b.first} ${b.last}`, reason: e.message });
+    }
+  }
+  return { done: left.length - failed.length, failed };
+}
+
 export async function markAttendance(
   tx: Tx,
   v: Viewer,
   input: { bookingId: string; outcome: AttendanceOutcome; method?: "staff" | "kiosk" | "self"; now?: Date },
+  /** Set only by door-code.ts, after it has checked the scanned code and the family's rights. */
+  opts: { atTheDoor?: boolean } = {},
 ) {
   const now = input.now ?? new Date();
   const { booking, session } = await lockBooking(tx, v, input.bookingId);
@@ -447,6 +475,8 @@ export async function markAttendance(
     if (input.outcome !== "attended") throw new AuthzError("The kiosk can only check athletes in.");
     const kioskLocation = await boundLocationId(tx, v);
     if (kioskLocation && session.locationId !== kioskLocation) throw new AuthzError("This kiosk checks in its own location's sessions only. Please see the front desk.");
+  } else if (opts.atTheDoor) {
+    if (input.outcome !== "attended" || booking.status !== "booked") throw new AuthzError();
   } else if (!canRunSession(v, session)) {
     throw new AuthzError("Only schedule managers or this session's coach can take attendance.");
   }

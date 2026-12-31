@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
@@ -16,10 +15,13 @@ import { SessionReadinessStrip } from "@/components/checkins/session-strip";
 import { can } from "@/lib/authz/policy";
 import { listCoaches } from "@/lib/scheduling/availability";
 import { canRunSession } from "@/lib/scheduling/common";
-import { searchBookableAthletes, sessionDetail } from "@/lib/scheduling/queries";
-import { fmt, fmtTime, localYmd } from "@/lib/time";
+import { rosterAlerts } from "@/lib/scheduling/roster-alerts";
+import { PersonPicker } from "@/components/person-lookup";
+import { sessionDetail } from "@/lib/scheduling/queries";
+import { fmt, fmtTime, isoWeekday, localYmd } from "@/lib/time";
 import {
   attendanceAction,
+  attendanceRestAction,
   bookAction,
   cancelBookingAction,
   cancelSeriesFromAction,
@@ -34,10 +36,15 @@ export const metadata = { title: "Session" };
 
 const PENALTY: Record<string, string> = { none: "no penalty", forfeit_credit: "credit is used", fee: "fee" };
 
-export default async function SessionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string }> }) {
+const OVERRIDES = [
+  { flag: "comp", reason: "compReason", label: "Comp (no credit)" },
+  { flag: "override", reason: "overrideReason", label: "Skip form and age checks" },
+  { flag: "capOverride", reason: "capOverrideReason", label: "Past the weekly limit" },
+];
+
+export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
   const v = await requireStaff();
   const { id } = await params;
-  const { q } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const d = await sessionDetail(db, v, id);
   if (!d) notFound();
@@ -47,18 +54,20 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
   const manager = can(v, "schedule.manage");
   const now = new Date();
   const started = now >= s.startsAt;
+  const ended = now >= s.endsAt;
+  // Check-in time at the desk: from an hour before the start until the end.
+  const nearStart = !ended && now.getTime() >= s.startsAt.getTime() - 60 * 60_000;
   const cancelled = s.status === "cancelled";
   const active = d.roster.filter((r) => r.booking.status !== "waitlisted" && r.booking.status !== "cancelled" && r.booking.status !== "late_cancelled");
+  const alerts = await rosterAlerts(db, v, active.map((r) => r.booking.athleteId), localYmd(s.startsAt, tz));
   const waitlist = d.roster.filter((r) => r.booking.status === "waitlisted");
   const gone = d.roster.filter((r) => r.booking.status === "cancelled" || r.booking.status === "late_cancelled");
   const count = (st: string) => d.roster.filter((r) => r.booking.status === st).length;
   const occupying = count("booked") + count("attended") + count("no_show");
-  const results = runner && q ? await searchBookableAthletes(db, v, q) : [];
   const coaches = manager ? await listCoaches(db, v.orgId) : [];
   const rooms = manager
     ? await db.select({ id: resources.id, name: resources.name }).from(resources).where(and(eq(resources.orgId, v.orgId), eq(resources.active, true))).orderBy(asc(resources.name))
     : [];
-  const rosterIds = new Set(d.roster.filter((r) => ["booked", "waitlisted", "attended", "no_show"].includes(r.booking.status)).map((r) => r.booking.athleteId));
 
   return (
     <>
@@ -106,51 +115,98 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
           {d.locationName ? <span>{d.locationName}</span> : null}
           <span>{s.visibility === "members" ? "Members can book" : s.visibility === "public" ? "Public" : "Private (staff books)"}</span>
         </div>
-        <dl className="grid grid-cols-2 divide-edge sm:grid-cols-5 sm:divide-x [&>div]:border-edge max-sm:[&>div:nth-child(n+3)]:border-t max-sm:[&>div:nth-child(odd)]:border-r">
-          <div className="px-4 py-3">
+        <dl className="grid grid-cols-4 divide-x divide-edge sm:grid-cols-5">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3">
             <dt className="kicker">Booked</dt>
             <dd className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl leading-none font-bold tabular">
+              <span className="text-xl sm:text-2xl leading-none font-bold tabular">
                 {occupying}/{s.capacity}
               </span>
               {occupying >= s.capacity ? <Badge variant="red">Full</Badge> : null}
             </dd>
-            <dd className="mt-1.5">
+            <dd className="mt-1.5 max-sm:hidden">
               <CapacityBar s={{ booked: occupying, capacity: s.capacity, color: service.color }} className="w-full max-w-32" />
             </dd>
           </div>
-          <div className="px-4 py-3">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3">
             <dt className="kicker">Open spots</dt>
-            <dd className="mt-1 text-2xl leading-none font-bold tabular">{Math.max(0, s.capacity - occupying)}</dd>
+            <dd className="mt-1 text-xl sm:text-2xl leading-none font-bold tabular">{Math.max(0, s.capacity - occupying)}</dd>
           </div>
-          <div className="px-4 py-3">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3">
             <dt className="kicker">Waitlist</dt>
-            <dd className={cn("mt-1 text-2xl leading-none font-bold tabular", waitlist.length > 0 && "text-warn")}>
+            <dd className={cn("mt-1 text-xl sm:text-2xl leading-none font-bold tabular", waitlist.length > 0 && "text-warn")}>
               {waitlist.length}/{s.waitlistCapacity}
             </dd>
           </div>
-          <div className="px-4 py-3">
+          <div className="px-2.5 py-2.5 sm:px-4 sm:py-3">
             <dt className="kicker">Checked in</dt>
-            <dd className={cn("mt-1 text-2xl leading-none font-bold tabular", count("attended") > 0 && "text-ok")}>
+            <dd className={cn("mt-1 text-xl sm:text-2xl leading-none font-bold tabular", count("attended") > 0 && "text-ok")}>
               {count("attended")}
               <span className="text-sm font-semibold text-ink-3">/{occupying}</span>
             </dd>
           </div>
-          <div className="px-4 py-3 max-sm:col-span-2">
+          <div className="px-4 py-3 max-sm:hidden">
             <dt className="kicker">No-shows</dt>
-            <dd className={cn("mt-1 text-2xl leading-none font-bold tabular", count("no_show") > 0 && "text-bad")}>{count("no_show")}</dd>
+            <dd className={cn("mt-1 text-xl sm:text-2xl leading-none font-bold tabular", count("no_show") > 0 && "text-bad")}>{count("no_show")}</dd>
           </div>
         </dl>
       </section>
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
-          {!cancelled ? <SessionReadinessStrip viewer={v} sessionId={s.id} names={Object.fromEntries(active.map((r) => [r.booking.athleteId, `${r.first} ${r.last}`]))} /> : null}
           <Card>
-            <CardHeader title="Roster" kicker="Attendance" action={<span className="text-xs text-ink-3 tabular">{active.length} on roster</span>} />
+            <CardHeader title="Roster" kicker="Attendance" action={
+                runner && !cancelled && count("booked") > 0 && (nearStart || ended) ? (
+                  <ActionForm action={attendanceRestAction}>
+                    <input type="hidden" name="sessionId" value={s.id} />
+                    <input type="hidden" name="outcome" value={ended ? "no_show" : "attended"} />
+                    <SubmitButton variant="secondary" className="min-h-10" pendingText="Saving…" confirm={ended ? `Mark the ${count("booked")} not checked in as no-shows? The no-show policy applies to each.` : `Check in all ${count("booked")} still waiting?`}>
+                      {ended ? `Mark ${count("booked")} no-show` : `Check in all ${count("booked")}`}
+                    </SubmitButton>
+                  </ActionForm>
+                ) : (
+                  <span className="text-xs text-ink-3 tabular">{active.length} on roster</span>
+                )
+              }
+            />
+            {runner && !cancelled && !ended ? (
+              <ActionForm action={bookAction} resetOnSuccess className="border-b border-edge px-4 py-3">
+                <input type="hidden" name="sessionId" value={s.id} />
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-48 flex-1">
+                    <Field label="Add athlete" htmlFor="add-athlete">
+                      <PersonPicker id="add-athlete" name="athleteId" kind="athletes" required placeholder="Type a name" />
+                    </Field>
+                  </div>
+                  <SubmitButton className="min-h-10" pendingText="Adding…">
+                    Add
+                  </SubmitButton>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-5">
+                  {nearStart ? (
+                    <label className="flex min-h-10 items-center gap-2 text-sm">
+                      <input type="checkbox" name="checkIn" defaultChecked className="size-5" /> Here now, check in too
+                    </label>
+                  ) : null}
+                  <details className="min-w-0 open:basis-full">
+                    <summary className="inline-flex min-h-10 cursor-pointer items-center text-xs font-medium text-ink-3">Comp or override</summary>
+                    <div className="grid gap-x-4 gap-y-2 pb-1 sm:grid-cols-3">
+                      {OVERRIDES.map((o) => (
+                        <div key={o.flag}>
+                          <label className="flex min-h-10 items-center gap-2 text-sm">
+                            <input type="checkbox" name={o.flag} className="size-5" /> {o.label}
+                          </label>
+                          <Input name={o.reason} aria-label={`Reason: ${o.label}`} placeholder="Reason" className="h-10" />
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                </div>
+              </ActionForm>
+            ) : null}
             {active.length === 0 ? (
               <CardBody>
-                <EmptyState title="No one is booked yet">{runner && !cancelled ? "Use “Add athlete” to book someone in." : null}</EmptyState>
+                <EmptyState title="No one is booked yet" />
               </CardBody>
             ) : (
               <table className="w-full border-collapse text-sm">
@@ -194,6 +250,21 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
                               <Link href={`/schedule/athletes/${b.athleteId}`} className="font-semibold text-ink hover:text-brand hover:underline">
                                 {r.first} {r.last}
                               </Link>
+                              {(alerts.get(b.athleteId) ?? []).length ? (
+                                <div className="mt-1 flex flex-wrap gap-1" data-testid="roster-alerts">
+                                  {(alerts.get(b.athleteId) ?? []).map((x) =>
+                                    x.href ? (
+                                      <Link key={x.key} href={x.href} className="rounded-full hover:underline">
+                                        <Badge variant={x.tone}>{x.label}</Badge>
+                                      </Link>
+                                    ) : (
+                                      <Badge key={x.key} variant={x.tone}>
+                                        {x.label}
+                                      </Badge>
+                                    ),
+                                  )}
+                                </div>
+                              ) : null}
                               <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-ink-3 md:hidden">
                                 <StatusBadge status={b.status} />
                                 {meta}
@@ -300,6 +371,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
             )}
           </Card>
 
+          {!cancelled ? <SessionReadinessStrip viewer={v} sessionId={s.id} names={Object.fromEntries(active.map((r) => [r.booking.athleteId, `${r.first} ${r.last}`]))} /> : null}
           <Card>
             <CardHeader
               title="Waitlist"
@@ -366,73 +438,6 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
         </div>
 
         <div className="space-y-5">
-          {runner && !cancelled ? (
-            <Card>
-              <CardHeader title="Add athlete" kicker="Staff booking" />
-              <CardBody>
-                <form method="get" className="flex gap-2" role="search">
-                  <label htmlFor="q" className="sr-only">
-                    Search athletes
-                  </label>
-                  <Input id="q" name="q" defaultValue={q ?? ""} placeholder="Search by name" className="h-11" />
-                  <button type="submit" className="h-11 rounded-lg border border-edge px-3 text-sm font-medium">
-                    Search
-                  </button>
-                </form>
-                {q ? (
-                  results.length === 0 ? (
-                    <p className="mt-3 text-sm text-ink-3">No athletes match “{q}”{v.role === "coach" ? " among your assigned athletes" : ""}.</p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-edge">
-                      {results.map((a) => (
-                        <li key={a.id} className="py-2.5">
-                          <div className="mb-1 font-medium">
-                            {a.first} {a.last} {a.sport ? <span className="text-xs font-normal text-ink-3">· {a.sport}</span> : null}
-                          </div>
-                          {rosterIds.has(a.id) ? (
-                            <Badge>Already on this session</Badge>
-                          ) : (
-                            <ActionForm action={bookAction} className="space-y-2">
-                              <input type="hidden" name="sessionId" value={s.id} />
-                              <input type="hidden" name="athleteId" value={a.id} />
-                              <input type="hidden" name="idem" value={randomUUID()} />
-                              <details>
-                                <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-medium text-ink-3">Comp / override options</summary>
-                                <div className="space-y-2 pt-1">
-                                  <label className="flex min-h-11 items-center gap-2 text-sm">
-                                    <input type="checkbox" name="comp" className="size-5" /> Book as comp (no credit)
-                                  </label>
-                                  <Field label="Comp reason" htmlFor={`comp-${a.id}`}>
-                                    <Input id={`comp-${a.id}`} name="compReason" className="h-11" />
-                                  </Field>
-                                  <label className="flex min-h-11 items-center gap-2 text-sm">
-                                    <input type="checkbox" name="override" className="size-5" /> Override eligibility (forms/age)
-                                  </label>
-                                  <Field label="Override reason" htmlFor={`ovr-${a.id}`}>
-                                    <Input id={`ovr-${a.id}`} name="overrideReason" className="h-11" />
-                                  </Field>
-                                  <label className="flex min-h-11 items-center gap-2 text-sm">
-                                    <input type="checkbox" name="capOverride" className="size-5" /> Book past the weekly class limit
-                                  </label>
-                                  <Field label="Weekly limit override reason" htmlFor={`cap-${a.id}`}>
-                                    <Input id={`cap-${a.id}`} name="capOverrideReason" className="h-11" />
-                                  </Field>
-                                </div>
-                              </details>
-                              <SubmitButton className="min-h-11" pendingText="Booking…">
-                                Book {a.first}
-                              </SubmitButton>
-                            </ActionForm>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )
-                ) : null}
-              </CardBody>
-            </Card>
-          ) : null}
-
           <Card>
             <CardHeader title="Policy" kicker="Cancellation" />
             <CardBody className="text-sm">
@@ -464,6 +469,7 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
                       version={s.version}
                       inSeries={!!s.seriesId}
                       defaults={{
+                        weekday: isoWeekday(localYmd(s.startsAt, tz)),
                         time: fmt(s.startsAt, "HH:mm", tz),
                         duration: Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000),
                         capacity: s.capacity,

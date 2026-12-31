@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { athletes, exercises, maxes, metricDefinitions, metricValues, trials } from "@/db/schema";
+import { UserError } from "@/lib/actions";
+import { audit } from "@/lib/audit";
 import { AuthzError, athleteCapabilities, isStaff, type Viewer } from "@/lib/authz/policy";
 import { DEFAULT_TZ, localYmd } from "@/lib/time";
 import { KG_PER_LB } from "./formulas";
@@ -113,4 +115,26 @@ export async function relativeStrengthFor(tx: Tx, v: Viewer, athleteId: string):
     });
   }
   return { method: "rel_strength_v1", bodyMass, rows: rows.sort((a, b) => a.exerciseName.localeCompare(b.exerciseName)) };
+}
+
+/**
+ * Record (or clear) body weight on the athlete's profile. Same people who can see it may write it, and
+ * the audit entry says that it changed, never the number: the audit log has a wider audience.
+ */
+export async function setBodyWeight(tx: Tx, v: Viewer, input: { athleteId: string; value: number | null; unit: "lb" | "kg" }) {
+  if (!isStaff(v)) throw new AuthzError();
+  const caps = await athleteCapabilities(tx, v, input.athleteId);
+  if (!caps.has("health.read") || !caps.has("health.write")) throw new AuthzError("Body weight is limited to staff with health access for this athlete.");
+  let kg: number | null = null;
+  if (input.value !== null) {
+    kg = toKg(input.value, input.unit);
+    if (kg == null || !Number.isFinite(kg) || kg < 20 || kg > 250) throw new UserError("Enter a body weight between 45 and 550 lb.", { bodyWeight: "Check the number and the unit" });
+  }
+  const done = await tx
+    .update(athletes)
+    .set({ bodyMassKg: kg == null ? null : kg.toFixed(2) })
+    .where(and(eq(athletes.id, input.athleteId), eq(athletes.orgId, v.orgId)))
+    .returning({ id: athletes.id });
+  if (!done.length) throw new UserError("Athlete not found.");
+  await audit(tx, { orgId: v.orgId, actorUserId: v.userId, actorRole: v.role }, "athlete.body_weight", "athlete", input.athleteId, { summary: kg == null ? "Body weight removed" : "Body weight recorded" });
 }

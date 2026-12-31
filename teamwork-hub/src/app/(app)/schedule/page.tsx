@@ -49,6 +49,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
     resourceId: params.resource || null,
     locationId: parseLocationParam(params.location),
   };
+  const filtered = !!(params.coach || params.service || params.resource || params.location);
   const [sessions, coaches, services, rooms, locs] = await Promise.all([
     listSessions(db, v, { from: range.from, to: range.to, filters }),
     listCoaches(db, v.orgId),
@@ -143,7 +144,12 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
           }
         />
 
-        <form method="get" className="grid grid-cols-2 items-center gap-2 border-b border-edge bg-th px-3 py-2 sm:flex sm:flex-wrap" aria-label="Filter sessions">
+        {/* Phones: the filters stay folded so today's classes are on the first screen. */}
+        <input type="checkbox" id="show-filters" defaultChecked={filtered} className="peer sr-only sm:hidden" />
+        <label htmlFor="show-filters" className="flex min-h-10 cursor-pointer items-center border-b border-edge bg-th px-3 text-sm font-semibold text-brand peer-focus-visible:outline-2 peer-focus-visible:outline-brand sm:hidden">
+          Show filters
+        </label>
+        <form method="get" className="grid grid-cols-2 items-center gap-2 border-b border-edge bg-th px-3 py-2 max-sm:hidden max-sm:peer-checked:grid sm:flex sm:flex-wrap" aria-label="Filter sessions">
           <span className="col-span-2 text-[11px] font-bold uppercase tracking-wide text-ink-2 sm:mr-1">Filter</span>
           <input type="hidden" name="view" value={view} />
           <input type="hidden" name="date" value={range.anchor} />

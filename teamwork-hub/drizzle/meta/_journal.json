@@ -302,6 +302,13 @@
       "when": 1797372428530,
       "tag": "0042_device_workouts",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798703553397,
+      "tag": "0043_session_moved_from",
+      "breakpoints": true
     }
   ]
 }

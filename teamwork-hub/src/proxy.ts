@@ -1,3 +1,4 @@
+import { safeNext } from "@/lib/auth/next-path";
 import { NextResponse, type NextRequest } from "next/server";
 import { showcaseRateOk } from "@/lib/showcase/rate-limit";
 
@@ -6,7 +7,7 @@ import { showcaseRateOk } from "@/lib/showcase/rate-limit";
  * redirect for signed-out users on app routes. Real authorization happens server-side in every
  * page, action, and route handler.
  */
-const APP_PREFIXES = ["/today", "/people", "/schedule", "/billing", "/training", "/science", "/performance", "/messages", "/documents", "/reports", "/settings", "/imports", "/kiosk", "/payroll", "/time", "/shop", "/refer", "/showcase", "/recap", "/leaderboards", "/wins"];
+const APP_PREFIXES = ["/today", "/people", "/schedule", "/billing", "/training", "/science", "/performance", "/messages", "/documents", "/reports", "/settings", "/imports", "/kiosk", "/payroll", "/time", "/shop", "/refer", "/showcase", "/recap", "/leaderboards", "/wins", "/here", "/check-ins", "/follow-ups", "/events", "/scoreboard", "/goals", "/anywhere"];
 
 /**
  * Hosted checkout pages a payment form may be redirected to (Stripe Checkout / PayPal approval).
@@ -114,8 +115,10 @@ export function proxy(request: NextRequest) {
   }
   if (APP_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/")) && !request.cookies.has("tw_session")) {
     const url = request.nextUrl.clone();
+    // Come back to the page they asked for once they have signed in.
+    const next = request.method === "GET" ? safeNext(pathname + request.nextUrl.search) : null;
     url.pathname = "/login";
-    url.search = "";
+    url.search = next && next !== "/today" ? `?next=${encodeURIComponent(next)}` : "";
     return NextResponse.redirect(url);
   }
   const requestHeaders = new Headers(request.headers);

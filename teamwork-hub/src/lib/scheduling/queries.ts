@@ -1,4 +1,4 @@
-import { aliasedTable, and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import { aliasedTable, and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import {
   athletes,
@@ -137,28 +137,6 @@ export async function sessionDetail(tx: Tx, v: Viewer, sessionId: string) {
     .orderBy(sql`case ${bookings.status} when 'waitlisted' then 1 else 0 end`, asc(bookings.waitlistPosition), asc(people.lastName), asc(people.firstName));
   const ledger = await creditStateFor(tx, roster.map((r) => r.booking.id));
   return { ...row, originalCoachName, roster: roster.map((r) => ({ ...r, ledger: ledger.get(r.booking.id) ?? [] })) };
-}
-
-/** Staff athlete search for "add booking" — limited to athletes the viewer may book for. */
-export async function searchBookableAthletes(tx: Tx, v: Viewer, q: string, limit = 20) {
-  const ids = await accessibleAthleteIds(tx, v, "booking.create");
-  const term = q.trim();
-  if (!term) return [];
-  const like = `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  return tx
-    .select({ id: athletes.id, first: people.firstName, last: people.lastName, sport: athletes.sport, dob: people.dateOfBirth })
-    .from(athletes)
-    .innerJoin(people, eq(people.id, athletes.personId))
-    .where(
-      and(
-        eq(athletes.orgId, v.orgId),
-        eq(athletes.active, true),
-        athleteScopeFilter(ids, athletes.id),
-        or(ilike(people.firstName, like), ilike(people.lastName, like), ilike(sql`${people.firstName} || ' ' || ${people.lastName}`, like)),
-      ),
-    )
-    .orderBy(asc(people.lastName), asc(people.firstName))
-    .limit(limit);
 }
 
 /** Athletes the viewer may book for (select lists in the slot finder). */

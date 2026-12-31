@@ -6,7 +6,7 @@ import type { MemberRequestType } from "@/db/schema";
 import { requireViewer } from "@/lib/auth/viewer";
 import type { ActionState } from "@/lib/actions";
 import { domainAction, str, strs } from "@/lib/messaging/action-helpers";
-import { confirmSuggestion, createRequest, dismissSuggestion, scanForSuggestions, setRequestAthletes, updateRequest } from "@/lib/member-ops/requests";
+import { confirmSuggestion, createRequest, dismissSuggestion, saveRequestSettings, scanForSuggestions, setRequestAthletes, updateRequest } from "@/lib/member-ops/requests";
 
 const opt = (fd: FormData, k: string) => (fd.has(k) ? str(fd, k) : undefined);
 
@@ -72,4 +72,13 @@ export const scanSuggestionsAction = domainAction(async (_prev: ActionState, fd:
   const r = await db.transaction((tx) => scanForSuggestions(tx, v, Number.isFinite(days) ? days : 30));
   revalidatePath("/people/requests");
   return { ok: true, message: `Scanned ${r.scanned} message(s); ${r.created} new suggestion(s).` };
+});
+
+export const saveRequestSettingsAction = domainAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  await db.transaction((tx) =>
+    saveRequestSettings(tx, v, { slaWarnDays: str(fd, "slaWarnDays"), slaBreachDays: str(fd, "slaBreachDays"), unprocessedAfterDays: str(fd, "unprocessedAfterDays"), repeatWindowDays: str(fd, "repeatWindowDays") }),
+  );
+  revalidatePath("/people/requests");
+  return { ok: true, message: "Deadlines saved." };
 });

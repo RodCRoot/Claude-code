@@ -12,7 +12,7 @@ import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, StatusBadge, Textarea } from "@/components/ui";
 import { PersonPicker } from "@/components/person-lookup";
 import { PeopleTabs } from "@/components/people-tabs";
-import { confirmSuggestionAction, createRequestAction, dismissSuggestionAction, scanSuggestionsAction, updateRequestAction } from "./actions";
+import { confirmSuggestionAction, createRequestAction, dismissSuggestionAction, saveRequestSettingsAction, scanSuggestionsAction, updateRequestAction } from "./actions";
 
 export const metadata = { title: "Member requests" };
 
@@ -26,7 +26,7 @@ const VIEWS: { key: NonNullable<RequestFilter["view"]>; label: string }[] = [
 function SlaBadge({ r }: { r: RequestRow }) {
   if (r.sla === "closed") return <Badge>{`closed in ${r.daysUnprocessed}d`}</Badge>;
   const v = r.sla === "breach" ? "red" : r.sla === "warn" ? "yellow" : "green";
-  const label = r.sla === "breach" ? "SLA breached" : r.sla === "warn" ? "SLA at risk" : "within SLA";
+  const label = r.sla === "breach" ? "Overdue" : r.sla === "warn" ? "Due soon" : "On time";
   return (
     <Badge variant={v} title="Days since the family sent it">
       {r.daysUnprocessed}d unprocessed · {label}
@@ -247,8 +247,8 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
               Filter
             </button>
             <span className="text-xs text-ink-3">
-              SLA: at risk after {settings.slaWarnDays}d, breached after {settings.slaBreachDays}d · repeat asks within {settings.repeatWindowDays}d
-              {breached ? <strong className="ml-1 text-bad">· {breached} breached</strong> : null}
+              Due soon after {settings.slaWarnDays} days, overdue after {settings.slaBreachDays}. Asking again within {settings.repeatWindowDays} days counts as a repeat.
+              {breached ? <strong className="ml-1 text-bad">{breached} overdue</strong> : null}
             </span>
           </form>
           <Card>
@@ -268,6 +268,28 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
           </Card>
         </div>
         <div className="space-y-5">
+          {can(v, "settings.manage") ? (
+            <details className="rounded-md border border-edge bg-surface px-4 py-2">
+              <summary className="flex min-h-10 cursor-pointer items-center text-sm font-semibold text-brand">Change deadlines</summary>
+              <ActionForm action={saveRequestSettingsAction} className="grid grid-cols-2 gap-3 py-2">
+                {(
+                  [
+                    ["slaWarnDays", "Due soon after (days)"],
+                    ["slaBreachDays", "Overdue after (days)"],
+                    ["unprocessedAfterDays", "On the audit after (days)"],
+                    ["repeatWindowDays", "Repeat ask within (days)"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <Field key={k} label={label} htmlFor={`rs-${k}`}>
+                    <Input id={`rs-${k}`} name={k} type="number" min={0} inputMode="numeric" required defaultValue={settings[k]} />
+                  </Field>
+                ))}
+                <div className="col-span-2">
+                  <SubmitButton variant="secondary">Save deadlines</SubmitButton>
+                </div>
+              </ActionForm>
+            </details>
+          ) : null}
           <Card>
             <CardHeader title="Log a request" kicker="Any channel" />
             <CardBody>

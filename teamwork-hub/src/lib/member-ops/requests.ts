@@ -8,6 +8,7 @@ import {
   memberRequestAthletes,
   memberRequests,
   messages,
+  organizations,
   people,
   threads,
   users,
@@ -16,7 +17,7 @@ import {
   type MemberRequestType,
 } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { AuthzError, can, type Viewer } from "@/lib/authz/policy";
+import { AuthzError, assertCan, can, type Viewer } from "@/lib/authz/policy";
 import { DomainError } from "@/lib/messaging/errors";
 import { localYmd, todayLocal } from "@/lib/time";
 import {
@@ -27,6 +28,7 @@ import {
   REQUEST_STATUSES,
   REQUEST_TYPES,
   requestSettings,
+  requestSettingsFrom,
   slaLevel,
   type MemberRequestSettings,
   type SlaLevel,
@@ -545,4 +547,22 @@ export async function sourceMessageBody(tx: Tx, v: Viewer, messageId: string) {
     .innerJoin(threads, eq(threads.id, messages.threadId))
     .where(and(eq(messages.id, messageId), eq(threads.orgId, v.orgId)));
   return m?.body ?? null;
+}
+
+/** The four numbers behind the requests queue: when a request counts as late, and what counts as asking again. */
+export async function saveRequestSettings(tx: Tx, v: Viewer, raw: Record<keyof MemberRequestSettings, unknown>): Promise<MemberRequestSettings> {
+  assertCan(v, "settings.manage");
+  const errors: Record<string, string> = {};
+  const int = (k: keyof MemberRequestSettings, min: number, max: number) => {
+    const n = Number(raw[k]);
+    if (raw[k] === "" || raw[k] == null || !Number.isInteger(n) || n < min || n > max) errors[k] = `${min} to ${max}`;
+    return n;
+  };
+  const after: MemberRequestSettings = { slaWarnDays: int("slaWarnDays", 0, 60), slaBreachDays: int("slaBreachDays", 1, 90), unprocessedAfterDays: int("unprocessedAfterDays", 1, 90), repeatWindowDays: int("repeatWindowDays", 1, 365) };
+  if (!Object.keys(errors).length && after.slaBreachDays <= after.slaWarnDays) errors.slaBreachDays = "Must be more days than the warning";
+  if (Object.keys(errors).length) throw new DomainError("Check the highlighted numbers.", errors);
+  const [org] = await tx.select().from(organizations).where(eq(organizations.id, v.orgId)).for("update");
+  await tx.update(organizations).set({ settings: { ...org.settings, memberRequests: after } }).where(eq(organizations.id, v.orgId));
+  await audit(tx, { orgId: v.orgId, actorUserId: v.userId, actorRole: v.role }, "org.request_settings_update", "organization", v.orgId, { summary: "Request deadlines saved", before: requestSettingsFrom(org.settings), after });
+  return after;
 }

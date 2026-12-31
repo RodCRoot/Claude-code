@@ -42,16 +42,16 @@ export async function generateSeriesSessions(
   // Idempotent per local date too: a session whose time was edited ("this / following / all")
   // must not get a twin at the template time when the series is generated again.
   const existing = await tx
-    .select({ startsAt: scheduleSessions.startsAt, tz: scheduleSessions.timezone })
+    .select({ startsAt: scheduleSessions.startsAt, tz: scheduleSessions.timezone, movedFrom: scheduleSessions.movedFrom })
     .from(scheduleSessions)
     .where(
       and(
         eq(scheduleSessions.seriesId, series.id),
-        gte(scheduleSessions.startsAt, new Date(all[0].startsAt.getTime() - 2 * 86_400_000)),
-        lt(scheduleSessions.startsAt, new Date(all[all.length - 1].startsAt.getTime() + 2 * 86_400_000)),
+        gte(scheduleSessions.startsAt, new Date(all[0].startsAt.getTime() - 8 * 86_400_000)),
+        lt(scheduleSessions.startsAt, new Date(all[all.length - 1].startsAt.getTime() + 8 * 86_400_000)),
       ),
     );
-  const taken = new Set(existing.map((e) => localYmd(e.startsAt, e.tz)));
+  const taken = new Set(existing.flatMap((e) => [localYmd(e.startsAt, e.tz), ...(e.movedFrom ? [e.movedFrom] : [])]));
   const occ = all.filter((o) => !taken.has(o.date));
   if (!occ.length) return { created: 0, skipped: all.length };
   const rows = await withConflictMessage(

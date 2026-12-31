@@ -3,14 +3,16 @@ import { redirect } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Field, Input } from "@/components/ui";
 import { loginAction } from "@/lib/auth/actions";
+import { safeNext } from "@/lib/auth/next-path";
 import { getViewer } from "@/lib/auth/viewer";
 import { isDemoMode } from "@/lib/env";
 import { TrainingOfflinePurge } from "@/components/training-offline";
 
 export const metadata = { title: "Sign in" };
 
-export default async function LoginPage() {
-  if (await getViewer()) redirect("/today");
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const next = safeNext((await searchParams).next);
+  if (await getViewer()) redirect(next ?? "/today");
   const demo = isDemoMode() && process.env.NODE_ENV !== "production";
   return (
     <main id="main" className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -23,6 +25,7 @@ export default async function LoginPage() {
         <div className="rounded-2xl border border-edge bg-surface p-6 shadow-sm">
           <h1 className="mb-4 text-lg font-semibold">Sign in</h1>
           <ActionForm action={loginAction} className="space-y-4">
+            {next ? <input type="hidden" name="next" value={next} /> : null}
             <Field label="Email" htmlFor="email">
               <Input id="email" name="email" type="email" autoComplete="username" required />
             </Field>

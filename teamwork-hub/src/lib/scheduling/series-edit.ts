@@ -6,7 +6,7 @@ import { audit } from "@/lib/audit";
 import { assertCan, type Viewer } from "@/lib/authz/policy";
 import { queueCalendarSync } from "@/lib/calendar/sync";
 import { enqueue } from "@/lib/jobs";
-import { addDaysYmd, fmt, localToUtc, localYmd } from "@/lib/time";
+import { addDaysYmd, fmt, isoWeekday, localToUtc, localYmd } from "@/lib/time";
 import { actorOf, getSession, withConflictMessage, type Session } from "./common";
 import { assertCoach, cancelSession } from "./sessions";
 
@@ -35,6 +35,11 @@ export type SeriesEditChanges = {
   /** Local start time "HH:MM", applied on each session's own local date (DST-safe). */
   startTimeLocal?: string;
   durationMinutes?: number;
+  /**
+   * Move to another day of the same Monday-to-Sunday week (ISO 1 to 7). For a class that runs on several
+   * days, only the sessions on the same weekday as the one being edited move.
+   */
+  weekday?: number;
   coachUserId?: string | null;
   resourceId?: string | null;
   capacity?: number;
@@ -63,6 +68,7 @@ function validate(c: SeriesEditChanges) {
   const keys = (Object.keys(c) as (keyof SeriesEditChanges)[]).filter((k) => c[k] !== undefined);
   if (!keys.length) throw new UserError("Nothing to change. Pick a new time, coach, room or capacity.");
   if (c.startTimeLocal !== undefined && !HHMM.test(c.startTimeLocal)) throw new UserError("Enter the start time as HH:MM.", { startTimeLocal: "HH:MM" });
+  if (c.weekday !== undefined && (!Number.isInteger(c.weekday) || c.weekday < 1 || c.weekday > 7)) throw new UserError("Pick a day of the week.", { weekday: "Pick a day" });
   if (c.durationMinutes !== undefined && (!Number.isInteger(c.durationMinutes) || c.durationMinutes < 5 || c.durationMinutes > 24 * 60)) {
     throw new UserError("Duration must be 5–1440 minutes.", { durationMinutes: "5–1440" });
   }
@@ -148,6 +154,16 @@ export async function editSeriesSessions(
     .filter((s) => s.status === "scheduled" && s.startsAt > now && (input.scope !== "following" || s.startsAt >= anchor.startsAt))
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
+  // --- Moving to another weekday ---------------------------------------------------------------
+  const fromDay = isoWeekday(localYmd(anchor.startsAt, anchor.timezone));
+  const shift = c.weekday !== undefined ? c.weekday - fromDay : 0;
+  const moves = (s: Session) => shift !== 0 && isoWeekday(localYmd(s.startsAt, s.timezone)) === fromDay;
+  let series: typeof classSeries.$inferSelect | undefined;
+  if (input.scope !== "this" && anchor.seriesId) {
+    [series] = await tx.select().from(classSeries).where(and(eq(classSeries.id, anchor.seriesId), eq(classSeries.orgId, v.orgId))).for("update");
+    if (shift && series?.weekdays.includes(c.weekday!)) throw new UserError("This class already runs on that day. Cancel this day from its date instead, or pick another day.", { weekday: "Already runs then" });
+  }
+
   // --- Capacity conflicts (never drop booked or waitlisted athletes) --------------------------
   const occ = await counts(tx, targets.map((s) => s.id));
   const conflicts: CapacityConflict[] = [];
@@ -169,7 +185,8 @@ export async function editSeriesSessions(
   for (const s of targets) {
     const tz = s.timezone;
     const duration = c.durationMinutes ?? Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000);
-    const startsAt = c.startTimeLocal ? localToUtc(localYmd(s.startsAt, tz), c.startTimeLocal, tz) : s.startsAt;
+    const moved = moves(s);
+    const startsAt = c.startTimeLocal || moved ? localToUtc(addDaysYmd(localYmd(s.startsAt, tz), moved ? shift : 0), c.startTimeLocal ?? fmt(s.startsAt, "HH:mm", tz), tz) : s.startsAt;
     const endsAt = new Date(startsAt.getTime() + duration * 60_000);
     if (startsAt <= now) throw new UserError(`The new time for ${fmt(s.startsAt, "EEE MMM d", tz)} would already have started. Choose a later time or edit from a later session.`);
     const skipCap = conflictIds.has(s.id) && mode === "skip_conflicting";
@@ -195,6 +212,7 @@ export async function editSeriesSessions(
           .set({
             startsAt,
             endsAt,
+            movedFrom: moved && input.scope === "this" && s.seriesId ? (s.movedFrom ?? localYmd(s.startsAt, tz)) : s.movedFrom,
             coachUserId,
             originalCoachUserId,
             resourceId,
@@ -228,10 +246,10 @@ export async function editSeriesSessions(
 
   // --- Template ------------------------------------------------------------------------------
   if (input.scope !== "this" && anchor.seriesId) {
-    const [series] = await tx.select().from(classSeries).where(and(eq(classSeries.id, anchor.seriesId), eq(classSeries.orgId, v.orgId))).for("update");
     if (series) {
       const set: Partial<typeof classSeries.$inferInsert> = {};
       if (c.startTimeLocal) set.startTimeLocal = c.startTimeLocal;
+      if (shift) set.weekdays = series.weekdays.map((d) => (d === fromDay ? c.weekday! : d)).sort((a, b) => a - b);
       if (c.durationMinutes !== undefined) set.durationMinutes = c.durationMinutes;
       if (c.coachUserId !== undefined) set.coachUserId = c.coachUserId;
       if (c.resourceId !== undefined) set.resourceId = c.resourceId;
@@ -240,7 +258,7 @@ export async function editSeriesSessions(
       await tx.update(classSeries).set(set).where(eq(classSeries.id, series.id));
       await audit(tx, actorOf(v), "series.update", "class_series", series.id, {
         summary: `Series "${series.title}" updated from ${fmt(anchor.startsAt, "MMM d", anchor.timezone)} (${input.scope}); ${updated} upcoming session(s) changed`,
-        before: { startTimeLocal: series.startTimeLocal, durationMinutes: series.durationMinutes, coachUserId: series.coachUserId, resourceId: series.resourceId, capacity: series.capacity, waitlistCapacity: series.waitlistCapacity },
+        before: { weekdays: series.weekdays, startTimeLocal: series.startTimeLocal, durationMinutes: series.durationMinutes, coachUserId: series.coachUserId, resourceId: series.resourceId, capacity: series.capacity, waitlistCapacity: series.waitlistCapacity },
         after: set,
       });
     }

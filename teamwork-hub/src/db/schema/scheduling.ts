@@ -110,6 +110,8 @@ export const scheduleSessions = pgTable(
     startsAt: ts("starts_at").notNull(),
     endsAt: ts("ends_at").notNull(),
     timezone: text("timezone").notNull(),
+    /** The series day this one session was moved off, so generating again does not put a twin back there. */
+    movedFrom: date("moved_from"),
     coachUserId: uuid("coach_user_id").references(() => users.id),
     /** Substitution keeps the originally scheduled coach for history. */
     originalCoachUserId: uuid("original_coach_user_id").references(() => users.id),

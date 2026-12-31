@@ -5,6 +5,8 @@ import { FormMessage, type ActionState } from "@/components/forms";
 import { buttonClass, Field, Input, Select } from "@/components/ui";
 import { seriesEditAction } from "../actions";
 
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
 type Option = { id: string; name: string };
 type Conflict = { id: string; when: string; title: string; occupying: number; waitlisted: number; newCapacity: number; newWaitlistCapacity: number };
 
@@ -24,7 +26,7 @@ export function SeriesEditForm({
   sessionId: string;
   version: number;
   inSeries: boolean;
-  defaults: { time: string; duration: number; capacity: number; waitlistCapacity: number; coachUserId: string | null; resourceId: string | null };
+  defaults: { weekday: number; time: string; duration: number; capacity: number; waitlistCapacity: number; coachUserId: string | null; resourceId: string | null };
   coaches: Option[];
   rooms: Option[];
 }) {
@@ -61,7 +63,13 @@ export function SeriesEditForm({
           </label>
         ))}
       </fieldset>
-      <p className="text-xs text-ink-3">Leave a field blank to keep it. Bookings always stay; families are notified when the time, coach or room changes.</p>
+      <p className="text-xs text-ink-3">Leave a field blank to keep it. Bookings always stay; families are notified when the day, time, coach or room changes.</p>
+      <Field label="Day" htmlFor="se-day" hint={inSeries ? "Within the same week. With several class days, only this day moves." : "Within the same week."}>
+        <Select id="se-day" name="weekday" defaultValue="" className="h-11">
+          <option value="">Keep {DAYS[defaults.weekday - 1]}</option>
+          {DAYS.map((d, i) => (i + 1 === defaults.weekday ? null : <option key={d} value={i + 1}>{d}</option>))}
+        </Select>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Start time" htmlFor="se-time" hint={`Now ${defaults.time}`}>
           <Input id="se-time" name="startTimeLocal" type="time" className="h-11" />
