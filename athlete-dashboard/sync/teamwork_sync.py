@@ -3,6 +3,7 @@
 
     python3 teamwork_sync.py --init      make the private data folder and templates (once)
     python3 teamwork_sync.py             weekly run
+    python3 teamwork_sync.py --add-members   also add new ZenPlanner members to the roster
 
 What a run does
   1. Reads every CSV in the inbox (TeamBuildr, ZenPlanner, Hawkin, typed-in results) and, when a key
@@ -27,6 +28,9 @@ HERE = Path(__file__).resolve().parent
 KG_LB, N_PER_KG = 2.2046226218, 9.80665
 
 # ---- Things you may need to edit ------------------------------------------------------------------
+COACHES = ["Rod", "Seth", "Madde"]
+SPORTS = ["Football", "Volleyball", "Baseball", "Softball", "Basketball", "Soccer", "Track", "Cross Country", "Swimming", "Wrestling", "Tennis", "Golf", "Lacrosse", "Hockey", "Gymnastics", "Cheer", "Dance", "Rowing"]
+MEMBER_AGES = (10, 23)                              # ZenPlanner members outside these ages are not athletes to track
 # Exercise names in TeamBuildr -> dashboard lift. SKIP words keep variations from counting as the main lift.
 LIFTS = [("frontsquat", r"\bfront squat"), ("gobletsquat", r"\bgoblet squat"), ("backsquat", r"\b(back|barbell) squat|^squat$"),
          ("trapbar", r"\b(trap|hex) ?bar (dead ?lift|dl)"), ("bench", r"\bbench press|^bench$")]
@@ -50,6 +54,7 @@ RESULT_COLS = ["athlete_id", "athlete", "date", "test", "value", "weight", "reps
 
 squash = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 today = lambda: datetime.now(TZ).date()
+plural = lambda n, w: f"{n} {w}{'' if n == 1 else 's'}"
 
 def name_key(s):
     s = str(s or "")
@@ -93,6 +98,7 @@ class Sync:
           create table if not exists raw(source text, key text, person text, person_id text, date text, kind text, data text, primary key(source, key));
           create table if not exists meta(k text primary key, v text);""")
         self.review, self.errors, self.counts, self.unmapped, self.metric_labels = [], [], {}, {}, set()
+        self.members = {}
 
     def put(self, source, key, person, person_id, d, kind, data):
         self.db.execute("insert or replace into raw values(?,?,?,?,?,?,?)", (source, "|".join(map(str, key)), person, person_id or "", d, kind, json.dumps(data)))
@@ -112,6 +118,7 @@ class Sync:
                       self.maxes if {"athlete", "exercise", "max"} <= cols else
                       self.log if {"athlete", "exercise", "reps", "weight"} <= cols else
                       self.questions if {"athlete", "question", "response"} <= cols else
+                      self.zen_people if {"firstname", "lastname", "barcode"} <= cols and "att" not in cols else
                       self.zen_grid if {"firstname", "lastname", "att"} <= cols else
                       self.zen_simple if {"name", "date", "status"} <= cols else None)
             if not reader:
@@ -225,6 +232,61 @@ class Sync:
             if kind == "body": data = {test: data["value"]}
             self.put("typed", (pick(r, "athlete_id") or name_key(who), test, d, *(n[k] for k in need)), who, pick(r, "athlete_id"), d, kind, data)
 
+    def zen_people(self, path):
+        """ZenPlanner person export. Only the fields used below are read. Medical notes, contact and family details are ignored."""
+        for line, r in read_csv(path):
+            name = " ".join(f"{pick(r, 'First Name')} {pick(r, 'Last Name')}".split())
+            if name:
+                self.members[pick(r, "Bar Code") or name_key(name)] = {"name": name, "zenplanner_id": pick(r, "Bar Code"), "birth_date": day(pick(r, "Birth Date")) or "", "status": pick(r, "Status"),
+                    "groups": pick(r, "Groups"), "coach": pick(r, "Primary Instructor"), "member_since": day(pick(r, "Signup Date")) or "", "waiver": "signed" if "waiver" in pick(r, "Signed Documents").lower() else ""}
+
+    def merge_members(self, add):
+        """Compare the export with athletes.csv. Adds new members only with --add-members, and never changes a filled-in cell."""
+        path = self.dir / "athletes.csv"
+        with open(path, newline="", encoding="utf-8-sig") as fh:
+            reader = csv.DictReader(fh); cols, rows = list(reader.fieldnames or ROSTER_COLS), list(reader)
+        cols += [c for c in ROSTER_COLS if c not in cols]
+        by_id = {(r.get("zenplanner_id") or "").strip(): r for r in rows if (r.get("zenplanner_id") or "").strip()}
+        by_name, twins, new, filled = {}, {}, [], 0
+        for r in rows:
+            for n in [r.get("name"), *(r.get("aliases") or "").split(";")]:
+                if name_key(n): by_name.setdefault(name_key(n), []).append(r)
+        members = [m for m in self.members.values() if m["status"].lower() in ("member", "student", "active")]
+        for m in members: twins[name_key(m["name"])] = twins.get(name_key(m["name"]), 0) + 1
+        for m in members:
+            k, row = name_key(m["name"]), by_id.get(m["zenplanner_id"])
+            if not row and len(by_name.get(k, [])) == 1 and twins[k] == 1:
+                match = by_name[k][0]
+                row = match if (match.get("zenplanner_id") or "").strip() in ("", m["zenplanner_id"]) else None
+            if row:                                                 # fill blanks only
+                for c in ("zenplanner_id", "birth_date", "member_since", "waiver"):
+                    if add and m[c] and not (row.get(c) or "").strip() and not (c == "birth_date" and (row.get("age") or "").strip()): row[c] = m[c]; filled += 1
+                continue
+            age = (today() - date.fromisoformat(m["birth_date"])).days / 365.2425 if m["birth_date"] else None
+            if age is None or not MEMBER_AGES[0] <= int(age) <= MEMBER_AGES[1]:
+                if age is None: self.flag("zenplanner", m["name"], "", "Member has no birth date in ZenPlanner", "Add it there, or add the athlete to athletes.csv by hand")
+                continue
+            if twins[k] > 1 or k in by_name:
+                self.flag("zenplanner", m["name"], "", "Two people share this name", "Add this one to athletes.csv by hand with a middle initial and the ZenPlanner ID"); continue
+            words = m["groups"].lower()
+            groups = ["Middle School" if age < 14 else "High School" if age < 19 else "College"] + (["All Girls"] if "girl" in words else [])
+            coach = next((c for c in COACHES if m["coach"].lower().startswith(c.lower())), "")
+            new.append({"name": m["name"], "zenplanner_id": m["zenplanner_id"], "birth_date": m["birth_date"], "member_since": m["member_since"], "waiver": m["waiver"], "coach": coach,
+                        "sport": next((s for s in SPORTS if s.lower() in words), ""), "sex": "F" if "girl" in words else "", "groups": ";".join(groups)})
+        gone = {i: m for i, m in self.members.items() if m["zenplanner_id"] in by_id and m["status"].lower() == "alumni"}
+        for i, m in gone.items():
+            if (by_id[m["zenplanner_id"]].get("active") or "").lower() not in ("no", "n", "false", "0"):
+                self.flag("zenplanner", m["name"], "", "Now an alumnus in ZenPlanner", "Set active to no in athletes.csv")
+        if add and (new or filled):
+            (self.dir / f"athletes.backup-{datetime.now():%Y%m%d-%H%M%S}.csv").write_bytes(path.read_bytes())
+            tmp = path.with_suffix(".tmp")
+            with open(tmp, "w", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, cols, restval="", extrasaction="ignore"); w.writeheader(); w.writerows(rows + new)
+            os.replace(tmp, path)
+            print(f"Roster: {plural(len(new), 'new athlete')} added, {plural(filled, 'blank')} filled. The old file was kept as a backup.")
+        elif new:
+            self.flag("zenplanner", f"{len(new)} members", "", "In ZenPlanner but not on the roster", "Run again with --add-members to add them")
+
     # ---------------------------------------------------------------- Hawkin
     def jump(self, tid, who, d, m):
         """m = {squashed label: value}. Keeps one row per jump; the best jump of the day is chosen later."""
@@ -298,8 +360,10 @@ class Sync:
                 b, t = date.fromisoformat(born), today()
                 age = t.year - b.year - ((t.month, t.day) < (b.month, b.day))
             sex = pick(r, "sex")[:1].upper()
-            if age is None or sex not in ("M", "F"):
-                self.flag("athletes.csv", name, "", "Age (or birth_date) and sex are needed for benchmarks", "Fill in the roster row"); continue
+            if age is None:
+                self.flag("athletes.csv", name, "", "No age or birth date, so this athlete is left off", "Fill in the roster row"); continue
+            if sex not in ("M", "F"):
+                sex = ""; self.flag("athletes.csv", name, "", "Sex is blank, so there are no percentiles for this athlete", "Enter M or F in athletes.csv")
             goals = {k: num(pick(r, c)) for k, c in (("sprint40", "goal_40"), ("sprint10", "goal_10"), ("sprint25", "goal_25"), ("vertical", "goal_vertical"), ("broad", "goal_broad"), ("weight", "goal_weight"))}
             people[aid] = {"id": aid, "name": name, "age": int(age), "sex": sex, "sport": pick(r, "sport") or "Not set", "position": pick(r, "position"), "school": pick(r, "school"),
                            "group": [g.strip() for g in pick(r, "groups").split(";") if g.strip()], "coach": pick(r, "coach"), "memberSince": day(pick(r, "member_since")), "phase": pick(r, "phase"), "nextTest": day(pick(r, "next_test")),
@@ -425,12 +489,14 @@ def init(folder):
     for name, cols in (("athletes.csv", ROSTER_COLS), ("inbox/tests.csv", RESULT_COLS)):
         if not (root / name).exists():
             (root / name).write_text(",".join(cols) + "\n", encoding="utf-8")
-    print(f"Ready: {root}\n1. Fill in athletes.csv\n2. Drop exports in inbox\n3. Run this again without --init")
+    print(f"Ready: {root}\n1. Drop your exports in inbox. A ZenPlanner people export can build the roster for you.\n2. Run this again with --add-members instead of --init\n3. Check athletes.csv and fill in what is missing")
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="Teamwork weekly athlete database")
     p.add_argument("--data", default=os.environ.get("TEAMWORK_DATA", "~/teamwork-data"), help="private data folder (default ~/teamwork-data)")
     p.add_argument("--init", action="store_true", help="create the folder and templates")
+    p.add_argument("--add-members", action="store_true", help="add new ZenPlanner members to athletes.csv")
+    p.add_argument("--open", action="store_true", help="open the dashboard when done")
     p.add_argument("--no-hawkin", action="store_true", help="skip the Hawkin Cloud pull")
     p.add_argument("--hawkin-days", type=int, default=730, help="history to load on the first Hawkin pull")
     o = p.parse_args(argv)
@@ -441,6 +507,7 @@ def main(argv=None):
     if not (folder / "athletes.csv").exists():
         print(f"No athletes.csv in {folder}. Run with --init first."); return 2
     s = Sync(folder); s.inbox(); s.db.commit()
+    if s.members: s.merge_members(o.add_members)
     key = os.environ.get("HAWKIN_REFRESH_TOKEN")
     if key and not o.no_hawkin:
         try:
@@ -453,10 +520,12 @@ def main(argv=None):
     if not athletes:
         print("No usable athletes in athletes.csv, so the last dashboard was left alone."); return 1
     s.write(athletes); s.db.commit()
-    print(f"{len(athletes)} athletes. Rows read: " + (", ".join(f"{k} {v}" for k, v in sorted(s.counts.items())) or "none") + f". To review: {len(s.review)}.")
+    print(f"{len(athletes)} athletes. Rows read: " + (", ".join(f"{k} {v}" for k, v in sorted(s.counts.items())) or "none") + (f". ZenPlanner people {len(s.members)}" if s.members else "") + f". To review: {len(s.review)}.")
     s.db.close()
     print(f"Open {folder / 'out' / 'dashboard.html'}")
     for e in s.errors: print("PROBLEM:", e)
+    if o.open:
+        import webbrowser; webbrowser.open((folder / "out" / "dashboard.html").as_uri())
     return 1 if s.errors else 0
 
 if __name__ == "__main__":

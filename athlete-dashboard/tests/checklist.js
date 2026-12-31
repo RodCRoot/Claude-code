@@ -59,10 +59,29 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
   ok(pages.every(x => x === '1p/3w') && !jargon.length, `5. pages and wins per athlete: ${pages.join(' ')}; jargon found: ${jargon.length}`);
   await p.click('.who[data-id="marcus-bell"]'); await p.click('#openReport'); await p.screenshot({ path: path.join(out, 'report.png') }); await p.click('#report [data-close]');
 
+  // Extras: group sheet, team view, batch reports, gym TV
+  p = await open(); await p.click('#toggleTeam'); ok(await p.locator('#team .big-table tbody tr').count() === 8, 'Team view lists all 8');
+  await p.click('.chip[data-group="All Girls"]'); ok(await p.locator('#team .big-table tbody tr').count() === 2, 'Team view follows the group filter'); await p.click('.chip[data-group="All"]');
+  await p.click('#openTest'); await p.click('#toGroup'); const cell = id => p.locator(`.gr[data-a="${id}"] input[type=number]`).first();
+  await cell('marcus-bell').fill('18.6'); await cell('ava-lind').fill('16'); await p.click('#gReview');
+  ok(/1 will be held/.test(await p.textContent('#gVerdict')) && await p.evaluate(() => localStorage.getItem('tw.results')) === null, 'Group sheet warns about the outlier before saving');
+  await cell('owen-park').fill('11.5'); ok(await p.locator('#gSave').count() === 0, 'Editing after review asks for a new review'); await p.click('#gReview'); await p.click('#gSave');
+  const best = await p.evaluate(() => ['marcus-bell', 'ava-lind', 'owen-park'].map(i => hist(ROSTER.find(a => a.id === i), 'vertical').best)); ok(best.join() === '18.6,13.4,11.5', 'Group save counts good results and holds the outlier: ' + best);
+  await p.click('#testDlg [data-close]'); await p.click('#openReport'); await p.click('#allReports'); const all = await p.pdf({ preferCSSPageSize: true });
+  ok((all.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length === 8, 'All 8 parent reports print on 8 pages'); await p.click('#report [data-close]');
+  await p.evaluate(() => { HTMLElement.prototype.requestFullscreen = undefined; }); await p.click('#openTv');
+  const tv = await p.evaluate(() => { const n = tvSlides().length, t = []; let over = 0; for (let i = 0; i < n; i++) { t.push(document.querySelector('#tv').innerText); for (const c of document.querySelectorAll('.tvc')) if (c.scrollHeight > c.clientHeight + 1 || c.scrollWidth > c.clientWidth + 1) over++; tvStep(1); } return { text: t.join(' '), over, n }; });
+  const last = await p.evaluate(() => ROSTER.map(a => a.name.split(' ').at(-1))); ok(!tv.over && !last.some(l => tv.text.includes(l)) && !/waiver|missed|sleep|4\.26|bodyweight/i.test(tv.text), `Gym TV: ${tv.n} screens, nothing cut off, no last names or private data`);
+  await p.keyboard.press('Escape'); ok(!await p.evaluate(() => document.querySelector('#tv').open), 'Escape closes gym TV');
+
+  await p.evaluate(() => localStorage.setItem('tw.roster', JSON.stringify({ athletes: [{ id: 'new', name: 'New Person', age: 15, sex: '', sport: '', group: ['High School'], goals: {}, tests: {}, attendance: [], recovery: [], body: [], membership: {} }] }))); await p.reload();
+  const blank = await p.evaluate(() => document.body.innerText); ok(/New Person/.test(blank) && /No recent data/.test(blank) && !/on track/i.test(blank), 'An athlete with no data is never called on track');
+
   // 6. sizes: no sideways scroll, no text under 12px on screen
   for (const [n, w, h] of [['phone', 390, 844], ['small phone', 320, 640], ['tablet', 820, 1180], ['TV 1080p', 1920, 1080], ['TV 4K', 3840, 2160]]) {
     const q = await open({ viewport: { width: w, height: h } }); let worst = 0, small = 99;
     for (const id of ids) { await q.evaluate(i => pick(i), id); const m = await q.evaluate(() => { let s = 99; for (const e of document.querySelectorAll('body *')) { if (![...e.childNodes].some(c => c.nodeType === 3 && c.data.trim()) || !e.getClientRects().length || e.closest('dialog,script,#tip')) continue; let px = parseFloat(getComputedStyle(e).fontSize); if (e.ownerSVGElement) px *= e.ownerSVGElement.getBoundingClientRect().width / e.ownerSVGElement.viewBox.baseVal.width; s = Math.min(s, px); } return [document.documentElement.scrollWidth - innerWidth, s]; }); worst = Math.max(worst, m[0]); small = Math.min(small, m[1]); }
+    await q.click('#toggleTeam'); worst = Math.max(worst, await q.evaluate(() => document.documentElement.scrollWidth - innerWidth)); await q.click('#toggleTeam');
     ok(worst <= 0 && small >= (w >= 1900 ? 16 : 10.5), `6. ${n} ${w}px: sideways scroll ${worst}px, smallest text ${small.toFixed(1)}px`); await q.screenshot({ path: path.join(out, n.replace(/ /g, '') + '.png') }); }
   ok(!errs.length, 'No script errors ' + errs.slice(0, 3)); await b.close(); console.log(bad ? bad + ' failed' : 'All passed'); process.exit(bad ? 1 : 0);
 })();

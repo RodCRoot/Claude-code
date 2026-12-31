@@ -347,6 +347,8 @@ const CONFIG = {
   jumpProtocol: 'hands-on-hips', // or 'arm-swing'. Decides which jump norms may be used.
   sprint: { plusMinus: 0.07, tauMin: 0.35, tauMax: 1.10,
             topSpeedMph: { ms: [9, 21], hs: [11, 24], college: [13, 25] } },   // believable range by age group
+  boardTests: ['sprint40', 'sprint10', 'vertical', 'broad', 'frontsquat', 'gobletsquat', 'backsquat', 'trapbar', 'bench'],   // Team view and gym TV
+  tvSeconds: 14,                 // how long each gym TV screen stays up
   minPeers: 10,                  // athletes needed before a Teamwork percentile is shown
   staleDays: 8,                  // synced data older than this shows a warning
 };
@@ -418,6 +420,7 @@ a{color:var(--ink);text-underline-offset:3px}
 .st i{width:.72rem;height:.72rem;border-radius:50%;background:var(--ok)}
 .st.warn i{background:var(--warn);border-radius:.15rem;transform:rotate(45deg)}
 .st.bad i{background:var(--bad);border-radius:.1rem}
+.st.none i{background:none;border:2px solid var(--ink3)}
 
 /* layout */
 .main{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem}
@@ -489,6 +492,48 @@ th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--
 #tip.on{opacity:1}
 .foot{margin-top:2rem;color:var(--ink3);font-size:.92rem;display:flex;flex-wrap:wrap;gap:.6rem 1.25rem;align-items:center}
 
+.btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#0a0d0b}
+
+/* team view */
+.teamgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1.25rem;margin:1.25rem 0}
+.rank{list-style:none;margin:.8rem 0 0;padding:0}
+.rank li{display:grid;grid-template-columns:1.6rem minmax(0,1fr) auto;gap:.1rem .7rem;align-items:baseline;padding:.55rem 0;border-top:1px solid var(--line)}
+.rank li:first-child{border:0}
+.rank .n{font:600 1.15rem var(--num);color:var(--ink3)}
+.rank button{background:none;border:0;padding:.15rem 0;text-align:left;font-weight:600;overflow-wrap:anywhere}.rank button:hover{text-decoration:underline;text-underline-offset:3px}
+.rank .v{font:600 1.45rem/1 var(--num);text-align:right}.rank .v small{font-size:.62em;color:var(--ink2)}
+.rank p{grid-column:2/-1;color:var(--ink2);font-size:.93rem}.rank .bar{grid-column:2/-1;margin:.25rem 0 0}
+.pickrow[hidden]{display:none}.pickrow{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.8rem}.pickrow select{min-height:2.75rem;border-radius:.7rem;border:1px solid var(--line2);background:var(--panel2);padding:.4rem .8rem}
+.big-table th button{background:none;border:0;padding:.5rem 0;color:inherit;font-weight:500}.big-table th button:hover{color:var(--ink)}
+.big-table th[aria-sort] button{color:var(--ink);font-weight:600}
+.big-table td,.big-table th{padding:.45rem 1rem .45rem 0}.big-table td button{background:none;border:0;padding:.3rem 0;font-weight:600}
+.big-table td button:hover{text-decoration:underline}
+
+/* group testing */
+#testDlg.wideDlg{width:min(58rem,calc(100vw - 1.5rem))}
+.gt{display:grid;gap:.5rem;margin-top:1rem}
+.gt .gr{display:grid;grid-template-columns:minmax(8rem,1.1fr) minmax(0,1.5fr) minmax(0,1.6fr);gap:.4rem .9rem;align-items:center;border-top:1px solid var(--line);padding-top:.5rem}
+.gt .gi{display:flex;gap:.5rem}.gt input[type=number]{min-height:2.75rem;width:100%;min-width:0;border-radius:.6rem;border:1px solid var(--line2);background:var(--panel2);padding:.3rem .7rem}
+.gt b{font-weight:600}.gt small{display:block;color:var(--ink2)}
+.gt .gm{font-size:.95rem;color:var(--ink2);line-height:1.35}.gt .gm.warn{color:var(--warn)}.gt .gm.bad{color:var(--bad)}.gt .gm.ok{color:var(--ok)}
+.check{display:flex;gap:.55rem;align-items:center;margin-top:.8rem;min-height:2.75rem}.check input,.gm input{width:1.25rem;height:1.25rem;accent-color:var(--volt);flex:none}
+.gm label{display:flex;gap:.5rem;align-items:center;min-height:2.2rem;color:var(--ink)}
+@media(max-width:40rem){.gt .gr{grid-template-columns:1fr 1.2fr}.gt .gm{grid-column:1/-1}}
+
+/* gym TV: sized from the screen, not from the text settings */
+#tv{width:100vw;height:100vh;max-width:none;max-height:none;border:0;border-radius:0;padding:4vh 4vw;background:radial-gradient(70vw 60vh at 85% -10%,#1d290c 0,transparent 70%) var(--bg);overflow:hidden}
+#tv[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:3vh}
+#tv header{display:flex;justify-content:space-between;align-items:flex-end;gap:3vw}
+#tv h2{font:700 min(9vh,8vw)/.95 var(--num);margin:0}#tv header p{color:var(--ink2);font-size:min(3vh,3.4vw);text-align:right}
+.tvg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:2vh 1.4vw;min-height:0}
+.tvc{background:var(--panel);border:1px solid var(--line);border-radius:2vh;padding:2vh 1.6vw;display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:0;overflow:hidden}
+.tvc b{font:600 min(4.6vh,4.4vw)/1.05 var(--num)}.tvc strong{font:700 min(11vh,9vw)/1 var(--num);color:var(--volt)}.tvc strong small{font-size:.42em;color:var(--ink2);margin-left:.15em}
+.tvc p{color:var(--ink2);font-size:min(2.7vh,3vw);line-height:1.25}
+#tv footer{display:flex;justify-content:space-between;align-items:center;color:var(--ink2);font-size:min(2.4vh,3vw)}
+.dots{display:flex;gap:.6vw}.dots i{width:max(3vw,1rem);height:.8vh;border-radius:1vh;background:var(--line2)}.dots i.on{background:var(--volt)}
+.tvg.one{grid-template-columns:1fr}
+@media(max-aspect-ratio:1/1){.tvg{grid-template-columns:1fr 1fr}#tv h2{font-size:9vw}.tvc strong{font-size:min(8vh,13vw)}}
+
 /* dialogs */
 dialog{border:1px solid var(--line2);background:var(--panel);color:var(--ink);border-radius:1.25rem;padding:1.5rem;width:min(34rem,calc(100vw - 1.5rem));max-height:calc(100vh - 1.5rem)}
 dialog::backdrop{background:rgba(3,5,4,.78)}
@@ -503,6 +548,7 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
 /* parent report: light paper, one Letter page */
 #report{width:min(53rem,calc(100vw - 1rem));background:#fff;color:#14181a;padding:0;border:0;color-scheme:light}
 .paper{padding:clamp(1.1rem,3vw,2.2rem);font:400 1rem/1.45 var(--txt)}
+.paper+.paper{border-top:8px solid #e4e9e6}
 .paper header{display:flex;justify-content:space-between;gap:1rem;align-items:flex-end;border-bottom:3px solid #14181a;padding-bottom:.7rem}
 .paper header p{color:#49535a}
 .paper h2{font:700 2.4rem/1 var(--num);margin:0}
@@ -526,7 +572,7 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
   body.printing>*:not(#report){display:none!important}
   body.printing #report{display:block;position:static;width:100%;max-width:none;max-height:none;margin:0;overflow:visible;border-radius:0}
   body.printing #report::backdrop{display:none}
-  .paper{padding:0}.repacts{display:none}
+  .paper+.paper{border:0}.paper{padding:0}.repacts{display:none}.paper+.paper{break-before:page}
   .wins{grid-template-columns:repeat(3,1fr)}.rowx{grid-template-columns:1fr 1fr}
   .focus,.win{-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}
 }
@@ -539,7 +585,9 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
     <div class="brand"><h1>Teamwork Athlete Dashboard</h1><p id="today"></p></div>
     <div class="actions">
       <button class="btn go" id="openTest">Testing day</button>
+      <button class="btn" id="toggleTeam" aria-pressed="false">Team view</button>
       <button class="btn" id="openReport">Parent report</button>
+      <button class="btn" id="openTv">Gym TV</button>
       <button class="btn" id="openData">Data</button>
     </div>
   </header>
@@ -549,16 +597,20 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
     <select id="coach" aria-label="Filter by coach"></select>
   </div>
   <div id="dataNote"></div>
+  <section id="team" hidden></section>
+  <div id="solo">
   <nav class="roster" id="roster" aria-label="Athletes"></nav>
   <div class="main">
     <aside class="card attn" id="attn" aria-label="Needs attention"></aside>
     <main id="profile"></main>
+  </div>
   </div>
   <footer class="foot" id="foot"></footer>
 </div>
 <dialog id="testDlg" aria-labelledby="testTitle"></dialog>
 <dialog id="report" aria-label="Parent report"></dialog>
 <dialog id="dataDlg" aria-labelledby="dataTitle"></dialog>
+<dialog id="tv" aria-label="Gym TV"></dialog>
 <div id="tip" role="status"></div>
 <script>
 'use strict';
@@ -850,7 +902,10 @@ function flags(a) {
   return out;
 }
 const statusOf = fl => fl.some(x => x.sev === 'bad') ? 'bad' : fl.length ? 'warn' : 'ok';
-const STATUS = { ok: 'On track', warn: 'Watch', bad: 'Needs attention' };
+/* "On track" needs evidence. No results, sessions or check-ins in 60 days means we do not know. */
+const hasData = a => Object.keys(TEST_TYPES).some(k => k !== 'splits' && hist(a, k).rows.some(x => daysAgo(x.date) <= 60)) || (a.attendance || []).some(x => daysAgo(x.date) >= 0 && daysAgo(x.date) <= 60) || (a.recovery || []).some(x => daysAgo(x.date) <= 14);
+const statusFor = a => { const x = statusOf(flags(a)); return x === 'ok' && !hasData(a) ? 'none' : x; };
+const STATUS = { none: 'No recent data', ok: 'On track', warn: 'Watch', bad: 'Needs attention' };
 const dot = s => `<span class="st ${s}"><i></i>${STATUS[s]}</span>`;
 
 /* ============================ charts ============================ */
@@ -1070,12 +1125,13 @@ function renderShell() {
 function renderRoster() {
   const list = visible();
   $('#roster').innerHTML = list.length ? list.map(a => { const t = attendance(a);
-    return `<button class="who" data-id="${esc(a.id)}" aria-current="${a.id === current()?.id}"><span class="av" aria-hidden="true">${esc(initials(a))}</span><b>${esc(a.name)}</b><small>${esc(a.sport)}, ${esc(groupsOf(a).join(' + '))}</small><span class="row">${dot(statusOf(flags(a)))}<span>${t.streak} in a row</span></span></button>`; }).join('')
+    return `<button class="who" data-id="${esc(a.id)}" aria-current="${a.id === current()?.id}"><span class="av" aria-hidden="true">${esc(initials(a))}</span><b>${esc(a.name)}</b><small>${esc(a.sport)}, ${esc(groupsOf(a).join(' + '))}</small><span class="row">${dot(statusFor(a))}<span>${t.streak} in a row</span></span></button>`; }).join('')
     : '<p class="empty">No athletes match. Clear the search or pick another group.</p>';
 }
 function renderAttention() {
   const list = visible().map(a => ({ a, fl: flags(a) })).filter(x => x.fl.length).sort((x, y) => (statusOf(y.fl) === 'bad') - (statusOf(x.fl) === 'bad') || y.fl.length - x.fl.length);
-  $('#attn').innerHTML = `<h2>Needs attention</h2><p class="big">${list.length ? `${plural(list.length, 'athlete')} to check today` : 'Everyone is on track today'}</p>` +
+  const blank = visible().filter(a => statusFor(a) === 'none').length;
+  $('#attn').innerHTML = `<h2>Needs attention</h2><p class="big">${list.length ? `${plural(list.length, 'athlete')} to check today` : blank ? 'No flags today' : visible().length ? 'Everyone is on track today' : 'No athletes in this filter'}</p>${blank ? `<p>${plural(blank, 'athlete')} ${blank === 1 ? 'has' : 'have'} no recent data, so we can’t say how they are doing.</p>` : ''}` +
     list.flatMap(({ a, fl }) => fl.slice().sort((x, y) => (y.sev === 'bad') - (x.sev === 'bad')).map(x => `<div class="flag"><div class="hd"><button class="name" data-id="${esc(a.id)}">${esc(a.name)}</button>${dot(x.sev)}</div><p>${esc(x.reason)}</p><p>Next: ${esc(x.next)}</p>${x.key ? `<div class="acts"><button class="btn sm" data-review="accept" data-key="${esc(x.key)}">Accept as real</button><button class="btn sm" data-review="discard" data-key="${esc(x.key)}">Discard</button></div>` : ''}</div>`)).join('');
 }
 function renderProfile() {
@@ -1084,13 +1140,13 @@ function renderProfile() {
   const h40 = hist(a, 'sprint40'), sk = h40.best !== null ? 'sprint40' : 'sprint10', hs = hist(a, sk), hv = hist(a, 'vertical'), sq = squat(a), at = attendance(a), fl = flags(a);
   const kpi = (l, v, u, d) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}${u ? `<small>${u}</small>` : ''}</div><div class="d">${d}</div></div>`;
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${esc(v || 'Not set')}</dd></div>`;
-  $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusOf(fl))}</span></div>
+  $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
     <dl class="facts">${fact('School', a.school)}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
     <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Vertical', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div></section>
     <div class="grid"><div class="col">${speedCard(a)}${sprintCard(a)}${jumpCard(a)}${a.notes ? `<section class="card"><h2>Coach notes</h2><p class="say" style="font:500 1.15rem/1.45 var(--txt)">${esc(a.notes)}</p><p class="key">Staff only. Never printed on the parent report.</p></section>` : ''}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${recoveryCard(a)}${bodyCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
 }
-function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); }
-function pick(id, scroll) { ui.id = id; setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
+function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); renderTeam(); }
+function pick(id, scroll) { ui.id = id; if (!$('#team').hidden) setView(false); setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
 function setHash(id) { try { window.history.replaceState(null, '', '#' + encodeURIComponent(id)); } catch {} }
 
 /* ============================ testing day ============================ */
@@ -1098,13 +1154,13 @@ let draft = null;
 function openTest() {
   const a = current(); if (!a) return;
   const order = ['splits', ...Object.keys(TEST_TYPES).filter(k => !['splits'].includes(k))];
-  $('#testDlg').innerHTML = `<form id="testForm" novalidate><h2 id="testTitle">Testing day</h2><p style="color:var(--ink2)">Every result is checked against history before it saves.</p>
+  $('#testDlg').innerHTML = `<form id="testForm" novalidate><h2 id="testTitle">Testing day</h2><p style="color:var(--ink2)">Every result is checked against history before it saves.</p><button class="btn sm" type="button" id="toGroup" style="margin-top:.8rem">Enter a whole group</button>
     <div class="field"><label for="tA">Athlete</label><select id="tA">${ROSTER.map(x => `<option value="${esc(x.id)}"${x.id === a.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
     <div class="two"><div class="field"><label for="tT">Test</label><select id="tT">${order.map(k => `<option value="${k}">${TEST_TYPES[k].name}</option>`).join('')}</select></div>
     <div class="field"><label for="tD">Date</label><input id="tD" type="date" max="${TODAY()}" value="${TODAY()}"></div></div>
     <div id="tF"></div><div id="tV" aria-live="polite"></div>
     <div class="dlgacts" id="tB"></div></form>`;
-  $('#tT').value = 'sprint40'; testFields(); $('#testDlg').showModal();
+  $('#testDlg').classList.remove('wideDlg'); $('#tT').value = 'sprint40'; testFields(); if (!$('#testDlg').open) $('#testDlg').showModal();
 }
 const checkBtn = '<button class="btn go" type="submit">Check result</button><button class="btn" type="button" data-close>Close</button>';
 function testFields() {
@@ -1121,22 +1177,31 @@ function testFields() {
   $('#tF').innerHTML = html; $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; draft = null;
 }
 const readNum = id => { const v = $(id)?.value.trim(); return v ? Number(v) : NaN; };
-function checkResult() {
-  const a = ROSTER.find(x => x.id === $('#tA').value), test = $('#tT').value, T = TEST_TYPES[test], date = $('#tD').value, warn = [], lines = [];
-  const stop = m => { draft = null; $('#tV').innerHTML = `<div class="verdict stop"><b>Fix this first</b>${m}</div>`; $('#tB').innerHTML = checkBtn; };
+/* One check used by the single form and the group sheet.
+   Returns { stop } when it cannot be saved, or { row, warn, lines, outlier }.             */
+function checkEntry(a, test, date, input) {
+  const T = TEST_TYPES[test], warn = [], lines = [], stop = m => ({ stop: m });
   if (!validDate(date) || daysAgo(date) < 0) return stop('Pick today or an earlier date.');
-  let row, checks;
-  if (T.kind === 'lift') { row = { weight: readNum('#tW'), reps: readNum('#tR') }; if (!(row.weight > 0) || !Number.isInteger(row.reps) || row.reps < 1 || row.reps > 30) return stop('Enter a weight and 1 to 30 whole reps.');
-    checks = [[test, epley(row.weight, row.reps)]]; lines.push(row.reps === 1 ? `Max: ${row.weight} lb` : `Estimated max: ${row.weight} × (1 + ${row.reps} ÷ 30) = ${f(checks[0][1], 1)} lb`); }
-  else if (T.kind === 'splits') { row = { t10: readNum('#t10'), t25: readNum('#t25'), timing: $('#tTime').value, start: $('#tStart').value }; const same = $('#tSame').value;
+  let row, checks, outlier = false, best = false;
+  if (T.kind === 'lift') {
+    row = { weight: input.weight, reps: input.reps };
+    if (!(row.weight > 0) || !Number.isInteger(row.reps) || row.reps < 1 || row.reps > 30) return stop('Enter a weight and 1 to 30 whole reps.');
+    checks = [[test, epley(row.weight, row.reps)]];
+    lines.push(row.reps === 1 ? `Max: ${row.weight} lb` : `Estimated max: ${row.weight} × (1 + ${row.reps} ÷ 30) = ${f(checks[0][1], 1)} lb`);
+  } else if (T.kind === 'splits') {
+    row = { t10: input.t10, t25: input.t25, timing: input.timing, start: input.start };
     if (!(row.t10 > 0) || !(row.t25 > 0)) return stop('Both splits are required, from the same run.');
-    if (!same) return stop('Say whether both splits came from the same run and the same start.');
+    if (!input.same) return stop('Say whether both splits came from the same run and the same start.');
     if (row.t25 <= row.t10) return stop('The 25 has to be slower than the 10.');
-    row.run10 = 'A'; row.run25 = same === 'yes' ? 'A' : 'B';
-    const e = estimate(row, a.age); if (e.ok) lines.push(`Estimated 40: ${f(e.t40, 2)} s ± ${f(CONFIG.sprint.plusMinus, 2)}`, ...e.notes); else warn.push('Needs coach review: ' + e.reasons.join(' '));
-    checks = [['sprint10', row.t10], ['sprint25', row.t25]]; }
-  else { row = { value: readNum('#tVal') }; if (!isN(row.value) || (T.better !== 'zero' && row.value <= 0)) return stop('Enter a number.'); checks = [[test, row.value]]; }
-  let outlier = false;
+    row.run10 = 'A'; row.run25 = input.same === 'yes' ? 'A' : 'B';
+    const e = estimate(row, a.age);
+    if (e.ok) lines.push(`Estimated 40: ${f(e.t40, 2)} s ± ${f(CONFIG.sprint.plusMinus, 2)}`, ...e.notes); else warn.push('Needs coach review: ' + e.reasons.join(' '));
+    checks = [['sprint10', row.t10], ['sprint25', row.t25]];
+  } else {
+    row = { value: input.value };
+    if (!isN(row.value) || (T.better !== 'zero' && row.value <= 0)) return stop('Enter a number.');
+    checks = [[test, row.value]];
+  }
   for (const [t, v] of checks) {
     const C = TEST_TYPES[t], h = hist(a, t);
     if (C.range && (v < C.range[0] || v > C.range[1])) { outlier = true; warn.push(`${f(v, C.dec)} is outside the believable range for ${C.name.toLowerCase()} (${C.range.join(' to ')}).`); }
@@ -1144,13 +1209,20 @@ function checkResult() {
       const p = pctBetter(t, v, h.best), lo = C.better === 'low';
       if (p > CONFIG.outlierPct) { outlier = true; warn.push(`${C.name}: ${f(v, C.dec)} is ${f(p, 1)}% better than the best of ${f(h.best, C.dec)}. (${lo ? `${f(h.best, C.dec)} − ${f(v, C.dec)}` : `${f(v, C.dec)} − ${f(h.best, C.dec)}`}) ÷ ${f(h.best, C.dec)} = ${f(p, 1)}%.`); }
       else if (p < -25) warn.push(`${C.name}: ${f(v, C.dec)} is ${f(-p)}% worse than the best of ${f(h.best, C.dec)}. Check for a typo.`);
-      else lines.push(p > 0 ? `New best. ${f(p, 1)}% better than ${f(h.best, C.dec)}.` : `Best on file stays ${f(h.best, C.dec)}.`);
+      else { if (p > 0) best = true; lines.push(p > 0 ? `New best. ${f(p, 1)}% better than ${f(h.best, C.dec)}.` : `Best on file stays ${f(h.best, C.dec)}.`); }
     } else if (C.better !== 'zero') lines.push(`${C.name}: first result. This sets the baseline.`);
   }
-  draft = { athleteId: a.id, test, row: { test, date, ...row } };
+  return { row: { test, date, ...row }, warn, lines, outlier, best };
+}
+function checkResult() {
+  const a = ROSTER.find(x => x.id === $('#tA').value), test = $('#tT').value;
+  const c = checkEntry(a, test, $('#tD').value, { value: readNum('#tVal'), weight: readNum('#tW'), reps: readNum('#tR'), t10: readNum('#t10'), t25: readNum('#t25'), same: $('#tSame')?.value, timing: $('#tTime')?.value, start: $('#tStart')?.value });
+  if (c.stop) { draft = null; $('#tV').innerHTML = `<div class="verdict stop"><b>Fix this first</b>${c.stop}</div>`; $('#tB').innerHTML = checkBtn; return; }
+  const { warn, lines, outlier } = c;
+  draft = { athleteId: a.id, test, row: c.row, outlier };
   $('#tV').innerHTML = `<div class="verdict ${warn.length ? 'stop' : 'fine'}" id="verdict"><b>${warn.length ? (outlier ? 'That looks too good. Check it.' : 'Check this before saving.') : `Save this for ${esc(first(a))}?`}</b>${[...warn, ...lines].map(x => `<p>${esc(x)}</p>`).join('')}</div>`;
   $('#tB').innerHTML = (warn.length ? `<button class="btn go" type="button" data-save="hold">${outlier ? 'Save for coach review' : 'Save anyway'}</button>${outlier ? '<button class="btn" type="button" data-save="verified">I checked it, count it</button>' : ''}` : '<button class="btn go" type="button" data-save="ok">Save result</button>') + '<button class="btn" type="button" data-edit>Change it</button>';
-  draft.outlier = outlier; $('#tB button').focus();
+  $('#tB button').focus();
 }
 function saveResult(mode) {
   if (!draft) return;
@@ -1162,6 +1234,131 @@ function saveResult(mode) {
   loadRoster(); ui.id = id; renderAll(); testFields();
   $('#tV').innerHTML = `<div class="verdict ${ok ? 'fine' : 'stop'}"><b>${ok ? (held ? 'Held for review' : 'Saved') : 'Not saved'}</b>${ok ? (held ? 'It is in the attention panel. It will not change any card until a coach accepts it.' : 'Cards and charts are updated. Add another or close.') : 'This browser is blocking storage. Try a normal, not private, window.'}</div>`;
 }
+
+/* ============================ group testing ============================
+   One test, everyone in the current filter. Each row is checked as you type.
+   Outliers are held for review unless the coach ticks "I checked it".        */
+const GROUP_TESTS = () => ['splits', ...Object.keys(TEST_TYPES).filter(k => k !== 'splits')];
+function openGroup(test = 'vertical', date = TODAY()) {
+  const d = $('#testDlg'), T = TEST_TYPES[test], list = visible(), num = (k, l, a) => `<input type="number" inputmode="decimal" step="any" data-k="${k}" aria-label="${esc(a.name)}, ${l}" placeholder="${l}">`;
+  const cols = a => T.kind === 'lift' ? num('weight', 'lb', a) + num('reps', 'reps', a) : T.kind === 'splits' ? num('t10', '10 yd', a) + num('t25', '25 yd', a) : num('value', T.unit === 'in' ? 'inches' : T.unit === 's' ? 'seconds' : T.unit || 'result', a);
+  d.classList.add('wideDlg');
+  d.innerHTML = `<h2 id="testTitle">Group testing</h2><p style="color:var(--ink2)">${plural(list.length, 'athlete')} in the current filter. Leave blanks for anyone who did not test.</p>
+    <div class="two"><div class="field"><label for="gT">Test</label><select id="gT">${GROUP_TESTS().map(k => `<option value="${k}"${k === test ? ' selected' : ''}>${TEST_TYPES[k].name}</option>`).join('')}</select></div>
+    <div class="field"><label for="gD">Date</label><input id="gD" type="date" max="${TODAY()}" value="${esc(date)}"></div></div>
+    ${T.kind === 'splits' ? `<label class="check"><input type="checkbox" id="gSame">Both splits in each row are from one run and one start</label><label class="check" style="margin-top:0"><input type="checkbox" id="gGate" checked>Electronic gates</label>
+      <div class="field"><label for="gStart">Start</label><select id="gStart"><option>2-point</option><option>3-point</option></select></div>` : ''}
+    <div class="gt" id="gRows">${list.map(a => { const b = T.kind === 'splits' ? ['sprint10', 'sprint25'].map(t => f(hist(a, t).best, 2)).join(' / ') : f(hist(a, test).best, T.dec);
+      return `<div class="gr" data-a="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${T.better === 'zero' ? 'Minus = more on the right' : 'Best ' + b}</small></div><div class="gi">${cols(a)}</div><div class="gm" aria-live="polite"></div></div>`; }).join('') || '<p class="empty">No athletes in this filter.</p>'}</div>
+    <div id="gV" aria-live="polite"></div><div class="dlgacts" id="gB"><button class="btn go" type="button" id="gReview">Review results</button><button class="btn" type="button" id="toSingle">One athlete</button><button class="btn" type="button" data-close>Close</button></div>`;
+  if (!d.open) d.showModal();
+}
+function groupRow(el) {                              // null when the row is blank
+  const inputs = [...el.querySelectorAll('.gi input')], filled = inputs.filter(i => i.value.trim() !== '' || i.validity.badInput);
+  if (!filled.length) return null;
+  const a = ROSTER.find(x => x.id === el.dataset.a), v = Object.fromEntries(inputs.map(i => [i.dataset.k, i.value.trim() === '' ? NaN : Number(i.value)]));
+  const c = checkEntry(a, $('#gT').value, $('#gD').value, { ...v, same: $('#gSame')?.checked ? 'yes' : '', timing: $('#gGate')?.checked ? 'electronic' : 'hand', start: $('#gStart')?.value });
+  return { a, c, half: filled.length < inputs.length };
+}
+function groupMark(el) {
+  const m = el.querySelector('.gm'), r = groupRow(el);
+  if (!r) { m.className = 'gm'; m.innerHTML = ''; return; }
+  if (r.half) { m.className = 'gm'; m.textContent = 'Keep going'; return; }
+  const { c } = r;
+  m.className = 'gm ' + (c.stop ? 'bad' : c.outlier || c.warn.length ? 'warn' : c.best ? 'ok' : '');
+  m.innerHTML = c.stop ? esc(c.stop) : esc([...c.warn, ...c.lines].at(c.warn.length ? 0 : -1)) + (c.outlier ? '<label><input type="checkbox" class="sure">I checked it, count it</label>' : '');
+}
+const unreview = () => { if ($('#gSave')) { $('#gV').innerHTML = ''; $('#gB').innerHTML = '<button class="btn go" type="button" id="gReview">Review results</button><button class="btn" type="button" data-close>Close</button>'; } };
+function groupResults() { return [...document.querySelectorAll('#gRows .gr')].map(el => { const r = groupRow(el); return r && { ...r, sure: !!el.querySelector('.sure')?.checked }; }).filter(Boolean); }
+function reviewGroup() {
+  const all = groupResults(), bad = all.filter(r => r.half || r.c.stop), held = all.filter(r => !r.half && r.c.outlier && !r.sure), say = (cls, b, t) => $('#gV').innerHTML = `<div class="verdict ${cls}" id="gVerdict"><b>${b}</b>${t}</div>`;
+  if (!all.length) return say('stop', 'Nothing entered yet', 'Type a result next to at least one athlete.');
+  if (bad.length) return say('stop', `${plural(bad.length, 'row')} to fix first`, bad.map(r => `<p>${esc(r.a.name)}: ${esc(r.c.stop || 'Fill in both boxes.')}</p>`).join(''));
+  const n = all.length - held.length, bests = all.filter(r => r.c.best && !held.includes(r));
+  say(held.length ? 'stop' : 'fine', `Save ${plural(all.length, 'result')}?`, `<p>${n} will count now${bests.length ? `, with ${plural(bests.length, 'new best')}: ${esc(bests.map(r => first(r.a)).join(', '))}` : ''}.</p>${held.length ? `<p>${held.length} will be held for review: ${esc(held.map(r => r.a.name).join(', '))}.</p>` : ''}`);
+  $('#gB').innerHTML = `<button class="btn go" type="button" id="gSave">Save ${plural(all.length, 'result')}</button><button class="btn" type="button" id="gBack">Keep editing</button>`;
+  $('#gSave').focus();
+}
+function saveGroup() {
+  const all = groupResults(), stored = store.get('results', {});
+  if (all.some(r => r.half || r.c.stop)) return reviewGroup();
+  for (const { a, c, sure } of all) (stored[a.id] ||= []).push({ ...c.row, ...(c.outlier && !sure ? { hold: true } : c.warn.length && !c.outlier ? {} : { verified: true }) });
+  const ok = store.set('results', stored), test = $('#gT').value, date = $('#gD').value;
+  loadRoster(); renderAll(); openGroup(test, date);
+  $('#gV').innerHTML = `<div class="verdict ${ok ? 'fine' : 'stop'}"><b>${ok ? `Saved ${plural(all.length, 'result')}` : 'Not saved'}</b>${ok ? 'Pick the next test or close.' : 'This browser is blocking storage. Try a normal, not private, window.'}</div>`;
+}
+
+/* ============================ team view ============================ */
+const team = { test: 'vertical', by: 'change', sort: 'name', dir: 1 };
+const shortName = a => { const p = a.name.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p.at(-1)[0]}.` : p[0]; };
+const boardTests = () => CONFIG.boardTests.filter(k => TEST_TYPES[k]);
+const show = (k, v) => `${f(v, TEST_TYPES[k].dec)}${isLift(k) ? ' lb' : TEST_TYPES[k].unit ? ' ' + TEST_TYPES[k].unit : ''}`;
+/* A new best = an accepted result that beat every earlier one. The first result is a baseline, not a best. */
+function newBests(list, days = 30) {
+  return list.flatMap(a => boardTests().map(k => {
+    const h = hist(a, k), i = h.rows.indexOf(h.bestRow);
+    if (i < 1 || daysAgo(h.bestRow.date) > days) return null;
+    const old = h.rows.slice(0, i).map(r => r.v), prev = TEST_TYPES[k].better === 'low' ? Math.min(...old) : Math.max(...old), up = Math.abs(h.best - prev);
+    return Number(up.toFixed(TEST_TYPES[k].dec)) > 0 ? { a, k, v: h.best, prev, up, pct: up / prev * 100, date: h.bestRow.date } : null;
+  })).filter(Boolean).sort((x, y) => y.pct - x.pct);
+}
+function ranked(list, k, by) {
+  return list.map(a => { const h = hist(a, k); return h.best === null ? null : { a, v: h.best, up: gain(k, h), base: h.base, pct: gain(k, h) / h.base.v * 100 }; })
+    .filter(x => x && (by === 'best' || x.up > 0)).sort((x, y) => by === 'best' ? (TEST_TYPES[k].better === 'low' ? x.v - y.v : y.v - x.v) : y.pct - x.pct);
+}
+function groupAttendance(list) {
+  let done = 0, total = 0;
+  for (const a of list) for (const s of a.attendance) { const d = daysAgo(s.date); if (d < 0 || d >= 30) continue; if (s.status === 'attended') { done++; total++; } else if (s.status === 'missed') total++; }
+  return { done, total, rate: total ? done / total * 100 : null };
+}
+const COLS = () => [['name', 'Athlete'], ['status', 'Status'], ['att', 'Attendance'], ['streak', 'Streak'], ...boardTests().filter(k => visible().some(a => hist(a, k).best !== null)).map(k => [k, TEST_TYPES[k].name]), ['ratio', 'Squat x BW']];
+function cellValue(a, c) {
+  if (c === 'name') return a.name; if (c === 'status') return { bad: 0, warn: 1, none: 2, ok: 3 }[statusFor(a)];
+  if (c === 'att') return attendance(a).rate; if (c === 'streak') return attendance(a).streak; if (c === 'ratio') return squat(a)?.ratio ?? null;
+  return hist(a, c).best;
+}
+function renderTeam() {
+  const el = $('#team'), list = visible();
+  if (el.hidden) return;
+  if (!list.length) { el.innerHTML = '<p class="empty">No athletes match. Clear the search or pick another group.</p>'; return; }
+  const tests = boardTests().filter(k => list.some(a => hist(a, k).best !== null)); if (!tests.includes(team.test)) team.test = tests[0];
+  const nb = newBests(list), at = groupAttendance(list), need = list.filter(a => flags(a).length).length, blank = list.filter(a => statusFor(a) === 'none').length, who = new Set(nb.map(x => x.a.id)).size;
+  const kpi = (l, v, u, d) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}${u ? `<small>${u}</small>` : ''}</div><div class="d">${d}</div></div>`;
+  const rk = team.test ? ranked(list, team.test, team.by) : [], top = rk.length ? Math.max(...rk.map(x => team.by === 'best' ? x.v : x.pct)) : 1, T = TEST_TYPES[team.test];
+  const cols = COLS(), rows = list.map(a => ({ a, v: cellValue(a, team.sort) })).sort((x, y) => x.v === null ? 1 : y.v === null ? -1 : (typeof x.v === 'string' ? x.v.localeCompare(y.v) : x.v - y.v) * team.dir);
+  const cell = (a, c) => { const v = cellValue(a, c); return c === 'name' ? `<button data-id="${esc(a.id)}">${esc(a.name)}</button>` : c === 'status' ? dot(statusFor(a)) : v === null ? '–' : c === 'att' ? f(v) + '%' : c === 'streak' ? v : c === 'ratio' ? f(v, 2) + 'x' : show(c, v); };
+  el.innerHTML = `<section class="card"><h2>${ui.group === 'All' ? 'Whole gym' : esc(ui.group)}${ui.coach === 'All' ? '' : `, Coach ${esc(ui.coach)}`}</h2><p class="say">${nb.length ? `${plural(nb.length, 'new best')} in the last 30 days, from ${who} of ${plural(list.length, 'athlete')}.` : 'No new bests in the last 30 days. Time to test.'}</p>
+      <div class="kpis" style="margin-top:1rem">${kpi('Athletes', list.length, '', 'in this view')}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} sessions, 30 days` : 'No sessions yet')}${kpi('New bests', nb.length, '', 'last 30 days')}${kpi('To check', need, '', need ? `${need === 1 ? 'athlete has' : 'athletes have'} a flag` : blank ? `${blank} with no recent data` : 'all on track')}</div></section>
+    <div class="teamgrid"><section class="card"><h2>New bests</h2><p class="say">${nb.length ? `${esc(first(nb[0].a))} made the biggest jump: ${f(nb[0].pct, 1)}%.` : 'Nothing new yet.'}</p><ol class="rank">${nb.slice(0, 10).map((x, i) => `<li><span class="n">${i + 1}</span><button data-id="${esc(x.a.id)}">${esc(x.a.name)}</button><span class="v">${show(x.k, x.v)}</span><p>${TEST_TYPES[x.k].name}${isLift(x.k) ? ', est. max' : ''}, was ${show(x.k, x.prev)}. ${nice(x.date)}.</p></li>`).join('')}</ol>${nb.length > 10 ? `<p class="key">Top 10 of ${nb.length}, by percent.</p>` : ''}</section>
+    <section class="card"><h2>Rankings</h2><div class="pickrow"${tests.length ? '' : ' hidden'}><select id="rkTest" aria-label="Test">${tests.map(k => `<option value="${k}"${k === team.test ? ' selected' : ''}>${TEST_TYPES[k].name}</option>`).join('')}</select><select id="rkBy" aria-label="Rank by"><option value="change"${team.by === 'change' ? ' selected' : ''}>Most improved</option><option value="best"${team.by === 'best' ? ' selected' : ''}>Best result</option></select></div>
+      <ol class="rank">${rk.slice(0, 10).map((x, i) => `<li><span class="n">${i + 1}</span><button data-id="${esc(x.a.id)}">${esc(x.a.name)}</button><span class="v">${team.by === 'best' ? show(team.test, x.v) : '+' + f(x.pct, 1) + '%'}</span><p>${team.by === 'best' ? `Age ${x.a.age}, ${esc(x.a.sport)}` : `${show(team.test, x.base.v)} to ${show(team.test, x.v)} since ${nice(x.base.date)}`}</p>${team.by === 'best' && T.better === 'low' ? '' : `<div class="bar"><i style="width:${f((team.by === 'best' ? x.v : x.pct) / top * 100, 1)}%"></i></div>`}</li>`).join('') || '<li><span></span><span>No one has two results yet.</span></li>'}</ol>
+      <p class="key">${team.by === 'best' ? 'Raw results. Ages and sexes are mixed unless you filter.' : 'Percent better than each athlete’s own first result, so a middle schooler can lead. Newer and younger athletes often improve fastest.'}</p></section></div>
+    <section class="card wide"><h2>Everyone</h2><p class="more">Tap a heading to sort. Tap a name to open the profile. Lifts are estimated maxes.</p><div class="tablewrap"><table class="big-table"><thead><tr>${cols.map(([k, l]) => `<th${team.sort === k ? ` aria-sort="${team.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}">${l}${team.sort === k ? (team.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(({ a }) => `<tr>${cols.map(([k]) => `<td>${cell(a, k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+}
+function setView(on) { $('#team').hidden = !on; $('#solo').hidden = on; $('#toggleTeam').setAttribute('aria-pressed', on); $('#toggleTeam').textContent = on ? 'Athlete view' : 'Team view'; renderTeam(); }
+
+/* ============================ gym TV ============================
+   Safe for a public screen: first name and last initial, wins only.
+   No flags, weight, recovery, missed sessions, notes or held results. */
+let tvTimer = null, tvAt = 0;
+function tvSlides() {
+  const list = visible(), out = [], tile = (n, big, unit, sub) => `<div class="tvc"><b>${esc(n)}</b><strong>${big}${unit ? `<small>${unit}</small>` : ''}</strong><p>${esc(sub)}</p></div>`, chunk = (t, sub, cards) => { for (let i = 0; i < cards.length; i += 6) out.push({ t, sub, cards: cards.slice(i, i + 6) }); };
+  const u = k => isLift(k) ? 'lb' : TEST_TYPES[k].unit, label = k => (isLift(k) ? 'Est. max, ' + TEST_TYPES[k].name.toLowerCase() : TEST_TYPES[k].name), onePer = l => l.filter((x, i) => l.findIndex(y => y.a.id === x.a.id) === i);
+  chunk('New bests', 'Last 30 days', onePer(newBests(list)).slice(0, 12).map(x => tile(shortName(x.a), f(x.v, TEST_TYPES[x.k].dec), u(x.k), `${label(x.k)}, was ${f(x.prev, TEST_TYPES[x.k].dec)}`)));
+  for (const k of boardTests()) { const r = ranked(list, k, 'change').slice(0, 6); if (r.length >= 3) out.push({ t: 'Most improved', sub: label(k), cards: r.map(x => tile(shortName(x.a), '+' + f(x.pct, 1), '%', `${f(x.base.v, TEST_TYPES[k].dec)} to ${show(k, x.v)}`)) }); }
+  const st = list.map(a => ({ a, n: attendance(a).streak })).filter(x => x.n >= 3).sort((x, y) => y.n - x.n).slice(0, 6);
+  if (st.length) out.push({ t: 'On a streak', sub: 'Sessions in a row', cards: st.map(x => tile(shortName(x.a), x.n, 'in a row', x.a.sport)) });
+  const nx = list.filter(a => a.nextTest && daysAgo(a.nextTest) <= 0 && daysAgo(a.nextTest) >= -14).sort((x, y) => x.nextTest < y.nextTest ? -1 : 1).slice(0, 6);
+  if (nx.length) out.push({ t: 'Testing soon', sub: 'Next two weeks', cards: nx.map(a => tile(shortName(a), nice(a.nextTest), '', a.phase || a.sport)) });
+  return out.length ? out : [{ t: 'Teamwork', sub: '', cards: [tile('First tests coming up', 'Get ready', '', 'New bests will show up here')] }];
+}
+function tvDraw() {
+  const s = tvSlides(), x = s[tvAt % s.length];
+  $('#tv').innerHTML = `<header><h2>${x.t}</h2><p>${esc(x.sub)}<br>${ui.group === 'All' ? 'Teamwork' : 'Teamwork ' + esc(ui.group)}</p></header><div class="tvg${x.cards.length === 1 ? ' one' : ''}">${x.cards.join('')}</div><footer><div class="dots">${s.map((_, i) => `<i class="${i === tvAt % s.length ? 'on' : ''}"></i>`).join('')}</div><span>${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></footer>`;
+}
+function tvStep(n) { tvAt = (tvAt + n + tvSlides().length) % tvSlides().length; tvDraw(); clearInterval(tvTimer); tvTimer = setInterval(() => { tvAt++; tvDraw(); }, CONFIG.tvSeconds * 1000); }
+function openTv() { tvAt = 0; $('#tv').showModal(); tvStep(0); document.documentElement.requestFullscreen?.().catch(() => {}); }
+function closeTv() { clearInterval(tvTimer); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); }
 
 /* ============================ parent report ============================ */
 function reportData(a) {
@@ -1189,17 +1386,21 @@ function reportData(a) {
   else focus = ['Setting a starting point', `We will test ${n} and set the first goals together.`];
   return { wins: wins.sort((x, y) => x.rank - y.rank).slice(0, 3), focus, at };
 }
-function openReport() {
-  const a = current(); if (!a) return;
+function paper(a) {
   const d = reportData(a);
-  $('#report').innerHTML = `<article class="paper"><header><div><p>Teamwork progress report</p><h2>${esc(a.name)}</h2></div><p style="text-align:right">${nice(TODAY(), 1)}<br>Coach ${esc(a.coach || 'Teamwork')}</p></header>
+  return `<article class="paper"><header><div><p>Teamwork progress report</p><h2>${esc(a.name)}</h2></div><p style="text-align:right">${nice(TODAY(), 1)}<br>Coach ${esc(a.coach || 'Teamwork')}</p></header>
     <h3>${d.wins.length === 3 ? 'Three wins' : 'Wins'}</h3><div class="wins">${d.wins.map(w => `<div class="win"><strong>${w.big}</strong><p>${w.text}</p><p>${w.why}</p></div>`).join('') || '<p>First tests are coming up. Wins will show here after that.</p>'}</div>
     <h3>One focus area: ${d.focus[0].toLowerCase()}</h3><div class="focus">${d.focus[1]}</div>
     <div class="rowx"><div><h3>Attendance</h3><p>${d.at.total ? `${d.at.done} of ${d.at.total} training days ${d.at.label}.${d.at.owed ? ` ${plural(d.at.owed, 'makeup session')} available.` : ' Nothing to make up.'}` : 'No sessions on record yet.'}</p></div><div><h3>Next testing date</h3><p>${a.nextTest && daysAgo(a.nextTest) <= 0 ? new Date(a.nextTest + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '. Good sleep and a normal breakfast is all the prep needed.' : 'To be scheduled. We will let you know.'}</p></div></div>
     ${a.parentNote ? `<h3>From the coach</h3><p>${esc(a.parentNote)}</p>` : ''}
-    <p class="end">Questions? Ask Coach ${esc(a.coach || 'at the front desk')} any time. Lift numbers are estimates from sets of several reps, not max attempts.</p></article>
-    <div class="repacts"><button class="btn go" id="printBtn">Print or save PDF</button><button class="btn" data-close>Close</button></div>`;
-  $('#report').showModal(); $('#report').scrollTop = 0;
+    <p class="end">Questions? Ask Coach ${esc(a.coach || 'at the front desk')} any time. Lift numbers are estimates from sets of several reps, not max attempts.</p></article>`;
+}
+function openReport(all) {
+  const list = all === true ? visible() : [current()].filter(Boolean); if (!list.length) return;
+  const n = visible().length;
+  $('#report').innerHTML = list.map(paper).join('') + `<div class="repacts"><button class="btn go" id="printBtn">${list.length > 1 ? `Print ${list.length} reports` : 'Print or save PDF'}</button>${list.length === 1 && n > 1 ? `<button class="btn" id="allReports">All ${n} in this filter</button>` : ''}<button class="btn" data-close>Close</button></div>`;
+  if (!$('#report').open) $('#report').showModal();
+  $('#report').scrollTop = 0;
 }
 addEventListener('beforeprint', () => document.body.classList.toggle('printing', $('#report').open));
 addEventListener('afterprint', () => document.body.classList.remove('printing'));
@@ -1244,6 +1445,9 @@ document.addEventListener('click', e => {
   else if (b.dataset.save) saveResult(b.dataset.save);
   else if ('edit' in b.dataset) { $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; $('#tF input')?.focus(); }
   else if ('close' in b.dataset) b.closest('dialog').close();
+  else if (b.dataset.sort) { team.dir = team.sort === b.dataset.sort ? -team.dir : ['name', 'status', 'sprint40', 'sprint10'].includes(b.dataset.sort) ? 1 : -1; team.sort = b.dataset.sort; renderTeam(); $(`[data-sort="${team.sort}"]`).focus(); }
+  else if (b.id === 'toggleTeam') setView($('#team').hidden); else if (b.id === 'openTv') openTv(); else if (b.id === 'allReports') openReport(true);
+  else if (b.id === 'toGroup') openGroup(); else if (b.id === 'toSingle') openTest(); else if (b.id === 'gReview') reviewGroup(); else if (b.id === 'gSave') saveGroup(); else if (b.id === 'gBack') unreview();
   else if (b.id === 'openTest') openTest(); else if (b.id === 'openReport') openReport(); else if (b.id === 'openData') openData();
   else if (b.id === 'printBtn') window.print();
   else if (b.id === 'dlCsv') download(`teamwork-results-${TODAY()}.csv`, resultsCsv(), 'text/csv');
@@ -1254,8 +1458,17 @@ document.addEventListener('click', e => {
 function afterFilter() { const v = visible(); if (v.length && !v.some(a => a.id === current()?.id)) ui.id = v[0].id; renderAll(); }
 $('#q').addEventListener('input', e => { ui.q = e.target.value; afterFilter(); });
 $('#coach').addEventListener('change', e => { ui.coach = e.target.value; afterFilter(); });
-document.addEventListener('change', e => { if (e.target.id === 'tT' || e.target.id === 'tA') testFields(); if (e.target.id === 'rosterFile' && e.target.files[0]) loadFile(e.target.files[0]); });
+document.addEventListener('change', e => { if (e.target.id === 'tT' || e.target.id === 'tA') testFields(); if (e.target.id === 'gT') openGroup(e.target.value, $('#gD').value);
+  if (e.target.id === 'rkTest' || e.target.id === 'rkBy') { const id = e.target.id; team[id === 'rkTest' ? 'test' : 'by'] = e.target.value; renderTeam(); $('#' + id).focus(); }
+  if (['gSame', 'gGate', 'gStart', 'gD'].includes(e.target.id)) { unreview(); document.querySelectorAll('#gRows .gr').forEach(groupMark); }
+  if (e.target.classList.contains('sure')) unreview();
+  if (e.target.id === 'rosterFile' && e.target.files[0]) loadFile(e.target.files[0]); });
 document.addEventListener('input', e => { if (e.target.closest?.('#tF') || e.target.id === 'tD') { draft = null; $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; } });
+document.addEventListener('input', e => { if (e.target.closest?.('.gi')) { unreview(); groupMark(e.target.closest('.gr')); } });
+$('#tv').addEventListener('close', closeTv);
+$('#tv').addEventListener('click', e => tvStep(e.clientX < innerWidth / 3 ? -1 : 1));
+document.addEventListener('keydown', e => { if ($('#tv').open && ['ArrowRight', 'ArrowLeft', ' '].includes(e.key)) { e.preventDefault(); tvStep(e.key === 'ArrowLeft' ? -1 : 1); } });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('#tv').open) $('#tv').close(); });
 document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } });
 const tip = $('#tip');
 function showTip(e) { const t = e.target.closest?.('[data-tip]'); if (!t) return tip.classList.remove('on'); tip.textContent = t.dataset.tip; const r = t.getBoundingClientRect(), w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(6, r.top - tip.offsetHeight - 6) + 'px'; tip.classList.add('on'); }

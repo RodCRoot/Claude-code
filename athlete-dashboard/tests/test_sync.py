@@ -84,6 +84,20 @@ class SyncTest(unittest.TestCase):
         self.w("teamwork-results.csv", ts.RESULT_COLS, [R(athlete_id="pat-sample", athlete="Pat Sample", date=iso(2), test="sprint40", value=4.26, review="discard")])
         self.assertEqual([x["value"] for x in self.run_sync("--no-hawkin")["pat-sample"]["tests"]["sprint40"]], [4.71])
 
+    def test_roster_from_zenplanner(self):
+        c = ["First Name", "Last Name", "Birth Date", "Status", "Medications", "Primary Instructor", "Signup Date", "Signed Documents", "Groups", "Bar Code"]
+        by = lambda years: (ts.today() - timedelta(days=int(years * 365.25))).strftime("%m/%d/%Y")
+        P = lambda *v: dict(zip(c, v))
+        self.w("people.csv", c, [P("Pat", "Sample", by(17.2), "Member", "secret", "", "01/05/2026", "Waiver", "", "101"), P("Nova", "Madeup", by(13.5), "Member", "secret", "Seth Coach", "02/01/2026", "Waiver", "Soccer; All Girls", "201"),
+            P("Grown", "Up", by(45), "Member", "", "", "", "", "", "202"), P("Old", "Friend", by(18), "Alumni", "", "", "", "", "", "203"), P("Twin", "Name", by(15), "Member", "", "", "", "", "", "204"), P("Twin", "Name", by(16), "Member", "", "", "", "", "", "205")])
+        a = self.run_sync("--no-hawkin"); self.assertEqual(len(a), 3); self.assertTrue(any("--add-members" in x["what to do"] for x in self.reviews()))
+        a = self.run_sync("--no-hawkin", "--add-members"); self.assertEqual(set(a), {"pat-sample", "jo-demo", "joan-demo", "nova-madeup"}); n = a["nova-madeup"]
+        self.assertEqual((n["age"], n["sex"], n["sport"], n["coach"], n["group"], n["membership"]["waiver"]), (13, "F", "Soccer", "Seth", ["Middle School", "All Girls"], "signed"))
+        self.assertEqual(a["pat-sample"]["memberSince"], "2026-01-05"); self.assertEqual(a["pat-sample"]["goals"], {"sprint40": 4.6})
+        before = (self.d / "athletes.csv").read_text(); self.run_sync("--no-hawkin", "--add-members"); self.assertEqual(before, (self.d / "athletes.csv").read_text())
+        for f in self.d.glob("*.csv"): self.assertNotIn("secret", f.read_text())
+        self.assertNotIn(b"secret", (self.d / "teamwork.db").read_bytes()); self.assertTrue(any("share this name" in x["problem"] for x in self.reviews()))
+
     def test_page_is_safe_and_folder_guard(self):
         t = (self.d / "athletes.csv").read_text().replace("Softball", "</script><b>x"); (self.d / "athletes.csv").write_text(t); self.run_sync("--no-hawkin")
         self.assertNotIn("</script><b>x", (self.d / "out/dashboard.html").read_text())

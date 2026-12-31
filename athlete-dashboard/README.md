@@ -4,6 +4,17 @@ Open `index.html` in any browser. The eight athletes in it are made up.
 
 **Never commit real athlete data here. This repository is public.** The weekly sync refuses to use a data folder inside it.
 
+## Screens
+
+| Button | What it does |
+|---|---|
+| Testing day | One athlete, or **Enter a whole group** for everyone in the current filter. Both use the same outlier check. |
+| Team view | New bests, rankings and a sortable table. Follows the search, group and coach filters. |
+| Parent report | One page per athlete. **All in this filter** prints a stack. |
+| Gym TV | Full screen, changes every 14 seconds. Click or use the arrow keys to move, Escape to leave. |
+
+Gym TV shows first name, last initial, results, sport and streaks. It never shows flags, bodyweight, recovery, missed sessions or notes.
+
 ## Put in real athletes
 
 **Weekly sync (best).** See below. It makes a `dashboard.html` with your athletes already in it.
@@ -24,12 +35,16 @@ It shows up in Testing day with the outlier check. To rank it, add a row to `NOR
 
 Python 3.9 or newer. Nothing else to install.
 
+**Easy way.** Double-click `Weekly Sync (Mac).command` or `Weekly Sync (Windows).bat`. The first time, it makes the folder and opens the inbox. After that, it updates and opens the dashboard. On a Mac, the first time, right-click it and choose Open.
+
+**Or type it:**
+
 ```
 python3 sync/teamwork_sync.py --init     # once: makes ~/teamwork-data
 python3 sync/teamwork_sync.py            # every week
 ```
 
-1. Fill in `~/teamwork-data/athletes.csv`, one row per athlete. Separate aliases and groups with `;`.
+1. Build the roster. Drop a ZenPlanner people export in the inbox and run with `--add-members` (the double-click files do this). It adds members aged 10 to 23 and fills blank cells. It never changes a filled-in cell, and it keeps a backup. Or fill in `~/teamwork-data/athletes.csv` by hand. Separate aliases and groups with `;`.
 2. Drop exports in `~/teamwork-data/inbox`. File names do not matter; columns are recognised.
 3. Run it. Open `out/dashboard.html`, then read `out/review.csv`.
 
@@ -37,13 +52,15 @@ python3 sync/teamwork_sync.py            # every week
 |---|---|
 | Hawkin | Automatic when `HAWKIN_REFRESH_TOKEN` is set as an environment variable. A CSV export also works. |
 | TeamBuildr | Raw data, Max and Questionnaire report CSVs. No public API, so a person or a scheduled FTP export drops the files. |
-| ZenPlanner | Attendance report CSV: attended, missed (reserved, never came) or excused (canceled). |
+| ZenPlanner people | Name, birth date, bar code, status, signup date, waiver, groups and instructor. Medical, contact and family columns are ignored, but they stay in the export file, so delete it from the inbox once it is read. |
+| ZenPlanner attendance | Attendance report CSV: attended, missed (reserved, never came) or excused (canceled). |
 | Sprints, broad jump, weight, lean mass | `inbox/tests.csv`, or Testing day, then Data, then Download results. |
 
 - `teamwork.db` is SQLite with clean `athletes`, `results` and `attendance` tables. Running twice adds no duplicates.
 - Names match on exact name, a listed alias or ZenPlanner ID. The rest wait in `review.csv`. Add an alias and past rows fill in on the next run.
 - If Hawkin fails, the run says so and keeps the old data.
-- Membership and waiver come from the roster file, not from ZenPlanner.
+- ZenPlanner does not export sex, so fill that column in. Without it, that athlete gets no percentiles. Group comes from age until you change it.
+- Membership status comes from the roster file.
 
 **Every Sunday at 7:40 pm** (Mac or Linux, `crontab -e`; the computer must be on):
 
@@ -60,7 +77,7 @@ The sync also writes `hub_metrics.csv` (one row per number) and `hub_attendance.
 ## Tests
 
 ```
-node tests/checklist.js                  # six acceptance checks, needs Playwright
+node tests/checklist.js                  # acceptance checks and extras, needs Playwright
 python3 -m unittest discover -s tests    # weekly sync
 ```
 
