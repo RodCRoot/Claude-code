@@ -1,0 +1,131 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import pg from "pg";
+import { login, USERS } from "./helpers";
+
+/**
+ * The front desk's day: find a member, open the class, see who owes money or a form, check people in,
+ * add a walk-in; and a parent checking in from their own phone with the code on the kiosk.
+ * Run against `pnpm build && pnpm start` seeded with `pnpm db:seed`. Nothing is charged or sent.
+ */
+test.describe.configure({ mode: "serial" });
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+test.afterAll(() => pool.end());
+const one = async <T,>(q: string, args: unknown[] = []) => (await pool.query(q, args)).rows[0] as T;
+const checkPage = async (page: Page) => {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), `${page.url()} scrolls sideways`).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`), `axe on ${page.url()}`).toEqual([]);
+};
+
+/** A class starting in 20 minutes with these athletes booked on a comp, so no credits are involved. */
+async function classNow(title: string, emailsOrNames: string[]) {
+  const s = await one<{ id: string }>(
+    `insert into schedule_sessions (org_id, service_type_id, title, starts_at, ends_at, timezone, capacity, waitlist_capacity, visibility)
+     select org_id, id, $1, now() + interval '20 minutes', now() + interval '80 minutes', 'America/Indiana/Indianapolis', 10, 0, 'members' from service_types where kind = 'class' and org_id = (select org_id from users where email = $2) limit 1 returning id`,
+    [title, USERS.rod],
+  );
+  for (const n of emailsOrNames)
+    await pool.query(
+      `insert into bookings (org_id, session_id, athlete_id, status, entitlement_source) select a.org_id, $1, a.id, 'booked', 'comp' from athletes a join people p on p.id = a.person_id where p.first_name || ' ' || p.last_name = $2`,
+      [s.id, n],
+    );
+  return s.id;
+}
+
+test("find a member from any page by typing part of a name", async ({ page, isMobile }) => {
+  await login(page, USERS.erin);
+  await page.goto("/billing/invoices");
+  if (isMobile) await page.getByRole("button", { name: /search/i }).first().click();
+  const box = page.getByRole("combobox", { name: /search/i }).first();
+  await box.fill("may par");
+  await expect(page.getByRole("option", { name: /Maya Parker/ })).toBeVisible();
+  await box.press("Enter");
+  await page.waitForURL(/\/people\/[0-9a-f-]{36}/);
+  await expect(page.getByRole("heading", { name: "Maya Parker" })).toBeVisible();
+});
+
+test("roster shows what is owed, checks people in, and takes a walk-in in one step", async ({ page }) => {
+  const id = await classNow("E2E desk class", ["Maya Parker", "Eli Parker"]);
+  await pool.query(
+    `insert into invoices (org_id, payer_account_id, number, status, subtotal_minor, total_minor, due_date)
+     select pb.org_id, pb.id, 'E2E-' || substr(gen_random_uuid()::text, 1, 8), 'open', 4200, 4200, current_date - 10 from payer_accounts pb join payer_beneficiaries b on b.payer_account_id = pb.id join athletes a on a.id = b.athlete_id join people p on p.id = a.person_id where p.first_name = 'Maya' and p.last_name = 'Parker' limit 1`,
+  );
+  await login(page, USERS.erin);
+  await page.goto(`/schedule/sessions/${id}`);
+  const maya = page.getByRole("row", { name: /Maya Parker/ });
+  await expect(maya.getByTestId("roster-alerts")).toContainText("Past due $");
+  await checkPage(page);
+  await maya.getByRole("button", { name: "Check in Maya Parker" }).click();
+  await expect(maya).toContainText("Checked in");
+
+  await page.getByLabel("Add athlete").fill("leo riv");
+  await page.getByRole("option", { name: /Leo Rivera/ }).click();
+  await page.getByText("Comp or override").click();
+  await page.getByLabel("Comp (no credit)", { exact: true }).check();
+  await page.getByLabel("Reason: Comp (no credit)").fill("Browser test");
+  await page.getByLabel("Skip form and age checks", { exact: true }).check();
+  await page.getByLabel("Reason: Skip form and age checks").fill("Browser test");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("row", { name: /Leo Rivera/ })).toContainText("Checked in");
+
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Check in all 1" }).click();
+  await expect(page.getByRole("row", { name: /Eli Parker/ })).toContainText("Checked in");
+  expect((await one<{ n: number }>(`select count(*)::int as n from bookings where session_id = $1 and status = 'attended'`, [id])).n).toBe(3);
+});
+
+test("a parent scans the kiosk code, signs in, and checks their child in", async ({ page, browser }) => {
+  const id = await classNow("E2E door class", ["Maya Parker"]);
+  await login(page, USERS.erin);
+  await page.goto("/kiosk");
+  await expect(page.getByRole("img", { name: /QR code/ })).toBeVisible();
+  await checkPage(page);
+  expect((await page.request.get("/kiosk/code")).headers()["cache-control"]).toContain("no-store");
+  // The link inside the picture, made the way the kiosk makes it.
+  const { createHmac } = await import("node:crypto");
+  const org = (await one<{ org_id: string }>(`select org_id from users where email = $1`, [USERS.erin])).org_id;
+  const minute = Math.floor(Date.now() / 60_000);
+  const secret = process.env.SESSION_SECRET;
+  test.skip(!secret, "needs SESSION_SECRET of the running server");
+  const code = `${minute.toString(36)}.any.${createHmac("sha256", secret!).update(`door:${org}:${minute}:any`).digest("base64url").slice(0, 24)}`;
+
+  const phone = await (await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 390, height: 844 } })).newPage();
+  await phone.goto(`/here?c=${code}`);
+  await expect(phone).toHaveURL(/\/login\?next=/);
+  await phone.fill("#email", USERS.alex);
+  await phone.fill("#password", "teamwork-demo-1");
+  await phone.getByRole("button", { name: "Sign in" }).click();
+  await phone.waitForURL(/\/here\?c=/);
+  const card = phone.locator("div", { hasText: "E2E door class" }).last();
+  await expect(card).toBeVisible();
+  await checkPage(phone);
+  const before = await phone.getByText("✓ Checked in").count();
+  await phone.locator("form", { has: phone.locator(`input[value="${(await one<{ id: string }>(`select id from bookings where session_id = $1`, [id])).id}"]`) }).getByRole("button").click();
+  await expect(phone.getByText("✓ Checked in")).toHaveCount(before + 1);
+  expect(await one(`select status, check_in_method from bookings where session_id = $1`, [id])).toEqual({ status: "attended", check_in_method: "self" });
+  await phone.goto("/here?c=old");
+  await expect(phone.getByText("Scan the code again")).toBeVisible();
+  await phone.context().close();
+});
+
+test("bill search finds a payer and pages stay within the list", async ({ page }) => {
+  await login(page, USERS.erin);
+  await page.goto("/billing/invoices");
+  await page.locator("#list-q").fill("parker");
+  await page.locator("#list-q").press("Enter");
+  await expect(page).toHaveURL(/q=parker/);
+  await expect(page.getByRole("table").first()).toContainText("Parker");
+  await page.goto("/billing/invoices?q=zzzznobody");
+  await expect(page.getByText(/Nothing found for/)).toBeVisible();
+});
+
+test("the owner changes the request deadlines", async ({ page }) => {
+  await login(page, USERS.rod);
+  await page.goto("/people/requests");
+  await page.getByText("Change deadlines").click();
+  await page.locator("#rs-slaBreachDays").fill("6");
+  await page.getByRole("button", { name: "Save deadlines" }).click();
+  await expect(page.getByText("overdue after 6")).toBeVisible();
+});

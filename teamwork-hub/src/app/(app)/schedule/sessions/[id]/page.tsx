@@ -153,7 +153,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       </section>
 
       <div className="grid gap-5 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
+        <div className="min-w-0 space-y-5 lg:col-span-2">
           <Card>
             <CardHeader title="Roster" kicker="Attendance" action={
                 runner && !cancelled && count("booked") > 0 && (nearStart || ended) ? (
@@ -255,10 +255,10 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                                   {(alerts.get(b.athleteId) ?? []).map((x) =>
                                     x.href ? (
                                       <Link key={x.key} href={x.href} className="rounded-full hover:underline">
-                                        <Badge variant={x.tone}>{x.label}</Badge>
+                                        <Badge variant={x.tone} className="whitespace-normal!">{x.label}</Badge>
                                       </Link>
                                     ) : (
-                                      <Badge key={x.key} variant={x.tone}>
+                                      <Badge key={x.key} variant={x.tone} className="whitespace-normal!">
                                         {x.label}
                                       </Badge>
                                     ),
@@ -442,16 +442,14 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             <CardHeader title="Policy" kicker="Cancellation" />
             <CardBody className="text-sm">
               {policy ? (
-                <dl className="space-y-1">
-                  <div>
-                    <dt className="inline font-medium">{policy.name}</dt>
-                  </div>
+                <div className="space-y-1">
+                  <div className="font-medium">{policy.name}</div>
                   <div>
                     Late-cancel window: {Math.round((policy.lateCancelWindowMinutes / 60) * 10) / 10} h — {PENALTY[policy.lateCancelPenalty]}
                   </div>
                   <div>No-show: {PENALTY[policy.noShowPenalty]}</div>
                   {policy.feeMinor > 0 ? <div>Fee: ${(policy.feeMinor / 100).toFixed(2)} (recorded for billing)</div> : null}
-                </dl>
+                </div>
               ) : (
                 <p className="text-ink-3">No cancellation policy is set for {service.name}; cancellations always return the credit.</p>
               )}
