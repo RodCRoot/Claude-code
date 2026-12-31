@@ -36,7 +36,7 @@ Open **Conditioning test**, pick **Intervals**, then pick a **Kind**.
 
 | Kind in the app | His method | What the book says | What we start with |
 |---|---|---|---|
-| Hill or heavy sled | High resistance intervals | 10 to 12 seconds, rest to 130 to 140 bpm, 15 to 20 reps | 10 seconds, rest to 140, 8 rounds |
+| Heavy sled or air bike | High resistance intervals | 10 to 12 seconds, rest to 130 to 140 bpm, 15 to 20 reps | 10 seconds, rest to 140, 8 rounds |
 | Power bursts | Alactic power intervals | 7 to 10 seconds all out, rest 2 to 5 minutes and to 120 bpm or lower, 5 to 6 reps | 8 seconds, at least 2 minutes and down to 120, 5 rounds |
 | Repeat bursts, weeks 1 to 3 | Explosive repeat | 8 to 10 seconds with 60 off, then 10 to 12 with 40 off, then 12 to 14 with 30 off. 6 to 10 sets | 10 and 60, 12 and 40, 14 and 30. 6 rounds |
 | Easy tempo | From his later articles, not the book | | 10 seconds and 60 off, 8 rounds |
@@ -74,7 +74,11 @@ The book uses loaded squat jumps for repeat bursts. We suggest a sled or bike in
 
 1. **Fixed pace, 4 minutes. Start here.** Result: average heart rate in the last minute. We call 5 beats or more a change.
 2. **Heart rate recovery.** One hard effort, then sit still. Result: beats dropped in 60 seconds. We call 10 beats or more a change, because this test is noisy.
-3. **Timed distance, 12 minutes, or 6 as in the book.** Only the same length is compared. Result: distance, with average and peak heart rate. We call 5% or more a change.
+3. **Go Test or timed distance.** Result: a score, with average and peak heart rate and the 60 second drop. We call 5% or more a change. Only the same length, machine and units are compared.
+   - **Go Test, 2:00 on the air bike.** This is the one Teamwork uses. All they can do in 2 minutes, scored in calories, average watts or distance. Pick one and stick with it. Use the same bike, because brands count calories differently. Bigger athletes usually score higher, so compare an athlete with their own past, not with a teammate.
+   - **6 minutes,** as in the book, or **12 minutes,** for distance.
+
+   We could not find Joel Jamieson's written rules for the Go Test. The book has a close cousin: a 1 minute all-out effort on an air bike, with heart rate and the 1 minute drop. So the 2 minutes and the air bike come from Teamwork, and there are no published scores here to rank anyone against.
 4. **Intervals.** Six ready-made kinds, or your own numbers, resting by the clock or by heart rate. This is training, not a score.
 
 The 10 beat and 5% cutoffs are our own starting points, not study rules. Change them in `COND` in `index.html`. Test times and words are in `PROTOCOLS`. One odd result proves nothing, so test again.
