@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/money";
 import { fmt, fmtDate } from "@/lib/time";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, StatusBadge, Textarea } from "@/components/ui";
+import { PersonPicker } from "@/components/person-lookup";
 import { PeopleTabs } from "@/components/people-tabs";
 import { confirmSuggestionAction, createRequestAction, dismissSuggestionAction, scanSuggestionsAction, updateRequestAction } from "./actions";
 
@@ -166,14 +167,8 @@ function RequestItem({ r, today, opts }: { r: RequestRow; today: string; opts: A
                   ))}
                 </Select>
               </Field>
-              <Field label="Athletes" htmlFor={`at-${r.id}`} hint="Ctrl/Cmd-click to choose several.">
-                <Select id={`at-${r.id}`} name="athleteIds" multiple defaultValue={r.athletes.map((a) => a.athleteId)} className="h-24">
-                  {opts.athletes.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </Select>
+              <Field label="Athletes" htmlFor={`at-${r.id}`} >
+                <PersonPicker id={`at-${r.id}`} name="athleteIds" kind="athletes" multiple initial={r.athletes.map((a) => ({ id: a.athleteId, label: a.name }))} />
               </Field>
               <Field label="Resolution notes" htmlFor={`rn-${r.id}`} className="sm:col-span-2" hint="Required to resolve or decline. Say what was done and the effective date used.">
                 <Textarea id={`rn-${r.id}`} name="resolutionNotes" defaultValue={r.resolutionNotes ?? ""} />
@@ -297,24 +292,11 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                     </Select>
                   </Field>
                 </div>
-                <Field label="Athlete(s)" htmlFor="nr-athletes" hint="Ctrl/Cmd-click to choose siblings." required>
-                  <Select id="nr-athletes" name="athleteIds" multiple required className="h-28">
-                    {opts.athletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
+                <Field label="Athlete(s)" htmlFor="nr-athletes" hint="Add siblings one at a time." required>
+                  <PersonPicker id="nr-athletes" name="athleteIds" kind="athletes" multiple required />
                 </Field>
                 <Field label="Requested by" htmlFor="nr-requester">
-                  <Select id="nr-requester" name="requesterPersonId" defaultValue="">
-                    <option value="">Unknown / not on file</option>
-                    {opts.requesters.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </Select>
+                  <PersonPicker id="nr-requester" name="requesterPersonId" kind="contacts" placeholder="Type a name, or leave empty if unknown" />
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Family sent it on" htmlFor="nr-sent" hint="Check the original email/text date." required>

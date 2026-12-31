@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { db } from "@/db";
 import { requireCap } from "@/lib/auth/viewer";
 import { can } from "@/lib/authz/policy";
@@ -18,7 +21,10 @@ import { ExpiringCardsCard } from "@/components/billing/expiring-cards-card";
 
 export const metadata = { title: "Today's follow-ups" };
 
-export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ owner?: string; location?: string; kind?: string }> }) {
+/** Steps shown per card; each one carries its own small forms. */
+const STEPS = 25;
+
+export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ owner?: string; location?: string; kind?: string; page?: string; absent?: string }> }) {
   const v = await requireCap("journey.view");
   const sp = await searchParams;
   // Same generator as the nightly job, so the queue is right even when no worker is running.
@@ -28,6 +34,11 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
   const owner = sp.owner || "all";
   const [queue, lists, staff, locations] = await Promise.all([followUpQueue(db, v, { owner, location, kind }), reachOutLists(db, v), staffOptions(db, v), listLocations(db, v.orgId, { activeOnly: true })]);
   const coach = v.role === "coach";
+  const absent = pageOf(lists.absent, sp.absent, STEPS);
+  const here = (k?: string) => {
+    const q = new URLSearchParams(Object.entries({ owner: owner === "all" ? undefined : owner, location, kind: k }).flatMap(([a, b]) => (b ? [[a, b]] : []))).toString();
+    return `/follow-ups${q ? `?${q}` : ""}`;
+  };
 
   return (
     <>
@@ -118,10 +129,17 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
             <Card key={g.kind}>
               <CardHeader title={g.label} kicker={`${g.steps.length} due`} />
               <ul className="divide-y divide-edge" aria-label={`${g.label} steps`}>
-                {g.steps.map((s) => (
+                {(kind ? pageOf(g.steps, sp.page, STEPS).rows : g.steps.slice(0, STEPS)).map((s) => (
                   <StepRow key={s.taskId} s={s} staff={staff} coachView={coach} />
                 ))}
               </ul>
+              {kind ? (
+                <Pager p={pageOf(g.steps, sp.page, STEPS)} href={here(g.kind)} noun="steps" />
+              ) : g.steps.length > STEPS ? (
+                <Link href={here(g.kind)} className="flex min-h-11 items-center border-t border-edge px-4 text-sm font-semibold text-brand hover:underline">
+                  Show all {g.steps.length}
+                </Link>
+              ) : null}
             </Card>
           ))}
         </div>
@@ -146,13 +164,14 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
             </p>
             {lists.absent.length ? (
               <ul className="divide-y divide-edge">
-                {lists.absent.map((r) => (
+                {absent.rows.map((r) => (
                   <ReachOutItem key={r.athleteId} r={r} reason="absent" />
                 ))}
               </ul>
             ) : (
               <p className="px-4 py-3 text-sm text-ink-3">Nobody is in the window.</p>
             )}
+            <Pager p={absent} href={here(kind)} param="absent" noun="members" />
           </Card>
         </div>
       </div>

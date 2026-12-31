@@ -2,6 +2,8 @@ import Link from "next/link";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { KpiTile } from "@/components/profile/studio";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { Badge, ButtonLink, Callout, Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
 import { OFFER_LABEL, staffOpportunities, type Offer } from "@/lib/growth/offers";
 import { growthSettings } from "@/lib/growth/settings";
@@ -18,11 +20,12 @@ function Estimate({ o }: { o: Offer }) {
   return <span className="text-ink-3">No figure</span>;
 }
 
-export default async function OpportunitiesPage({ searchParams }: { searchParams: Promise<{ rule?: string }> }) {
+export default async function OpportunitiesPage({ searchParams }: { searchParams: Promise<{ rule?: string; page?: string }> }) {
   const v = await requireBillingStaff();
-  const { rule } = await searchParams;
+  const { rule, page } = await searchParams;
   const [all, settings] = await Promise.all([staffOpportunities(db, v, { today: todayLocal() }), growthSettings(db, v.orgId)]);
   const offers = rule ? all.filter((o) => o.key === rule) : all;
+  const shown = pageOf(offers, page, 25);
   const monthly = all.reduce((s, o) => s + (o.estMonthlyMinor ?? 0), 0);
   const once = all.reduce((s, o) => s + (o.estOneTimeMinor ?? 0), 0);
   const keys = [...new Set(all.map((o) => o.key))];
@@ -60,7 +63,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
         {offers.length === 0 ? (
           <EmptyState title="No opportunities right now">Suggestions appear when a rule is met, for example an athlete reaching their weekly class limit most weeks, or a session pack running low.</EmptyState>
         ) : (
-          offers.map((o) => (
+          shown.rows.map((o) => (
             <Card key={`${o.athleteId}-${o.key}`}>
               <CardBody className="grid gap-3 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
                 <div className="min-w-0">
@@ -104,6 +107,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
             </Card>
           ))
         )}
+        <Pager p={shown} href={`/billing/opportunities${rule ? `?rule=${encodeURIComponent(rule)}` : ""}`} noun="opportunities" />
       </div>
     </>
   );

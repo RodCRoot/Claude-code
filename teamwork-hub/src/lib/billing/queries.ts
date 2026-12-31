@@ -20,6 +20,8 @@ import {
 } from "@/db/schema";
 import { AuthzError, type Viewer } from "@/lib/authz/policy";
 import { creditSummary } from "@/lib/credits";
+import { pageWindow } from "@/lib/paging";
+import { todayLocal } from "@/lib/time";
 import { inScope, isBillingStaff, loadInvoiceForViewer, payablePayerIds, viewablePayerIds } from "./access";
 import { invoiceMoney, invoiceMoneyMany } from "./invoices";
 import { holdsFor, periodPrice } from "./memberships";
@@ -51,6 +53,60 @@ export async function listInvoices(tx: Tx, v: Viewer, f: { status?: string; paye
     .limit(f.limit ?? 200);
   const money = await invoiceMoneyMany(tx, rows.map((r) => r.invoice.id));
   return rows.map((r) => ({ ...r, money: money[r.invoice.id] }));
+}
+
+/** Words of a search box as one condition: every word must appear in one of the columns. */
+const everyWord = (q: string, cols: SQL[]) =>
+  sql.join(
+    q.trim().split(/\s+/).slice(0, 6).map((w) => sql`(${sql.join(cols.map((c) => sql`${c} ilike ${`%${w.replace(/[\\%_]/g, "\\$&")}%`}`), sql` or `)})`),
+    sql` and `,
+  );
+
+/**
+ * The staff bill list: newest due date first, one page at a time, with totals over every match (not
+ * just the page). Search covers the bill number, the paying account and the athletes on the bill.
+ */
+export async function searchInvoices(tx: Tx, v: Viewer, f: { status?: string; q?: string; page?: string | number; size?: number } = {}) {
+  if (!isBillingStaff(v)) throw new AuthzError();
+  const q = f.q?.trim();
+  const where = and(
+    eq(invoices.orgId, v.orgId),
+    f.status && f.status !== "all" ? (f.status === "past_due" ? sql`${invoices.status} = 'open' and ${invoices.dueDate} < ${todayLocal()}` : eq(invoices.status, f.status as "open")) : sql`true`,
+    q
+      ? sql`(${everyWord(q, [sql`${invoices.number}`, sql`${payerAccounts.name}`])} or exists (
+          select 1 from invoice_lines il join athletes a on a.id = il.athlete_id join people p on p.id = a.person_id
+          where il.invoice_id = ${invoices.id} and ${everyWord(q, [sql`p.first_name`, sql`p.last_name`])}))`
+      : sql`true`,
+  );
+  const all = await tx
+    .select({ id: invoices.id, status: invoices.status, currency: invoices.currency, totalMinor: invoices.totalMinor })
+    .from(invoices)
+    .innerJoin(payerAccounts, eq(payerAccounts.id, invoices.payerAccountId))
+    .where(where)
+    .orderBy(sql`coalesce(${invoices.dueDate}, ${invoices.createdAt}::date) desc`, desc(invoices.createdAt), asc(invoices.id));
+  const window = pageWindow(all.length, f.page, f.size ?? 50);
+  const ids = all.slice(window.offset, window.offset + (f.size ?? 50)).map((r) => r.id);
+  const money = await invoiceMoneyMany(tx, all.map((r) => r.id));
+  const found = ids.length ? await tx.select({ invoice: invoices, payerName: payerAccounts.name }).from(invoices).innerJoin(payerAccounts, eq(payerAccounts.id, invoices.payerAccountId)).where(inArray(invoices.id, ids)) : [];
+  const byId = new Map(found.map((r) => [r.invoice.id, r]));
+  const live = all.filter((r) => r.status !== "void");
+  const currencies = [...new Set(all.map((r) => r.currency))];
+  return {
+    ...window,
+    rows: ids.map((id) => ({ ...byId.get(id)!, money: money[id] })),
+    /** null when the matches mix currencies. */
+    totals:
+      currencies.length === 1
+        ? {
+            currency: currencies[0],
+            count: live.length,
+            totalMinor: live.reduce((n, r) => n + r.totalMinor, 0),
+            settledMinor: live.reduce((n, r) => n + money[r.id].settledMinor, 0),
+            pendingMinor: live.reduce((n, r) => n + money[r.id].pendingMinor, 0),
+            balanceMinor: live.reduce((n, r) => n + money[r.id].balanceMinor, 0),
+          }
+        : null,
+  };
 }
 
 export async function invoiceDetail(tx: Tx, v: Viewer, invoiceId: string) {
@@ -97,7 +153,7 @@ export async function invoiceDetail(tx: Tx, v: Viewer, invoiceId: string) {
   };
 }
 
-export async function listMemberships(tx: Tx, v: Viewer, f: { status?: string } = {}) {
+export async function listMemberships(tx: Tx, v: Viewer, f: { status?: string; id?: string; q?: string } = {}) {
   const scope = await viewablePayerIds(tx, v);
   return tx
     .select({
@@ -124,13 +180,15 @@ export async function listMemberships(tx: Tx, v: Viewer, f: { status?: string } 
         eq(memberships.orgId, v.orgId),
         scope === "all" ? sql`true` : payerFilter(scope, memberships.payerAccountId),
         f.status && f.status !== "all" ? eq(memberships.status, f.status as "active") : sql`true`,
+        f.id ? eq(memberships.id, f.id) : sql`true`,
+        f.q?.trim() ? everyWord(f.q, [sql`${people.firstName}`, sql`${people.lastName}`, sql`${products.name}`, sql`coalesce(${payerAccounts.name}, '')`]) : sql`true`,
       ),
     )
     .orderBy(asc(people.lastName), asc(people.firstName));
 }
 
 export async function membershipDetail(tx: Tx, v: Viewer, id: string) {
-  const [row] = (await listMemberships(tx, v)).filter((r) => r.m.id === id);
+  const [row] = await listMemberships(tx, v, { id });
   if (!row) throw new AuthzError();
   const events = await tx
     .select({ e: membershipEvents, actor: users.displayName })
@@ -202,15 +260,17 @@ export async function staffOverview(tx: Tx, orgId: string, today: string) {
   };
 }
 
-export async function payerOptions(tx: Tx, orgId: string) {
-  const rows = await tx.select({ id: payerAccounts.id, name: payerAccounts.name }).from(payerAccounts).where(eq(payerAccounts.orgId, orgId)).orderBy(asc(payerAccounts.name));
-  const bens = await tx
-    .select({ payerAccountId: payerBeneficiaries.payerAccountId, athleteId: athletes.id, first: people.firstName, last: people.lastName })
+/** One athlete and the account that pays for them, for a picker that already has a choice. null when they are not linked. */
+export async function billablePair(tx: Tx, orgId: string, athleteId: string, payerAccountId: string) {
+  if (![athleteId, payerAccountId].every((x) => /^[0-9a-f-]{36}$/i.test(x))) return null;
+  const [r] = await tx
+    .select({ first: people.firstName, last: people.lastName, payer: payerAccounts.name })
     .from(payerBeneficiaries)
+    .innerJoin(payerAccounts, eq(payerAccounts.id, payerBeneficiaries.payerAccountId))
     .innerJoin(athletes, eq(athletes.id, payerBeneficiaries.athleteId))
     .innerJoin(people, eq(people.id, athletes.personId))
-    .where(eq(athletes.orgId, orgId));
-  return rows.map((p) => ({ ...p, athletes: bens.filter((b) => b.payerAccountId === p.id) }));
+    .where(and(eq(payerAccounts.orgId, orgId), eq(athletes.id, athleteId), eq(payerAccounts.id, payerAccountId)));
+  return r ? { id: `${athleteId}:${payerAccountId}`, label: `${r.first} ${r.last}, paid by ${r.payer}` } : null;
 }
 
 export async function membershipPlanOptions(tx: Tx, orgId: string, today: string) {

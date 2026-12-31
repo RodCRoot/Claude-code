@@ -3,6 +3,7 @@
  * Nothing here checks a viewer: callers decide what may be shown and resolve every name through
  * `communityRoster`. No health value is read (wellness answers, body-map, notes).
  */
+import { cache } from "react";
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { detectPrs, type PrEvent } from "@/lib/engagement/prs";
@@ -22,20 +23,23 @@ export type ActivityDates = {
   onYourOwn: string[];
 };
 
-/** Attendance, completed workouts and On Your Own completions per athlete, as facility-local dates. */
-export async function loadActivityDates(tx: Tx, orgId: string, tz = DEFAULT_TZ): Promise<Map<string, ActivityDates>> {
+/**
+ * Attendance, completed workouts and On Your Own completions per athlete, as facility-local dates.
+ * Read once per page: the boards and each challenge need the same years of history. Treat it as read only.
+ */
+export const loadActivityDates = cache(async (tx: Tx, orgId: string, tz: string = DEFAULT_TZ): Promise<Map<string, ActivityDates>> => {
   const out = new Map<string, ActivityDates>();
   const of = (id: string) => {
     let a = out.get(id);
     if (!a) out.set(id, (a = { attended: [], workouts: [], onYourOwn: [] }));
     return a;
   };
-  const attended = await rowsOf<{ athlete_id: string; starts_at: string | Date }>(
+  const attended = await rowsOf<{ athlete_id: string; on: string }>(
     tx,
-    sql`select b.athlete_id, s.starts_at from bookings b join schedule_sessions s on s.id = b.session_id
+    sql`select b.athlete_id, to_char(s.starts_at at time zone ${tz}, 'YYYY-MM-DD') as "on" from bookings b join schedule_sessions s on s.id = b.session_id
         where b.org_id = ${orgId} and b.status = 'attended' and s.status <> 'cancelled' order by s.starts_at`,
   );
-  for (const r of attended) of(r.athlete_id).attended.push(localYmd(new Date(r.starts_at), tz));
+  for (const r of attended) of(r.athlete_id).attended.push(r.on);
   const done = await rowsOf<{ athlete_id: string; completed_at: string | Date | null; scheduled_date: string | Date }>(
     tx,
     sql`select athlete_id, completed_at, scheduled_date from workouts where org_id = ${orgId} and status = 'completed'`,
@@ -44,7 +48,7 @@ export async function loadActivityDates(tx: Tx, orgId: string, tz = DEFAULT_TZ):
   const own = await rowsOf<{ athlete_id: string; local_date: string | Date }>(tx, sql`select athlete_id, local_date from anywhere_completions where org_id = ${orgId}`);
   for (const r of own) of(r.athlete_id).onYourOwn.push(ymdOf(r.local_date));
   return out;
-}
+});
 
 export async function loadHolds(tx: Tx, orgId: string): Promise<Map<string, HoldRange[]>> {
   const rows = await rowsOf<{ athlete_id: string; start_date: string | Date; end_date: string | Date }>(

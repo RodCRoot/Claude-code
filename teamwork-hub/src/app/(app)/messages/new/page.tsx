@@ -8,6 +8,7 @@ import { listTemplates, renderTemplate } from "@/lib/automation/templates";
 import { messagingSettings, routeForAthlete } from "@/lib/messaging/routing";
 import { messageableAthletes } from "@/lib/messaging/threads";
 import { startFamilyThreadAction, startStaffThreadAction } from "../actions";
+import { PersonPicker } from "@/components/person-lookup";
 import { StableForm, StableSubmit } from "../_components/stable-form";
 import { ChannelStatus } from "../_components/shared";
 
@@ -80,16 +81,7 @@ export default async function NewMessagePage({ searchParams }: { searchParams: P
         <CardBody className="pt-5">
           <form method="get" className="flex flex-wrap items-end gap-3">
             <Field label="Athlete" htmlFor="pick-athlete" className="min-w-60 flex-1">
-              <Select id="pick-athlete" name="athlete" defaultValue={selected?.id ?? ""} required>
-                <option value="" disabled>
-                  Choose an athlete…
-                </option>
-                {athletes.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </Select>
+              <PersonPicker key={selected?.id ?? ""} id="pick-athlete" name="athlete" kind="athletes" required initial={selected ? [{ id: selected.id, label: selected.name }] : []} />
             </Field>
             {templates.length ? (
               <Field label="Start from template (optional)" htmlFor="pick-template" className="min-w-52">

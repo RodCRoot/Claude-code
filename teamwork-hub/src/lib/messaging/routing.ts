@@ -62,16 +62,22 @@ export type AthleteRouting = {
  * A missing date of birth is treated as a minor when the athlete has guardians (conservative).
  */
 export async function routeForAthlete(tx: Tx, orgId: string, athleteId: string, settings?: MessagingSettings): Promise<AthleteRouting | null> {
+  return (await routesForAthletes(tx, orgId, [athleteId], settings)).get(athleteId) ?? null;
+}
+
+/** The same rule for many athletes with three queries in total. An athlete of another organization is absent from the map. */
+export async function routesForAthletes(tx: Tx, orgId: string, athleteIds: readonly string[], settings?: MessagingSettings): Promise<Map<string, AthleteRouting>> {
+  if (!athleteIds.length) return new Map();
   const s = settings ?? (await messagingSettings(tx, orgId));
-  const [a] = await tx
+  const found = await tx
     .select({ id: athletes.id, personId: athletes.personId, first: people.firstName, last: people.lastName, dob: people.dateOfBirth, email: people.email, phone: people.phone })
     .from(athletes)
     .innerJoin(people, eq(people.id, athletes.personId))
-    .where(and(eq(athletes.id, athleteId), eq(athletes.orgId, orgId)));
-  if (!a) return null;
+    .where(and(inArray(athletes.id, [...athleteIds]), eq(athletes.orgId, orgId)));
 
-  const links = await tx
+  const allLinks = await tx
     .select({
+      athleteId: guardianships.athleteId,
       personId: guardianships.guardianPersonId,
       status: guardianships.status,
       canMessage: guardianships.canMessageStaff,
@@ -82,42 +88,44 @@ export async function routeForAthlete(tx: Tx, orgId: string, athleteId: string, 
     })
     .from(guardianships)
     .innerJoin(people, eq(people.id, guardianships.guardianPersonId))
-    .where(and(eq(guardianships.athleteId, athleteId), eq(guardianships.orgId, orgId)))
+    .where(and(inArray(guardianships.athleteId, [...athleteIds]), eq(guardianships.orgId, orgId)))
     // A stated order: without one the database may return guardians in any order, and the order
     // of recipients (and of the separate conversations started for them) would change between runs.
     .orderBy(asc(people.firstName), asc(people.lastName), asc(guardianships.guardianPersonId));
-  const activeLinks = links.filter((l) => l.status === "active");
-
+  const linksOf = Map.groupBy(allLinks, (l) => l.athleteId);
+  const personIds = [...new Set([...found.map((a) => a.personId), ...allLinks.filter((l) => l.status === "active").map((l) => l.personId)])];
+  const logins = personIds.length ? await tx.select({ id: users.id, personId: users.personId }).from(users).where(and(inArray(users.personId, personIds), eq(users.orgId, orgId))) : [];
+  const loginOf = new Map(logins.map((u) => [u.personId, u.id]));
   const today = todayLocal(s.timezone);
-  const isMinor = a.dob ? ageOn(a.dob, today) < 18 : activeLinks.length > 0;
+  return new Map(found.map((a) => [a.id, route(a, linksOf.get(a.id) ?? [])]));
 
-  const personIds = [a.personId, ...activeLinks.map((l) => l.personId)];
-  const logins = personIds.length
-    ? await tx.select({ id: users.id, personId: users.personId }).from(users).where(and(inArray(users.personId, personIds), eq(users.orgId, orgId)))
-    : [];
-  const loginFor = (pid: string) => logins.find((u) => u.personId === pid)?.id ?? null;
+  function route(a: (typeof found)[number], links: typeof allLinks): AthleteRouting {
+    const activeLinks = links.filter((l) => l.status === "active");
+    const isMinor = a.dob ? ageOn(a.dob, today) < 18 : activeLinks.length > 0;
+    const loginFor = (pid: string) => loginOf.get(pid) ?? null;
 
-  const recipients: Recipient[] = [];
-  const excluded: AthleteRouting["excluded"] = [];
-  const self: Recipient = { personId: a.personId, userId: loginFor(a.personId), role: "athlete", firstName: a.first, lastName: a.last, email: a.email, phone: a.phone };
+    const recipients: Recipient[] = [];
+    const excluded: AthleteRouting["excluded"] = [];
+    const self: Recipient = { personId: a.personId, userId: loginFor(a.personId), role: "athlete", firstName: a.first, lastName: a.last, email: a.email, phone: a.phone };
 
-  if (isMinor) {
-    for (const l of activeLinks) {
-      if (l.canMessage) {
-        recipients.push({ personId: l.personId, userId: loginFor(l.personId), role: "guardian", firstName: l.first, lastName: l.last, email: l.email, phone: l.phone });
-      } else {
-        excluded.push({ personId: l.personId, name: `${l.first} ${l.last}`, reason: "Guardian link does not allow messaging" });
+    if (isMinor) {
+      for (const l of activeLinks) {
+        if (l.canMessage) {
+          recipients.push({ personId: l.personId, userId: loginFor(l.personId), role: "guardian", firstName: l.first, lastName: l.last, email: l.email, phone: l.phone });
+        } else {
+          excluded.push({ personId: l.personId, name: `${l.first} ${l.last}`, reason: "Guardian link does not allow messaging" });
+        }
       }
+      for (const l of links.filter((x) => x.status !== "active")) {
+        excluded.push({ personId: l.personId, name: `${l.first} ${l.last}`, reason: `Guardian link is ${l.status}` });
+      }
+      if (s.minorAthletesMayMessage) recipients.push(self);
+      else excluded.push({ personId: a.personId, name: `${a.first} ${a.last}`, reason: "Minor — org policy routes messages to guardians" });
+    } else {
+      recipients.push(self);
     }
-    for (const l of links.filter((x) => x.status !== "active")) {
-      excluded.push({ personId: l.personId, name: `${l.first} ${l.last}`, reason: `Guardian link is ${l.status}` });
-    }
-    if (s.minorAthletesMayMessage) recipients.push(self);
-    else excluded.push({ personId: a.personId, name: `${a.first} ${a.last}`, reason: "Minor — org policy routes messages to guardians" });
-  } else {
-    recipients.push(self);
+    return { athleteId: a.id, athletePersonId: a.personId, athleteFirstName: a.first, athleteLastName: a.last, isMinor, recipients, excluded };
   }
-  return { athleteId: a.id, athletePersonId: a.personId, athleteFirstName: a.first, athleteLastName: a.last, isMinor, recipients, excluded };
 }
 
 export async function recipientForPerson(tx: Tx, orgId: string, personId: string, role: Recipient["role"]): Promise<Recipient | null> {

@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
+import { PersonPicker } from "@/components/person-lookup";
 import { Badge, Button, Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, StatusBadge, Table, Td, Th } from "@/components/ui";
 import type { Viewer } from "@/lib/authz/policy";
 import { isBillingStaff } from "@/lib/billing/access";
 import { UserError } from "@/lib/billing/errors";
 import { previewMembershipStart } from "@/lib/billing/memberships";
 import { SIBLING_CREDIT_PERK } from "@/lib/billing/family-credit";
-import { listMemberships, membershipPlanOptions, payerOptions } from "@/lib/billing/queries";
+import { listMemberships, membershipPlanOptions, billablePair } from "@/lib/billing/queries";
 import { PRORATION_LABELS } from "@/lib/membership-policy";
 import { formatMoney } from "@/lib/money";
 import { fmtDate, todayLocal } from "@/lib/time";
@@ -32,7 +35,7 @@ function listTotals(rows: { priceMinor: number; currency: string; interval: stri
   return [...by.values()];
 }
 
-type Search ={ status?: string; athletePayer?: string; productVersionId?: string; startDate?: string; preview?: string };
+type Search = { q?: string; page?: string; status?: string; athletePayer?: string; productVersionId?: string; startDate?: string; preview?: string };
 
 export default async function MembershipsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const v = await requireBillingViewer();
@@ -40,7 +43,10 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   if (!staff) return <FamilyMemberships v={v} />;
   const sp = await searchParams;
   const status = sp.status ?? "all";
-  const rows = await listMemberships(db, v, { status });
+  const q = sp.q ?? "";
+  const rows = await listMemberships(db, v, { status, q });
+  const shown = pageOf(rows, sp.page);
+  const query = new URLSearchParams({ ...(status !== "all" ? { status } : {}), ...(q ? { q } : {}) }).toString();
   return (
     <>
       <PageHeader kicker="Billing" title="Memberships" actions={<Link href="/billing/signup" className="rounded-md border border-edge bg-surface px-3 py-2 text-sm font-semibold hover:bg-surface-2">Sign up a member</Link>} />
@@ -51,13 +57,19 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
             label="Filter memberships"
             items={FILTERS.map((f) => ({ href: f === "all" ? "/billing/memberships" : `/billing/memberships?status=${f}`, label: f.replace("_", " "), current: status === f }))}
           />
+<form action="/billing/memberships" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
+            {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
+            <label htmlFor="list-q" className="sr-only">Search memberships</label>
+            <Input id="list-q" name="q" type="search" defaultValue={q} placeholder="Member, payer or plan" className="h-9" />
+            <button type="submit" className="h-9 shrink-0 rounded-md border border-edge bg-surface px-3 text-sm font-semibold hover:bg-surface-2">Search</button>
+          </form>
           <p className="text-xs text-ink-2">
             <strong className="tabular">{rows.length}</strong> membership{rows.length === 1 ? "" : "s"}
           </p>
         </div>
         {rows.length === 0 ? (
           <div className="p-4">
-            <EmptyState title="No memberships" />
+            <EmptyState title={q ? `Nothing found for "${q}"` : "No memberships"} />
           </div>
         ) : (
           <Table caption="Memberships" className="[&_table]:min-w-[720px]">
@@ -65,7 +77,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
               <tr><Th className="pl-4">Member</Th><Th>Plan</Th><Th>Status</Th><Th>Billed by</Th><Th>Next bill</Th>{staff ? <Th>Payer</Th> : null}<Th align="right" className="pr-4">Price</Th></tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {shown.rows.map((r) => (
                 <tr key={r.m.id}>
                   <Td className="pl-4">
                     <Link className="flex items-center gap-2 font-semibold hover:underline" href={`/billing/memberships/${r.m.id}`}>
@@ -85,7 +97,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
             <tfoot>
               <tr className="bg-th font-bold">
                 <th scope="row" colSpan={staff ? 6 : 5} className="border-t-2 border-edge px-4 py-2 text-left text-xs uppercase tracking-wide">
-                  List-price total of rows shown · {rows.length} membership{rows.length === 1 ? "" : "s"}
+                  List-price total · {rows.length} membership{rows.length === 1 ? "" : "s"}
                 </th>
                 <td className="border-t-2 border-edge px-4 py-2 text-right tabular whitespace-nowrap">
                   {listTotals(rows).map((t, i) => (
@@ -99,6 +111,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
             </tfoot>
           </Table>
         )}
+        <Pager p={shown} href={`/billing/memberships${query ? `?${query}` : ""}`} noun="memberships" />
       </section>
       {staff ? <NewMembership viewer={v} search={sp} /> : null}
     </>
@@ -109,9 +122,9 @@ async function NewMembership({ viewer, search }: { viewer: Viewer; search: Searc
   const { agreementSettings } = await import("@/lib/agreements/issue");
   const requireAgreementDefault = (await agreementSettings(db, viewer.orgId)).requireForNewMemberships;
   const today = todayLocal();
-  const [payers, plans] = await Promise.all([payerOptions(db, viewer.orgId), membershipPlanOptions(db, viewer.orgId, today)]);
-  const pairs = payers.flatMap((p) => p.athletes.map((a) => ({ value: `${a.athleteId}:${p.id}`, label: `${a.first} ${a.last} — paid by ${p.name}` })));
+  const plans = await membershipPlanOptions(db, viewer.orgId, today);
   const [athleteId, payerAccountId] = (search.athletePayer ?? "").split(":");
+  const chosen = athleteId && payerAccountId ? await billablePair(db, viewer.orgId, athleteId, payerAccountId) : null;
   let preview: Awaited<ReturnType<typeof previewMembershipStart>> | null = null;
   let previewError: string | null = null;
   if (search.preview && athleteId && payerAccountId && search.productVersionId && search.startDate) {
@@ -132,10 +145,7 @@ async function NewMembership({ viewer, search }: { viewer: Viewer; search: Searc
             <form method="get" action="/billing/memberships#new" className="grid gap-4 sm:grid-cols-3 [&>*]:min-w-0">
               <input type="hidden" name="preview" value="1" />
               <Field label="Athlete & payer" htmlFor="athletePayer" required>
-                <Select id="athletePayer" name="athletePayer" required defaultValue={search.athletePayer ?? ""}>
-                  <option value="" disabled>Choose…</option>
-                  {pairs.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-                </Select>
+                <PersonPicker id="athletePayer" name="athletePayer" kind="billable" required initial={chosen ? [chosen] : []} placeholder="Type the athlete's or payer's name" />
               </Field>
               <Field label="Plan (version)" htmlFor="productVersionId" required>
                 <Select id="productVersionId" name="productVersionId" required defaultValue={search.productVersionId}>

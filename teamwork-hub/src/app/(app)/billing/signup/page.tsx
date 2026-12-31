@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Badge, ButtonLink, Callout, EmptyState, PageHeader, Select } from "@/components/ui";
+import { Badge, ButtonLink, Callout, EmptyState, PageHeader, Field } from "@/components/ui";
 import { isBillingStaff } from "@/lib/billing/access";
-import { payerOptions } from "@/lib/billing/queries";
+import { PersonPicker } from "@/components/person-lookup";
 import { agreementTemplateVersion } from "@/lib/agreements/issue";
 import { openSignupFlows, signupCandidates } from "@/lib/signup/flow";
 import { fmtDate } from "@/lib/time";
@@ -18,8 +18,7 @@ export default async function SignupIndexPage() {
   const staff = isBillingStaff(v);
   const ready = !!(await agreementTemplateVersion(db, v.orgId));
   if (staff) {
-    const [open, payers] = await Promise.all([openSignupFlows(db, v.orgId), payerOptions(db, v.orgId)]);
-    const pairs = payers.flatMap((p) => p.athletes.map((a) => ({ value: `${a.athleteId}|${p.id}`, label: `${a.first} ${a.last} (${p.name})` }))).sort((a, b) => a.label.localeCompare(b.label));
+    const open = await openSignupFlows(db, v.orgId);
     return (
       <>
         <PageHeader kicker="Billing" title="Sign up a member" description="Start the guided sign-up for a family, then hand them the link or QR code so they finish on their own phone. Use it for new members and for members moving over from Zen Planner." />
@@ -33,19 +32,9 @@ export default async function SignupIndexPage() {
           <section aria-label="Start a sign-up" className="rounded-md border border-edge bg-surface p-4">
             <h2 className="mb-3 text-base font-bold">Start</h2>
             <ActionForm action={startSignupAction} className="space-y-3">
-              <label className="block text-sm">
-                <span className="mb-1 block font-semibold">Athlete and paying account</span>
-                <Select name="pair" required defaultValue="" className="min-h-11">
-                  <option value="" disabled>
-                    Choose an athlete
-                  </option>
-                  {pairs.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+              <Field label="Athlete and paying account" htmlFor="signup-pair" required>
+                <PersonPicker id="signup-pair" name="pair" kind="billable" required placeholder="Type the athlete's or payer's name" />
+              </Field>
               <p className="text-xs text-ink-3">An athlete still billed by Zen Planner gets the conversion flow: new agreement and payment method, nothing billed here until Cut over.</p>
               <SubmitButton className="min-h-11">Start or resume sign-up</SubmitButton>
             </ActionForm>

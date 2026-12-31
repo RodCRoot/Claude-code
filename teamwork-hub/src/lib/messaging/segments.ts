@@ -5,7 +5,7 @@ import { campaigns, formTemplates, groups, leadStages, products, segments, tags,
 import { audit } from "@/lib/audit";
 import { AuthzError, assertCan, staffHasHealthAccess, type Viewer } from "@/lib/authz/policy";
 import { DomainError } from "./errors";
-import { messagingSettings, recipientForPerson, routeForAthlete, type Recipient } from "./routing";
+import { messagingSettings, recipientForPerson, routesForAthletes, type Recipient } from "./routing";
 
 export type { SegmentFilters };
 export type Segment = typeof segments.$inferSelect;
@@ -211,8 +211,9 @@ export async function resolveSegment(tx: Tx, orgId: string, f: SegmentFilters, n
   }
   const ids = await matchingAthletes(tx, orgId, f, now);
   const s = await messagingSettings(tx, orgId);
+  const routes = await routesForAthletes(tx, orgId, ids, s);
   for (const id of ids) {
-    const route = await routeForAthlete(tx, orgId, id, s);
+    const route = routes.get(id);
     if (!route) continue;
     const about = `${route.athleteFirstName} ${route.athleteLastName}`;
     const rs = route.recipients.filter((r) => !f.recipientRole || r.role === f.recipientRole);
@@ -230,7 +231,7 @@ export async function resolveSegment(tx: Tx, orgId: string, f: SegmentFilters, n
     }
   }
   // De-duplicate identical exclusion lines (e.g. the same athlete matched through two filters).
-  const finalExcluded = excluded.filter((e, i, arr) => arr.findIndex((x) => x.name === e.name && x.about === e.about && x.reason === e.reason) === i);
+  const finalExcluded = [...new Map(excluded.map((e) => [JSON.stringify([e.name, e.about, e.reason]), e] as const)).values()];
   return { audience: "athletes", matched: ids.length, recipients: [...byPerson.values()], excluded: finalExcluded };
 }
 

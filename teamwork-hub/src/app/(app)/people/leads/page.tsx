@@ -25,6 +25,8 @@ import { listLeads, leadSources, type LeadFilters, type LeadRow } from "@/lib/cr
 import { ensureStages, type LeadStage } from "@/lib/crm/stages";
 import { staffDirectory } from "@/lib/messaging/threads";
 import { fmt, fmtDate } from "@/lib/time";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { KpiTile, MemberAvatar } from "@/components/profile/studio";
 import { changeStageAction, createStageAction, deleteStageAction, moveStageAction, updateStageAction } from "./actions";
 
@@ -54,6 +56,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     db.select().from(tags).where(eq(tags.orgId, v.orgId)).orderBy(asc(tags.name)),
   ]);
   const stageLabel = (k: string) => stages.find((s) => s.key === k)?.label ?? k;
+  const shown = pageOf(rows, sp.page);
   const openKeys = stages.filter((s) => !s.isWon && !s.isLost).map((s) => s.key);
   const filtered = Object.values(filters).some((x) => x !== undefined);
   const qs = (extra: SP) => {
@@ -170,9 +173,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
               {filtered ? "Try clearing a filter." : "Leads arrive from the public inquiry form at /inquire, or add one manually."}
             </EmptyState>
           ) : view === "board" ? (
-            <Board rows={rows} stages={stages} />
+            <Board rows={rows} stages={stages} listHref={(stage) => `/people/leads${qs({ view: "list", stage, page: undefined })}`} />
           ) : (
-            <LeadTable rows={rows} stageLabel={stageLabel} />
+            <>
+              <LeadTable rows={shown.rows} stageLabel={stageLabel} />
+              <Pager p={shown} href={`/people/leads${qs({ page: undefined })}`} noun="leads" />
+            </>
           )}
         </>
       )}
@@ -180,7 +186,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   );
 }
 
-function Board({ rows, stages }: { rows: LeadRow[]; stages: LeadStage[] }) {
+/** Cards per column. Won and lost columns only ever grow, so the rest are one click away in the list. */
+const COLUMN_CARDS = 25;
+
+function Board({ rows, stages, listHref }: { rows: LeadRow[]; stages: LeadStage[]; listHref: (stage: string) => string }) {
   const movable = stages.filter((s) => !s.isWon && !s.isLost);
   return (
     <div className="relative -mx-4 overflow-x-auto px-4 pb-3 sm:mx-0 sm:px-0" role="region" aria-label="Lead pipeline board" tabIndex={0}>
@@ -202,7 +211,7 @@ function Board({ rows, stages }: { rows: LeadRow[]; stages: LeadStage[] }) {
               </h2>
               <ul className="space-y-1.5 overflow-y-auto p-1.5">
                 {items.length === 0 ? <li className="rounded border border-dashed border-edge px-2 py-4 text-center text-xs text-ink-3">No leads</li> : null}
-                {items.map((r) => (
+                {items.slice(0, COLUMN_CARDS).map((r) => (
                   <li key={r.id} className="rounded border border-edge bg-surface px-2.5 py-2 text-sm shadow-[0_1px_2px_rgb(16_24_40/0.06)] hover:border-brand/50">
                     <div className="flex items-start gap-2">
                       <MemberAvatar name={r.name} size="sm" />
@@ -249,6 +258,13 @@ function Board({ rows, stages }: { rows: LeadRow[]; stages: LeadStage[] }) {
                     ) : null}
                   </li>
                 ))}
+                {items.length > COLUMN_CARDS ? (
+                  <li>
+                    <Link href={listHref(s.key)} className="flex min-h-9 items-center justify-center rounded text-xs font-semibold text-brand hover:underline">
+                      Show all {items.length} in the list
+                    </Link>
+                  </li>
+                ) : null}
               </ul>
             </section>
           );

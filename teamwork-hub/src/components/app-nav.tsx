@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { Icon, type IconName } from "./icons";
+import { QuickSearch } from "./person-lookup";
 import { purgeTrainingOffline } from "./training-offline";
 
 export type NavLink = { href: string; label: string; key: string; icon: IconName; group: string };
@@ -38,6 +39,7 @@ export function AppNav({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   const initials = initialsOf(orgName);
 
@@ -146,29 +148,15 @@ export function AppNav({
         </Link>
 
         {search ? (
-          <form action="/people" role="search" className="hidden max-w-md flex-1 md:block">
-            <label htmlFor="global-search" className="sr-only">
-              Search people
-            </label>
-            <div className="relative">
-              <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3" />
-              <input
-                id="global-search"
-                name="q"
-                type="search"
-                placeholder="Search members, families, leads…"
-                className="h-9 w-full rounded-md border border-edge bg-surface-2 pr-3 pl-9 text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:outline-2 focus:outline-brand"
-              />
-            </div>
-          </form>
+          <QuickSearch className="hidden max-w-md flex-1 md:block" />
         ) : null}
 
         <div className="ml-auto flex items-center gap-2">
           <span className="hidden sm:inline lg:hidden">{demoBadge}</span>
           {search ? (
-            <Link href="/people" aria-label="Search people" className="inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
-              <Icon name="search" />
-            </Link>
+            <button type="button" aria-label="Search people" aria-expanded={searching} onClick={() => setSearching((x) => !x)} className="inline-flex size-11 items-center justify-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
+              <Icon name={searching ? "close" : "search"} />
+            </button>
           ) : null}
           {quickActions.length ? (
             <details className="relative">
@@ -210,6 +198,7 @@ export function AppNav({
             </div>
           </details>
         </div>
+        {searching ? <QuickSearch autoFocus onDone={() => setSearching(false)} className="absolute inset-x-0 top-14 border-b border-edge bg-surface p-3 md:hidden" /> : null}
       </header>
     </>
   );

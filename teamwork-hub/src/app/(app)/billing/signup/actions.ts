@@ -28,8 +28,8 @@ export async function startSignupAction(_p: ActionState, fd: FormData): Promise<
   let id: string | null = null;
   const res = await run(async () => {
     const v = await requireViewer();
-    // Staff pick "athlete|payer" from one list; families post both ids from their own account.
-    const [athleteId, payerAccountId] = s(fd, "pair") ? s(fd, "pair").split("|") : [s(fd, "athleteId"), s(fd, "payerAccountId")];
+    // Staff pick "athlete:payer" from one list; families post both ids from their own account.
+    const [athleteId, payerAccountId] = s(fd, "pair") ? s(fd, "pair").split(":") : [s(fd, "athleteId"), s(fd, "payerAccountId")];
     if (!athleteId || !payerAccountId) throw new UserError("Choose who is signing up.", { pair: "Required" });
     const r = await db.transaction((tx) => startSignupFlow(tx, v, { athleteId, payerAccountId }));
     id = r.flow.id;

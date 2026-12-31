@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PersonPicker } from "@/components/person-lookup";
 import { ActionForm, SubmitButton, type ActionState } from "@/components/forms";
 import { Field, Input, Select } from "@/components/ui";
 import { computeTax, formatRate } from "@/lib/billing/tax";
@@ -33,7 +34,6 @@ const LINES = [0, 1, 2, 3, 4];
  */
 export function PosTerminal({
   products,
-  customers,
   methods,
   saleAction,
   taxRateBps,
@@ -50,7 +50,6 @@ export function PosTerminal({
   taxRateBps: number;
   taxLabel: string;
   products: PosProduct[];
-  customers: { value: string; label: string }[];
   methods: readonly { value: string; label: string }[];
   saleAction: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   children?: React.ReactNode;
@@ -209,14 +208,7 @@ export function PosTerminal({
         <div ref={cartRef} onChange={read} onInput={read}>
           <ActionForm action={saleAction} id="pos-sale" className="space-y-4 p-4" resetOnSuccess>
             <Field label="Customer" htmlFor="athletePayer" hint="Leave as walk-in for anonymous retail. Packs/drop-ins need an athlete (credits).">
-              <Select id="athletePayer" name="athletePayer" defaultValue="">
-                <option value="">Walk-in customer</option>
-                {customers.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </Select>
+              <PersonPicker id="athletePayer" name="athletePayer" kind="billable" placeholder="Walk-in, or type a name" />
             </Field>
             <fieldset className="space-y-2">
               <legend className="mb-1 text-sm font-semibold">Cart</legend>

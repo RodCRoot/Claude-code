@@ -519,19 +519,6 @@ export async function listRequests(tx: Tx, v: Viewer, f: RequestFilter = {}, tod
 /** Options for the request form: athletes, possible requesters (guardians + athletes), staff, recent threads. */
 export async function requestFormOptions(tx: Tx, v: Viewer) {
   assertCanManageRequests(v);
-  const athleteRows = await tx
-    .select({ id: athletes.id, first: people.firstName, last: people.lastName, active: athletes.active })
-    .from(athletes)
-    .innerJoin(people, eq(people.id, athletes.personId))
-    .where(and(eq(athletes.orgId, v.orgId), sql`${people.archivedAt} is null`))
-    .orderBy(people.lastName, people.firstName);
-  const requesterRows = await tx.execute(sql`
-    select p.id, p.first_name || ' ' || p.last_name as name from people p
-    where p.org_id = ${v.orgId} and p.archived_at is null
-      and (exists (select 1 from guardianships g where g.guardian_person_id = p.id and g.status = 'active')
-        or exists (select 1 from athletes a where a.person_id = p.id)
-        or exists (select 1 from payer_authorizations pa where pa.person_id = p.id))
-    order by p.last_name, p.first_name limit 1000`);
   const staff = await tx
     .select({ id: users.id, name: users.displayName })
     .from(users)
@@ -544,8 +531,6 @@ export async function requestFormOptions(tx: Tx, v: Viewer) {
     .orderBy(sql`${threads.lastMessageAt} desc nulls last`)
     .limit(100);
   return {
-    athletes: athleteRows.map((a) => ({ id: a.id, name: `${a.first} ${a.last}${a.active ? "" : " (inactive)"}` })),
-    requesters: requesterRows.rows as { id: string; name: string }[],
     staff,
     threads: threadRows,
   };

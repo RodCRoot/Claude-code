@@ -181,6 +181,7 @@ export async function syncJourneys(tx: Tx, orgId: string, opts: { today?: string
     return f;
   };
   const visitDays = new Map<string, string[]>();
+  const endOfToday = endOfDay(today);
   for (const r of await rowsOf<{ athlete_id: string; status: string; starts_at: string | Date }>(
     tx,
     sql`select b.athlete_id, b.status, s.starts_at from bookings b join schedule_sessions s on s.id = b.session_id
@@ -189,9 +190,11 @@ export async function syncJourneys(tx: Tx, orgId: string, opts: { today?: string
   )) {
     const at = new Date(r.starts_at);
     fact(r.athlete_id).bookedStarts.push(at);
-    if (r.status === "attended" && at < endOfDay(today)) {
+    if (r.status === "attended" && at < endOfToday) {
       fact(r.athlete_id).attendedStarts.push(at);
-      visitDays.set(r.athlete_id, [...(visitDays.get(r.athlete_id) ?? []), localYmd(at, tz)]);
+      const days = visitDays.get(r.athlete_id);
+      if (days) days.push(localYmd(at, tz));
+      else visitDays.set(r.athlete_id, [localYmd(at, tz)]);
     }
   }
   for (const r of await rowsOf<{ athlete_id: string; created_at: string | Date }>(

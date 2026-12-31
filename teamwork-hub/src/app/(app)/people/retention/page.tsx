@@ -8,6 +8,8 @@ import { actionLabel, LEVEL_LABEL, LOSS_REASONS, OUTCOME_LABEL, reasonLabel, RET
 import { filterRadar, retentionRadar, type RadarRow } from "@/lib/retention/radar";
 import { recentOutcomes } from "@/lib/retention/save-log";
 import { ActionForm, SubmitButton } from "@/components/forms";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { Badge, ButtonLink, Callout, EmptyState, Field, PageHeader, Select, StatusBadge, Textarea, buttonClass } from "@/components/ui";
 import { KpiTile, MemberAvatar, Widget } from "@/components/profile/studio";
 import { PeopleTabs } from "@/components/people-tabs";
@@ -186,6 +188,8 @@ export default async function RetentionRadarPage({ searchParams }: { searchParam
   const plan = plans.find((p) => p === sp.plan);
   const sort = (["value", "level", "name"] as const).find((s) => s === sp.sort) ?? (showBilling ? "value" : "level");
   const rows = filterRadar(radar.rows, { level, coach, plan, signal, sort });
+  const shown = pageOf(rows, sp.page, 25);
+  const here = new URLSearchParams(Object.entries({ level, coach, plan, signal, sort: sp.sort }).flatMap(([k, x]) => (x ? [[k, x]] : []))).toString();
   const filtered = !!(level || coach || plan || signal);
 
   return (
@@ -292,11 +296,12 @@ export default async function RetentionRadarPage({ searchParams }: { searchParam
             </div>
           ) : (
             <ul className="divide-y divide-edge">
-              {rows.map((r) => (
+              {shown.rows.map((r) => (
                 <Row key={r.athleteId} r={r} tz={tz} showBilling={showBilling} />
               ))}
             </ul>
           )}
+          <Pager p={shown} href={`/people/retention${here ? `?${here}` : ""}`} noun="members" />
         </Widget>
 
         <div className="grid min-w-0 content-start gap-4">

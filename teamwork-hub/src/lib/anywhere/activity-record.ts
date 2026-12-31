@@ -32,10 +32,10 @@
  */
 import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import type { Tx } from "@/db";
-import { activitySessions, anywhereAfterChecks, anywhereCalendarLinks, anywhereSeasonEvents, anywhereSeasons, anywhereSportLogs, bookings, scheduleSessions, type AfterCheckParticipated } from "@/db/schema";
+import { activitySessions, anywhereAfterChecks, anywhereCalendarLinks, anywhereSeasonEvents, anywhereSeasons, anywhereSportLogs, bookings, deviceWorkouts, scheduleSessions, type AfterCheckParticipated } from "@/db/schema";
 import { AuthzError, isStaff, requireOnAthlete, type Viewer } from "@/lib/authz/policy";
 import { scopedAthletes } from "@/lib/science/access";
-import { CHECKIN_LOAD_SOURCE, loadAlerts, loadEntries, type LoadAlert, type LoadOrigin } from "@/lib/science/load";
+import { CHECKIN_LOAD_SOURCE, loadAlerts, loadEntriesFor, type LoadAlert, type LoadOrigin, type LoadRow } from "@/lib/science/load";
 import { addDaysYmd, fmtTime, localDayBounds, localYmd, startOfWeekYmd } from "@/lib/time";
 import { answerableFrom, reviewerFirstNames, reviewOf, type CheckReview } from "./after-check";
 import { orgCalendarSettings } from "./calendar-settings";
@@ -216,29 +216,77 @@ export function rollUpWeeks(items: readonly ActivityItem[], fromYmd: string, toY
 
 /** Read the record for one athlete. No access check: callers have done it. */
 async function recordFor(tx: Tx, orgId: string, athleteId: string, range: { from: string; to: string }, now: Date, tz: string): Promise<ActivityItem[]> {
+  return (await recordsFor(tx, orgId, [athleteId], range, now, tz)).get(athleteId) ?? [];
+}
+
+/** The same for many athletes, with one set of queries for all of them. Athletes with nothing on record are absent from the map. */
+async function recordsFor(tx: Tx, orgId: string, athleteIds: readonly string[], range: { from: string; to: string }, now: Date, tz: string): Promise<Map<string, ActivityItem[]>> {
   const today = localYmd(now, tz);
   const from = range.from;
   const to = range.to > today ? today : range.to;
-  if (to < from) return [];
+  const ids = [...athleteIds];
+  const result = new Map<string, ActivityItem[]>();
+  if (to < from || !ids.length) return result;
   const [load, acts, logs, checks, eventRows, attended] = [
-    await loadEntries(tx, orgId, athleteId, from, to),
-    await tx.select({ id: activitySessions.id, source: activitySessions.source }).from(activitySessions).where(and(eq(activitySessions.orgId, orgId), eq(activitySessions.athleteId, athleteId), gte(activitySessions.activityDate, from), lte(activitySessions.activityDate, to))),
-    await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.orgId, orgId), eq(anywhereSportLogs.athleteId, athleteId), gte(anywhereSportLogs.occurrenceDate, from), lte(anywhereSportLogs.occurrenceDate, to))),
-    await tx.select().from(anywhereAfterChecks).where(and(eq(anywhereAfterChecks.orgId, orgId), eq(anywhereAfterChecks.athleteId, athleteId), gte(anywhereAfterChecks.occurrenceDate, from), lte(anywhereAfterChecks.occurrenceDate, to))),
+    await loadEntriesFor(tx, orgId, ids, from, to),
+    await tx.select({ id: activitySessions.id, athleteId: activitySessions.athleteId, source: activitySessions.source }).from(activitySessions).where(and(eq(activitySessions.orgId, orgId), inArray(activitySessions.athleteId, ids), gte(activitySessions.activityDate, from), lte(activitySessions.activityDate, to))),
+    await tx.select().from(anywhereSportLogs).where(and(eq(anywhereSportLogs.orgId, orgId), inArray(anywhereSportLogs.athleteId, ids), gte(anywhereSportLogs.occurrenceDate, from), lte(anywhereSportLogs.occurrenceDate, to))),
+    await tx.select().from(anywhereAfterChecks).where(and(eq(anywhereAfterChecks.orgId, orgId), inArray(anywhereAfterChecks.athleteId, ids), gte(anywhereAfterChecks.occurrenceDate, from), lte(anywhereAfterChecks.occurrenceDate, to))),
     await tx
       .select({ e: anywhereSeasonEvents, team: anywhereSeasons.teamName, link: anywhereCalendarLinks.label })
       .from(anywhereSeasonEvents)
       .leftJoin(anywhereSeasons, eq(anywhereSeasons.id, anywhereSeasonEvents.seasonId))
       .leftJoin(anywhereCalendarLinks, eq(anywhereCalendarLinks.id, anywhereSeasonEvents.calendarLinkId))
-      .where(and(eq(anywhereSeasonEvents.orgId, orgId), eq(anywhereSeasonEvents.athleteId, athleteId), lte(anywhereSeasonEvents.startsOn, to), gte(anywhereSeasonEvents.endsOn, from))),
+      .where(and(eq(anywhereSeasonEvents.orgId, orgId), inArray(anywhereSeasonEvents.athleteId, ids), lte(anywhereSeasonEvents.startsOn, to), gte(anywhereSeasonEvents.endsOn, from))),
     await tx
-      .select({ id: bookings.id, title: scheduleSessions.title, startsAt: scheduleSessions.startsAt })
+      .select({ id: bookings.id, athleteId: bookings.athleteId, title: scheduleSessions.title, startsAt: scheduleSessions.startsAt })
       .from(bookings)
       .innerJoin(scheduleSessions, eq(scheduleSessions.id, bookings.sessionId))
-      .where(and(eq(bookings.orgId, orgId), eq(scheduleSessions.orgId, orgId), eq(bookings.athleteId, athleteId), eq(bookings.status, "attended"), ne(scheduleSessions.status, "cancelled"), gte(scheduleSessions.startsAt, localDayBounds(from, tz).start), lte(scheduleSessions.startsAt, localDayBounds(to, tz).end))),
+      .where(and(eq(bookings.orgId, orgId), eq(scheduleSessions.orgId, orgId), inArray(bookings.athleteId, ids), eq(bookings.status, "attended"), ne(scheduleSessions.status, "cancelled"), gte(scheduleSessions.startsAt, localDayBounds(from, tz).start), lte(scheduleSessions.startsAt, localDayBounds(to, tz).end))),
   ];
   const reviewers = await reviewerFirstNames(tx, orgId, checks.map((c) => c.reviewedBy));
-  const watch = await deviceRecordRows(tx, orgId, athleteId, from, to, tz);
+  // Few athletes have a watch: those are read one at a time.
+  const wearers = await tx.selectDistinct({ id: deviceWorkouts.athleteId }).from(deviceWorkouts).where(and(eq(deviceWorkouts.orgId, orgId), inArray(deviceWorkouts.athleteId, ids), gte(deviceWorkouts.localDate, from), lte(deviceWorkouts.localDate, to)));
+  const watchOf = new Map<string, DeviceRecordRow[]>();
+  for (const w of wearers) watchOf.set(w.id, await deviceRecordRows(tx, orgId, w.id, from, to, tz));
+  const by = { acts: Map.groupBy(acts, (r) => r.athleteId), logs: Map.groupBy(logs, (r) => r.athleteId), checks: Map.groupBy(checks, (r) => r.athleteId), events: Map.groupBy(eventRows, (r) => r.e.athleteId), attended: Map.groupBy(attended, (r) => r.athleteId) };
+  for (const id of new Set([load, by.acts, by.logs, by.checks, by.events, by.attended, watchOf].flatMap((m) => [...m.keys()]))) {
+    const items = await assembleRecord(tx, orgId, {
+      load: load.get(id) ?? [],
+      acts: by.acts.get(id) ?? [],
+      logs: by.logs.get(id) ?? [],
+      checks: by.checks.get(id) ?? [],
+      eventRows: by.events.get(id) ?? [],
+      attended: by.attended.get(id) ?? [],
+      watch: watchOf.get(id) ?? [],
+      reviewers,
+      from,
+      to,
+      now,
+      tz,
+    });
+    if (items.length) result.set(id, items);
+  }
+  return result;
+}
+
+type RecordParts = {
+  load: LoadRow[];
+  acts: { id: string; source: string | null }[];
+  logs: (typeof anywhereSportLogs.$inferSelect)[];
+  checks: (typeof anywhereAfterChecks.$inferSelect)[];
+  eventRows: { e: typeof anywhereSeasonEvents.$inferSelect; team: string | null; link: string | null }[];
+  attended: { id: string; title: string; startsAt: Date }[];
+  watch: DeviceRecordRow[];
+  reviewers: Awaited<ReturnType<typeof reviewerFirstNames>>;
+  from: string;
+  to: string;
+  now: Date;
+  tz: string;
+};
+
+/** One athlete's rows into one list of lines. Only watch workouts can need another query. */
+async function assembleRecord(tx: Tx, orgId: string, { load, acts, logs, checks, eventRows, attended, watch, reviewers, from, to, now, tz }: RecordParts): Promise<ActivityItem[]> {
   // The load row a person's rating wrote for a watch entry is shown on that entry's line, not as a line of its own.
   const ownLoadOf = new Map(watch.filter((d) => d.ownLoadId).map((d) => [d.ownLoadId!, d]));
   const watchedDays = new Set(watch.filter((d) => d.target?.kind === "event").map((d) => `${d.target!.id}:${d.target!.date}`));
@@ -478,9 +526,10 @@ export async function workloadBoard(tx: Tx, v: Viewer, now = new Date()): Promis
   const school = await schoolDaysFor(tx, v.orgId, scoped.map((a) => a.id), lastWeekStart, addDaysYmd(weekStart, 6));
   const rows: WorkloadRow[] = [];
   let quiet = 0;
+  const records = await recordsFor(tx, v.orgId, scoped.map((a) => a.id), { from: lastWeekStart, to: today }, now, tz);
   for (const a of scoped) {
-    const items = await recordFor(tx, v.orgId, a.id, { from: lastWeekStart, to: today }, now, tz);
-    if (!items.length) {
+    const items = records.get(a.id);
+    if (!items) {
       quiet++;
       continue;
     }

@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
+import { PersonPicker } from "@/components/person-lookup";
+import { Pager } from "@/components/pager";
 import { Badge, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui";
 import { isBillingStaff } from "@/lib/billing/access";
 import { listCatalog } from "@/lib/billing/catalog";
-import { listInvoices, payerOptions } from "@/lib/billing/queries";
+import { searchInvoices } from "@/lib/billing/queries";
 import { formatMoney } from "@/lib/money";
 import { fmtDate, todayLocal } from "@/lib/time";
 import { createInvoiceAction } from "../actions";
@@ -16,13 +18,15 @@ export const metadata = { title: "Invoices" };
 
 const FILTERS = ["all", "open", "past_due", "paid", "draft", "void", "uncollectible"];
 
-export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string }> }) {
   const v = await requireBillingViewer();
-  const { status = "all" } = await searchParams;
+  const { status = "all", q = "", page } = await searchParams;
   const staff = isBillingStaff(v);
   if (!staff) return <FamilyBills v={v} />;
   const today = todayLocal();
-  const rows = await listInvoices(db, v, { status });
+  const list = await searchInvoices(db, v, { status, q, page });
+  const { rows, totals } = list;
+  const query = new URLSearchParams({ ...(status !== "all" ? { status } : {}), ...(q ? { q } : {}) }).toString();
   return (
     <>
       <PageHeader kicker="Billing" title={staff ? "Invoices" : "Invoices & receipts"} />
@@ -33,14 +37,24 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             label="Filter invoices"
             items={FILTERS.map((f) => ({ href: f === "all" ? "/billing/invoices" : `/billing/invoices?status=${f}`, label: f.replace("_", " "), current: status === f }))}
           />
+          <form action="/billing/invoices" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
+            {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
+            <label htmlFor="list-q" className="sr-only">
+              Search invoices
+            </label>
+            <Input id="list-q" name="q" type="search" defaultValue={q} placeholder="Payer, athlete or number" className="h-9" />
+            <button type="submit" className="h-9 shrink-0 rounded-md border border-edge bg-surface px-3 text-sm font-semibold hover:bg-surface-2">
+              Search
+            </button>
+          </form>
           <p className="text-xs text-ink-2">
-            <strong className="tabular">{rows.length}</strong> invoice{rows.length === 1 ? "" : "s"}
+            <strong className="tabular">{list.total.toLocaleString("en-US")}</strong> invoice{list.total === 1 ? "" : "s"}
           </p>
         </div>
         <div>
           {rows.length === 0 ? (
             <div className="p-4">
-              <EmptyState title="No invoices" />
+              <EmptyState title={q ? `Nothing found for "${q}"` : "No invoices"} />
             </div>
           ) : (
             <Table caption="Invoices" className="[&_table]:min-w-[720px]">
@@ -74,20 +88,15 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                   </tr>
                 ))}
               </tbody>
-              {new Set(rows.map((r) => r.invoice.currency)).size === 1 ? (
+              {totals ? (
                 <tfoot>
                   <tr className="bg-th font-bold">
                     <th scope="row" colSpan={staff ? 4 : 3} className="border-t-2 border-edge px-3 py-2 text-left text-xs uppercase tracking-wide">
-                      Totals · {rows.filter((r) => r.invoice.status !== "void").length} invoices (void excluded)
+                      Totals · {totals.count.toLocaleString("en-US")} invoices (void excluded)
                     </th>
-                    {[
-                      rows.reduce((s, r) => s + (r.invoice.status === "void" ? 0 : r.invoice.totalMinor), 0),
-                      rows.reduce((s, r) => s + (r.invoice.status === "void" ? 0 : r.money.settledMinor), 0),
-                      rows.reduce((s, r) => s + (r.invoice.status === "void" ? 0 : r.money.pendingMinor), 0),
-                      rows.reduce((s, r) => s + (r.invoice.status === "void" ? 0 : r.money.balanceMinor), 0),
-                    ].map((m, i) => (
+                    {[totals.totalMinor, totals.settledMinor, totals.pendingMinor, totals.balanceMinor].map((m, i) => (
                       <td key={i} className="border-t-2 border-edge px-3 py-2 text-right whitespace-nowrap">
-                        <Money minor={m} currency={rows[0].invoice.currency} />
+                        <Money minor={m} currency={totals.currency} />
                       </td>
                     ))}
                   </tr>
@@ -95,6 +104,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               ) : null}
             </Table>
           )}
+          <Pager p={list} href={`/billing/invoices${query ? `?${query}` : ""}`} noun="invoices" />
         </div>
       </section>
       {staff ? <NewInvoice orgId={v.orgId} today={today} /> : null}
@@ -103,9 +113,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
 }
 
 async function NewInvoice({ orgId, today }: { orgId: string; today: string }) {
-  const [payers, catalog] = await Promise.all([payerOptions(db, orgId), listCatalog(db, orgId, today)]);
+  const catalog = await listCatalog(db, orgId, today);
   const sellable = catalog.filter((c) => c.product.active && c.current && c.product.kind !== "recurring_membership");
-  const athletes = payers.flatMap((p) => p.athletes.map((a) => ({ ...a, payer: p.name })));
   return (
     <Card className="mt-6" id="new">
       <CardHeader title="New manual invoice" kicker="Staff" />
@@ -113,10 +122,7 @@ async function NewInvoice({ orgId, today }: { orgId: string; today: string }) {
         <ActionForm action={createInvoiceAction} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3 [&>*]:min-w-0">
             <Field label="Payer account" htmlFor="payerAccountId" required>
-              <Select id="payerAccountId" name="payerAccountId" required defaultValue="">
-                <option value="" disabled>Choose…</option>
-                {payers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </Select>
+              <PersonPicker id="payerAccountId" name="payerAccountId" kind="payers" required placeholder="Parent, account or athlete name" />
             </Field>
             <Field label="Due date" htmlFor="dueDate" hint="Defaults to the org's due-days setting">
               <Input id="dueDate" name="dueDate" type="date" />
@@ -145,10 +151,7 @@ async function NewInvoice({ orgId, today }: { orgId: string; today: string }) {
                   <Input id={`line${i}Qty`} name={`line${i}Qty`} type="number" min={1} defaultValue={1} />
                 </Field>
                 <Field label="Athlete (for credits)" htmlFor={`line${i}Athlete`} className="sm:col-span-3">
-                  <Select id={`line${i}Athlete`} name={`line${i}Athlete`} defaultValue="">
-                    <option value="">—</option>
-                    {athletes.map((a) => <option key={`${a.payerAccountId}-${a.athleteId}`} value={a.athleteId}>{a.first} {a.last} ({a.payer})</option>)}
-                  </Select>
+                  <PersonPicker id={`line${i}Athlete`} name={`line${i}Athlete`} kind="athletes" />
                 </Field>
               </div>
             ))}

@@ -92,26 +92,40 @@ export type LoadRow = LoadEntry & { id: string; source: "activity" | "workout"; 
 
 /** All load entries (manual activity sessions + completed workouts not already linked) for one athlete. */
 export async function loadEntries(tx: Tx, orgId: string, athleteId: string, from: string, to: string): Promise<LoadRow[]> {
-  const acts = await tx
+  return (await loadEntriesFor(tx, orgId, [athleteId], from, to)).get(athleteId) ?? [];
+}
+
+/** The same for many athletes with two queries in total. Athletes with nothing on record are absent from the map. */
+export async function loadEntriesFor(tx: Tx, orgId: string, athleteIds: readonly string[], from: string, to: string): Promise<Map<string, LoadRow[]>> {
+  if (!athleteIds.length) return new Map();
+  const allActs = await tx
     .select()
     .from(activitySessions)
-    .where(and(eq(activitySessions.orgId, orgId), eq(activitySessions.athleteId, athleteId), gte(activitySessions.activityDate, from), lte(activitySessions.activityDate, to)))
+    .where(and(eq(activitySessions.orgId, orgId), inArray(activitySessions.athleteId, [...athleteIds]), gte(activitySessions.activityDate, from), lte(activitySessions.activityDate, to)))
     .orderBy(asc(activitySessions.activityDate));
-  const linked = new Set(acts.map((a) => a.workoutId).filter(Boolean));
   const { start } = localDayBounds(addDaysYmd(from, -1));
   const { end } = localDayBounds(addDaysYmd(to, 1));
-  const wos = await tx
+  const allWos = await tx
     .select()
     .from(workouts)
     .where(
       and(
         eq(workouts.orgId, orgId),
-        eq(workouts.athleteId, athleteId),
+        inArray(workouts.athleteId, [...athleteIds]),
         eq(workouts.status, "completed"),
         gte(workouts.scheduledDate, addDaysYmd(from, -1)),
         lte(workouts.scheduledDate, addDaysYmd(to, 1)),
       ),
     );
+  const actsOf = Map.groupBy(allActs, (a) => a.athleteId);
+  const wosOf = Map.groupBy(allWos, (w) => w.athleteId);
+  const result = new Map<string, LoadRow[]>();
+  for (const id of new Set([...actsOf.keys(), ...wosOf.keys()])) result.set(id, mergeEntries(actsOf.get(id) ?? [], wosOf.get(id) ?? [], { from, to, start, end }));
+  return result;
+}
+
+function mergeEntries(acts: (typeof activitySessions.$inferSelect)[], wos: (typeof workouts.$inferSelect)[], { from, to, start, end }: { from: string; to: string; start: Date; end: Date }): LoadRow[] {
+  const linked = new Set(acts.map((a) => a.workoutId).filter(Boolean));
   const out: LoadRow[] = acts.map((a) => ({
     id: a.id,
     source: "activity",
@@ -208,9 +222,10 @@ export async function loadAlerts(tx: Tx, v: Viewer, asOf = todayLocal()): Promis
       .map((r) => r.a)
       .concat((await tx.select({ a: workouts.athleteId }).from(workouts).where(and(eq(workouts.orgId, v.orgId), isNotNull(workouts.completedAt), inArray(workouts.athleteId, athletes.map((a) => a.id)), gte(workouts.scheduledDate, from)))).map((r) => r.a)),
   );
+  const entriesOf = await loadEntriesFor(tx, v.orgId, [...anyData], addDaysYmd(from, -1), asOf);
   for (const a of athletes) {
     if (!anyData.has(a.id)) continue; // athletes not using load monitoring at all aren't alerted on
-    const entries = await loadEntries(tx, v.orgId, a.id, addDaysYmd(from, -1), asOf);
+    const entries = entriesOf.get(a.id) ?? [];
     const series = dailyLoadSeries(entries, addDaysYmd(from, -1), asOf);
     const acwr = acwrRolling(series, metricsAnchor(series, asOf), { minCoverage: settings.acwrMinCoverage });
     if (acwr.ratio === null) out.push({ athleteId: a.id, name: a.name, kind: "insufficient_data", acwr });

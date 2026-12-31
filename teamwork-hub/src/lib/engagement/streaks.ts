@@ -8,7 +8,7 @@
  *     unless the athlete trained anyway, in which case it counts;
  *   - the current week never breaks the streak while it is still in progress.
  */
-import { addDaysYmd, DEFAULT_TZ, localYmd, startOfWeekYmd } from "@/lib/time";
+import { addDaysYmd, DEFAULT_TZ, localYmd, nextWeekYmd, startOfWeekYmd } from "@/lib/time";
 
 /** Inclusive facility-local dates. */
 export type HoldRange = { start: string; end: string };
@@ -23,6 +23,7 @@ export function weekStartOf(d: Date | string, tz = DEFAULT_TZ): string {
 
 /** Does any day of the week starting `weekStart` fall inside a hold? */
 export function isHoldWeek(weekStart: string, holds: readonly HoldRange[]): boolean {
+  if (!holds.length) return false;
   const weekEnd = addDaysYmd(weekStart, 6);
   return holds.some((h) => h.start <= weekEnd && h.end >= weekStart);
 }
@@ -55,7 +56,7 @@ export function computeStreak(input: {
   let best = 0;
   if (active.size) {
     const first = [...active].sort()[0];
-    for (let w = first; w <= thisWeek; w = addDaysYmd(w, 7)) {
+    for (let w = first; w <= thisWeek; w = nextWeekYmd(w)) {
       if (active.has(w)) {
         run++;
         if (run > best) best = run;
