@@ -1,0 +1,6 @@
+# Athlete data never belongs in this public repository
+*.db
+*.csv
+athletes.json
+dashboard.html
+__pycache__/
