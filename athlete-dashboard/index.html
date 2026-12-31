@@ -46,7 +46,7 @@ const ATHLETES = [
     id: 'marcus-bell', name: 'Marcus Bell', age: 17, sex: 'M', sport: 'Football', position: 'Linebacker',
     school: 'Northside High (sample)', group: ['High School'], coach: 'Rod', memberSince: '2024-06-10',
     phase: 'Combine Prep', nextTest: ago(-10),
-    goals: { sprint40: 4.60, sprint10: 1.60, sprint25: 3.08, vertical: 19.5, broad: 114, weight: 210 },
+    goals: { sprint40: 4.60, sprint10: 1.60, sprint25: 3.08, vertical: 19.5, standvert: 25, broad: 114, weight: 210 },
     tests: {
       // splits: t10 and t25 come from ONE run. run10/run25 name the run each split came from.
       splits: [
@@ -54,7 +54,8 @@ const ATHLETES = [
         { date: ago(42), t10: 1.75, t25: 3.35, run10: 'A', run25: 'A', start: '3-point', timing: 'electronic' },
         { date: ago(7),  t10: 1.70, t25: 3.25, run10: 'B', run25: 'B', start: '3-point', timing: 'electronic' }],
       sprint40: [{ date: ago(84), value: 5.06 }, { date: ago(42), value: 4.89 }, { date: ago(7), value: 4.71 }],
-      vertical: [{ date: ago(84), value: 16.2 }, { date: ago(56), value: 16.9 }, { date: ago(28), value: 17.4 }, { date: ago(7), value: 18.1 }],
+      vertical: [{ date: ago(84), value: 16.2 }, { date: ago(56), value: 16.9 }, { date: ago(28), value: 17.4 }, { date: ago(7), value: 18.1 }],   // force plates, hands on hips
+      standvert: [{ date: ago(84), value: 21.0 }, { date: ago(7), value: 23.5 }],   // OVR, arm swing
       rsimod:   [{ date: ago(84), value: 0.44 }, { date: ago(56), value: 0.47 }, { date: ago(28), value: 0.49 }, { date: ago(7), value: 0.52 }],
       takeoff:  [{ date: ago(84), value: 0.94 }, { date: ago(7), value: 0.88 }],
       braking:  [{ date: ago(84), value: 104 }, { date: ago(28), value: 111 }, { date: ago(7), value: 117 }],
@@ -222,6 +223,7 @@ const ATHLETES = [
       sprint40: [{ date: ago(82), value: 4.84 }, { date: ago(24), value: 4.71 },
                  { date: ago(2), value: 4.26 }],              // 9.6% faster than the best: held for review
       vertical: [{ date: ago(82), value: 17.1 }, { date: ago(24), value: 18.3 }],
+      standvert: [{ date: ago(82), value: 22.5 }, { date: ago(24), value: 24.0 }],
       rsimod:   [{ date: ago(82), value: 0.48 }, { date: ago(24), value: 0.53 }],
       takeoff:  [{ date: ago(82), value: 0.90 }, { date: ago(24), value: 0.88 }],
       braking:  [{ date: ago(82), value: 96 }, { date: ago(24), value: 101 }],
@@ -253,7 +255,10 @@ const TEST_TYPES = {
   splits:      { name: '10 + 25 yard splits', unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  kind: 'splits' },
   sprint10:    { name: '10-yard sprint',      unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  range: [1.3, 4] },
   sprint25:    { name: '25-yard sprint',      unit: 's',  better: 'low',  dec: 2, reviewPct: 8,  range: [2.5, 8] },
-  vertical:    { name: 'Vertical jump',       unit: 'in', better: 'high', dec: 1, reviewPct: 12, range: [3, 50] },
+  // Two different jumps, never mixed. vertical = countermovement jump on the force plates, hands on hips.
+  // standvert = standing vertical on the OVR, with an arm swing.
+  vertical:    { name: 'Countermovement jump', unit: 'in', better: 'high', dec: 1, reviewPct: 12, range: [3, 40], how: 'force plates, hands on hips' },
+  standvert:   { name: 'Standing vertical',   unit: 'in', better: 'high', dec: 1, reviewPct: 12, range: [4, 50], how: 'arm swing, OVR' },
   broad:       { name: 'Broad jump',          unit: 'in', better: 'high', dec: 0, reviewPct: 12, range: [24, 150] },
   rsimod:      { name: 'RSI modified',        unit: '',   better: 'high', dec: 2, reviewPct: 25, range: [0.05, 1.5] },
   takeoff:     { name: 'Time to takeoff',     unit: 's',  better: 'low',  dec: 2, reviewPct: 30, range: [0.3, 2] },
@@ -270,7 +275,7 @@ const TEST_TYPES = {
    Published reference numbers. toUnit converts our unit to the study's unit.
      pct    [[percentile, value], ...]  read straight from the paper's table
      mean/sd                            percentile is approximate (assumes a bell curve)
-   "protocol" matters: a jump with an arm swing cannot be compared with hands on hips.
+   Arm-swing jump norms go under standvert. Hands-on-hips norms go under vertical.
    ------------------------------------------------------------------------------------- */
 const IN_CM = 2.54;
 const S = {   // sources
@@ -288,7 +293,7 @@ const NORMS = [
   // Vertical jump by single year of age, 12 to 15 only (the study stops at 15)
   ...[['M', 12, [20.6, 24.4, 24.8, 27.3, 30.1]], ['M', 13, [24.4, 26.3, 27.4, 28.4, 30.2]], ['M', 14, [25.4, 27.7, 28.5, 30.8, 33.8]], ['M', 15, [29.9, 32.6, 34.4, 36.9, 41.1]],
       ['F', 12, [20.1, 22.3, 23.5, 25.3, 26.8]], ['F', 13, [21.4, 23.6, 25.3, 26.5, 28.5]], ['F', 14, [23.0, 25.3, 26.7, 27.3, 30.1]], ['F', 15, [23.0, 25.0, 26.4, 27.7, 31.6]]]
-    .map(([sex, age, v]) => ({ test: 'vertical', sex, ages: [age, age], protocol: 'hands-on-hips', toUnit: IN_CM, unit: 'cm', pct: tbl(P5, v), src: S.cmjYouth })),
+    .map(([sex, age, v]) => ({ test: 'vertical', sex, ages: [age, age], toUnit: IN_CM, unit: 'cm', pct: tbl(P5, v), src: S.cmjYouth })),
   // Broad jump by single year of age
   ...[['M', 11, [122.9, 138.1, 147.0, 154.0, 160.2, 163.2, 166.2, 172.3, 179.1, 187.5, 201.4]], ['M', 12, [133.1, 149.0, 158.2, 165.5, 172.0, 175.1, 178.2, 184.6, 191.6, 200.3, 214.7]],
       ['M', 13, [143.9, 160.5, 170.1, 177.7, 184.4, 187.6, 190.8, 197.4, 204.7, 213.7, 228.6]], ['M', 14, [154.5, 171.6, 181.6, 189.4, 196.3, 199.6, 202.9, 209.7, 217.2, 226.4, 241.7]],
@@ -308,7 +313,7 @@ const NORMS = [
   { test: 'sprint40', sport: 'Football', sex: 'M', ages: [14, 18], toUnit: 1, unit: 's', mean: 5.3, sd: 0.4, src: S.hsFootball },
   { test: 'sprint10', sport: 'Football', sex: 'M', ages: [14, 18], toUnit: 1, unit: 's', mean: 1.9, sd: 0.2, src: S.hsFootball },
   { test: 'broad',    sport: 'Football', sex: 'M', ages: [14, 18], toUnit: IN_CM, unit: 'cm', mean: 245, sd: 28, src: S.hsFootball },
-  { test: 'vertical', sport: 'Football', sex: 'M', ages: [14, 18], protocol: 'arm-swing', toUnit: IN_CM, unit: 'cm', mean: 63, sd: 10, src: S.hsFootball },
+  { test: 'standvert', sport: 'Football', sex: 'M', ages: [14, 18], toUnit: IN_CM, unit: 'cm', mean: 63, sd: 10, src: S.hsFootball },
   // Softball (start line was 0.5 m behind the first gate, which makes times look faster)
   { test: 'sprint10', sport: 'Softball', sex: 'F', ages: [13, 18], toUnit: 1, unit: 's', mean: 1.82, sd: 0.08, src: S.hsSoftball },
   { test: 'broad',    sport: 'Softball', sex: 'F', ages: [13, 18], toUnit: IN_CM, unit: 'cm', mean: 194, sd: 17, src: S.hsSoftball },
@@ -325,7 +330,7 @@ const NORMS = [
 
 /* Which numbers matter most for each sport, in order. Drives the Benchmarks card. */
 const SPORT_PRIORITIES = {
-  Football:   ['sprint10', 'sprint40', 'squatbw', 'broad', 'vertical', 'rsimod'],
+  Football:   ['sprint10', 'sprint40', 'squatbw', 'broad', 'standvert', 'vertical', 'rsimod'],
   Volleyball: ['vertical', 'rsimod', 'squatbw', 'broad', 'sprint10'],
   Baseball:   ['sprint10', 'broad', 'squatbw', 'rsimod', 'vertical'],
   Softball:   ['sprint10', 'broad', 'squatbw', 'vertical', 'rsimod'],
@@ -343,11 +348,10 @@ const CONFIG = {
   asymLimit: 10,                 // percent. A prompt to look closer, not an injury prediction.
   recoveryDownDays: 3, recoveryDropPct: 10,
   makeupWindowDays: 60,          // missed sessions in this window can still be made up
-  squatStandard: age => age <= 12 ? 0.9 : 1.4,   // Teamwork standard, x bodyweight. 0.9 at 11-12 is the research average.
-  jumpProtocol: 'hands-on-hips', // or 'arm-swing'. Decides which jump norms may be used.
+  squatStandard: age => age <= 12 ? 0.9 : 1.4,   // Teamwork standard, x bodyweight, same for males and females. 0.9 at 11-12 is the research average.
   sprint: { plusMinus: 0.07, tauMin: 0.35, tauMax: 1.10,
             topSpeedMph: { ms: [9, 21], hs: [11, 24], college: [13, 25] } },   // believable range by age group
-  boardTests: ['sprint40', 'sprint10', 'vertical', 'broad', 'frontsquat', 'gobletsquat', 'backsquat', 'trapbar', 'bench'],   // Team view and gym TV
+  boardTests: ['sprint40', 'sprint10', 'vertical', 'standvert', 'broad', 'frontsquat', 'gobletsquat', 'backsquat', 'trapbar', 'bench'],   // Team view and gym TV
   tvSeconds: 14,                 // how long each gym TV screen stays up
   minPeers: 10,                  // athletes needed before a Teamwork percentile is shown
   staleDays: 8,                  // synced data older than this shows a warning
@@ -356,6 +360,7 @@ const CONFIG = {
 /* Why each jump number matters, in words an athlete and a parent can use. */
 const JUMP_WHY = {
   vertical: { what: 'How high you get.', why: 'The final score of leg power. It moves with strength and speed work, so it tells us the training is working.' },
+  standvert: { what: 'How high you get with a full arm swing, measured on the OVR.', why: 'The closest one to a real jump in a game, and the way combines test it. Arms add height, so it keeps its own history and is not compared with the force plate jump.' },
   rsimod:   { what: 'Height divided by time on the ground.', why: 'Sport does not wait. Two athletes can jump the same height, and the one who gets there faster wins the rebound.' },
   takeoff:  { what: 'Time from the first dip to leaving the floor.', why: 'Shows how the jump was made. If height goes up because the dip got slower, that is not a quicker athlete.' },
   braking:  { what: 'How much force you use to stop the dip.', why: 'Good brakes load the spring. Stopping hard is also what cutting and landing ask for. This one bounces around between tests, so trust the trend and not one day.' },
@@ -845,7 +850,7 @@ function benchValue(a, key) {
 }
 function normFor(a, key) {
   return NORMS.filter(n => n.test === key && (n.sex === 'any' || n.sex === a.sex) && a.age >= n.ages[0] && a.age <= n.ages[1]
-    && (!n.sport || n.sport === a.sport) && (!n.protocol || n.protocol === (a.jumpProtocol || CONFIG.jumpProtocol)))
+    && (!n.sport || n.sport === a.sport))
     .sort((x, y) => !!y.sport - !!x.sport)[0];
 }
 function benchmark(a, key) {
@@ -1005,8 +1010,8 @@ function sprintCard(a) {
 }
 
 function jumpCard(a) {
-  const h = hist(a, 'vertical');
-  if (h.best === null) return card('Vertical jump', 'No jump test yet.', 'Three clean jumps on the force plates sets the baseline.');
+  const h = hist(a, 'vertical'), sv = hist(a, 'standvert');
+  if (h.best === null) return card('Jump', sv.best !== null ? `Standing vertical is ${f(sv.best, 1)} inches.` : 'No jump test yet.', 'Three clean jumps on the force plates sets the baseline.');
   const G = a.goals.vertical, up = gain('vertical', h), togo = isN(G) ? G - h.best : null, rsi = hist(a, 'rsimod'), to = hist(a, 'takeoff'), br = hist(a, 'braking'), as = hist(a, 'asym').last;
   let say = up > 0 ? `You are up ${f(up, 1)} inches since ${nice(h.base.date)}.` : h.rows.length > 1 ? 'Your jump is holding at baseline.' : 'Baseline is set.';
   say += togo === null ? '' : togo <= 0 ? ' Goal hit.' : ` ${f(togo, 1)} to go.`;
@@ -1015,9 +1020,10 @@ function jumpCard(a) {
   const kg = bodyweight(a) ? bodyweight(a) * 0.45359237 : null;
   const steps = [h.rows.length > 1 && `Since baseline: ${f(h.best, 1)} − ${f(h.base.v, 1)} = ${f(h.best - h.base.v, 1)} in (${f((h.best - h.base.v) / h.base.v * 100, 1)}%)`, togo !== null && `To goal: ${f(G, 1)} − ${f(h.best, 1)} = ${f(togo, 1)} in`,
     rg > 0 && `RSI modified: ${f(rsi.best, 2)} − ${f(rsi.base.v, 2)} = +${f(rg, 2)}`, br.last && kg && `Braking per kg: ${f(br.last.v)} N·s ÷ ${f(kg, 1)} kg = ${f(br.last.v / kg, 2)}`];
-  const show = { vertical: true, rsimod: rsi.best !== null, takeoff: !!to.last, braking: !!br.last, asym: !!as };
-  return card('Vertical jump', say, more, lineChart(h.rows, { fmt: v => f(v, 1), goal: G, label: 'Vertical jump, inches' }) +
-    `<div class="nums">${num(f(h.best, 1), 'in', 'best jump')}${rsi.best !== null ? num(f(rsi.best, 2), '', 'RSI modified') : ''}${to.last ? num(f(to.last.v, 2), 's', 'time to takeoff') : ''}${br.last ? num(f(br.last.v), 'N·s', 'eccentric braking impulse') : ''}${as ? num(f(Math.abs(as.v), 1), '%', `${as.v === 0 ? 'even' : as.v > 0 ? 'more on the left' : 'more on the right'}`) : ''}</div>` +
+  const show = { vertical: true, standvert: sv.best !== null, rsimod: rsi.best !== null, takeoff: !!to.last, braking: !!br.last, asym: !!as };
+  return card('Countermovement jump', say, more, lineChart(h.rows, { fmt: v => f(v, 1), goal: G, label: 'Countermovement jump, inches' }) +
+    `<div class="nums">${num(f(h.best, 1), 'in', 'best, hands on hips')}${rsi.best !== null ? num(f(rsi.best, 2), '', 'RSI modified') : ''}${to.last ? num(f(to.last.v, 2), 's', 'time to takeoff') : ''}${br.last ? num(f(br.last.v), 'N·s', 'eccentric braking impulse') : ''}${as ? num(f(Math.abs(as.v), 1), '%', `${as.v === 0 ? 'even' : as.v > 0 ? 'more on the left' : 'more on the right'}`) : ''}</div>` +
+    (sv.best !== null ? `<p class="key">Standing vertical with arm swing (OVR): <b style="color:var(--ink)">${f(sv.best, 1)} in</b>${gain('standvert', sv) > 0 ? `, up ${f(gain('standvert', sv), 1)} since ${nice(sv.base.date)}` : ''}${isN(a.goals.standvert) ? `. Goal ${f(a.goals.standvert, 1)}` : ''}.</p>` : '') +
     `<details><summary>Why these numbers matter</summary><div class="why">${Object.keys(JUMP_WHY).filter(k => show[k]).map(k => `<p><b>${TEST_TYPES[k].name}.</b> ${JUMP_WHY[k].what} ${JUMP_WHY[k].why}</p>`).join('')}</div></details>` + math(steps));
 }
 
@@ -1081,7 +1087,7 @@ function compLine(a) {                                 // older athletes only
     : `College athletes typically jump quicker than your ${f(b.v, 2)}. The middle ${who} score in one study is ${f(b.n.pct.find(r => r[0] === 50)[1], 2)}.`;
 }
 function benchmarksCard(a) {
-  const list = (SPORT_PRIORITIES[a.sport] || SPORT_PRIORITIES.default).map(k => benchmark(a, k)), ranked = list.filter(b => pctText(b) && !b.n.nextLevel).sort((x, y) => (y.above || y.pct || 0) - (x.above || x.pct || 0)), top = ranked[0], low = ranked.at(-1), nm = b => (BENCH_NAME[b.key] || TEST_TYPES[b.key].name).toLowerCase();
+  const keys = SPORT_PRIORITIES[a.sport] || SPORT_PRIORITIES.default, list = [...keys, ...(!keys.includes('standvert') && hist(a, 'standvert').best !== null ? ['standvert'] : [])].map(k => benchmark(a, k)), ranked = list.filter(b => pctText(b) && !b.n.nextLevel).sort((x, y) => (y.above || y.pct || 0) - (x.above || x.pct || 0)), top = ranked[0], low = ranked.at(-1), nm = b => (BENCH_NAME[b.key] || TEST_TYPES[b.key].name).toLowerCase();
   const say = !top && list.every(b => b.v === null) ? 'Nothing to compare yet. Test first.' : !top ? `No published match for ${esc(a.sport)} at age ${a.age} yet.` : (top.above || top.pct) >= 50 ? `Your best mark is ${nm(top)}: ${pctText(top)} percentile.` : `Your closest mark is ${nm(top)}: ${pctText(top)} percentile.`;
   const comp = compLine(a), more = [low && low !== top ? `Most room to grow: ${nm(low)}.` : '', comp].filter(Boolean).join(' ');
   const body = list.map(b => {
@@ -1097,7 +1103,7 @@ function benchmarksCard(a) {
 
 function progressCard(a) {
   const h40 = hist(a, 'sprint40'), sk = h40.rows.length > 1 ? 'sprint40' : 'sprint10', sq = squat(a), lift = sq ? sq.lift : (LIFT_KEYS().find(k => hist(a, k).rows.length > 1));
-  const items = [['vertical', 'Vertical jump, inches', v => f(v, 1), a.goals.vertical], [sk, TEST_TYPES[sk].name + ', seconds (lower is faster)', v => f(v, 2), a.goals[sk]], [lift, lift && TEST_TYPES[lift].name + ', estimated max in lb', v => f(v), sq && sq.target, sq && `Standard ${f(sq.target)}`]].filter(x => x[0]).map(x => [...x, hist(a, x[0])]).filter(x => x.at(-1).rows.length);
+  const items = [['vertical', 'Countermovement jump, inches', v => f(v, 1), a.goals.vertical], [sk, TEST_TYPES[sk].name + ', seconds (lower is faster)', v => f(v, 2), a.goals[sk]], [lift, lift && TEST_TYPES[lift].name + ', estimated max in lb', v => f(v), sq && sq.target, sq && `Standard ${f(sq.target)}`]].filter(x => x[0]).map(x => [...x, hist(a, x[0])]).filter(x => x.at(-1).rows.length);
   if (!items.length) return card('Progress over time', 'Nothing to chart yet.', 'Two test dates make a trend.', '', 'wide');
   const ups = items.filter(x => gain(x[0], x.at(-1)) > 0).length, multi = items.filter(x => x.at(-1).rows.length > 1).length;
   const since = items.map(x => x.at(-1).rows[0].date).sort()[0];
@@ -1142,7 +1148,7 @@ function renderProfile() {
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${esc(v || 'Not set')}</dd></div>`;
   $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
     <dl class="facts">${fact('School', a.school)}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
-    <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Vertical', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div></section>
+    <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Force plate jump', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div></section>
     <div class="grid"><div class="col">${speedCard(a)}${sprintCard(a)}${jumpCard(a)}${a.notes ? `<section class="card"><h2>Coach notes</h2><p class="say" style="font:500 1.15rem/1.45 var(--txt)">${esc(a.notes)}</p><p class="key">Staff only. Never printed on the parent report.</p></section>` : ''}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${recoveryCard(a)}${bodyCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
 }
 function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); renderTeam(); }
@@ -1156,7 +1162,7 @@ function openTest() {
   const order = ['splits', ...Object.keys(TEST_TYPES).filter(k => !['splits'].includes(k))];
   $('#testDlg').innerHTML = `<form id="testForm" novalidate><h2 id="testTitle">Testing day</h2><p style="color:var(--ink2)">Every result is checked against history before it saves.</p><button class="btn sm" type="button" id="toGroup" style="margin-top:.8rem">Enter a whole group</button>
     <div class="field"><label for="tA">Athlete</label><select id="tA">${ROSTER.map(x => `<option value="${esc(x.id)}"${x.id === a.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
-    <div class="two"><div class="field"><label for="tT">Test</label><select id="tT">${order.map(k => `<option value="${k}">${TEST_TYPES[k].name}</option>`).join('')}</select></div>
+    <div class="two"><div class="field"><label for="tT">Test</label><select id="tT">${order.map(k => `<option value="${k}">${testLabel(k)}</option>`).join('')}</select></div>
     <div class="field"><label for="tD">Date</label><input id="tD" type="date" max="${TODAY()}" value="${TODAY()}"></div></div>
     <div id="tF"></div><div id="tV" aria-live="polite"></div>
     <div class="dlgacts" id="tB"></div></form>`;
@@ -1173,7 +1179,7 @@ function testFields() {
     <div class="field"><label for="tStart">Start</label><select id="tStart"><option>2-point</option><option>3-point</option></select></div>`;
   else html = n('tVal', `Result${T.unit ? ` (${T.unit === 'in' ? 'inches' : T.unit === 's' ? 'seconds' : T.unit})` : ''}`, 'any');
   const b = T.kind === 'splits' ? ['sprint10', 'sprint25'].map(t => hist(a, t).best).map(v => f(v, 2)).join(' and ') : hist(a, k).best;
-  html += `<p class="key">${T.better === 'zero' ? 'Use a minus sign when the right side does more.' : b === null ? 'No result on file yet. This sets the baseline.' : `Best on file: ${T.kind === 'splits' ? b : f(b, T.dec)}${T.kind === 'lift' ? ' lb estimated max' : T.unit ? ' ' + T.unit : ''}`}</p>`;
+  html += `<p class="key">${T.how ? `Method: ${T.how}. ` : ''}${T.better === 'zero' ? 'Use a minus sign when the right side does more.' : b === null ? 'No result on file yet. This sets the baseline.' : `Best on file: ${T.kind === 'splits' ? b : f(b, T.dec)}${T.kind === 'lift' ? ' lb estimated max' : T.unit ? ' ' + T.unit : ''}`}</p>`;
   $('#tF').innerHTML = html; $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; draft = null;
 }
 const readNum = id => { const v = $(id)?.value.trim(); return v ? Number(v) : NaN; };
@@ -1243,8 +1249,8 @@ function openGroup(test = 'vertical', date = TODAY()) {
   const d = $('#testDlg'), T = TEST_TYPES[test], list = visible(), num = (k, l, a) => `<input type="number" inputmode="decimal" step="any" data-k="${k}" aria-label="${esc(a.name)}, ${l}" placeholder="${l}">`;
   const cols = a => T.kind === 'lift' ? num('weight', 'lb', a) + num('reps', 'reps', a) : T.kind === 'splits' ? num('t10', '10 yd', a) + num('t25', '25 yd', a) : num('value', T.unit === 'in' ? 'inches' : T.unit === 's' ? 'seconds' : T.unit || 'result', a);
   d.classList.add('wideDlg');
-  d.innerHTML = `<h2 id="testTitle">Group testing</h2><p style="color:var(--ink2)">${plural(list.length, 'athlete')} in the current filter. Leave blanks for anyone who did not test.</p>
-    <div class="two"><div class="field"><label for="gT">Test</label><select id="gT">${GROUP_TESTS().map(k => `<option value="${k}"${k === test ? ' selected' : ''}>${TEST_TYPES[k].name}</option>`).join('')}</select></div>
+  d.innerHTML = `<h2 id="testTitle">Group testing</h2><p style="color:var(--ink2)">${plural(list.length, 'athlete')} in the current filter. Leave blanks for anyone who did not test.${T.how ? ` <b style="color:var(--ink)">Method: ${T.how}.</b>` : ''}</p>
+    <div class="two"><div class="field"><label for="gT">Test</label><select id="gT">${GROUP_TESTS().map(k => `<option value="${k}"${k === test ? ' selected' : ''}>${testLabel(k)}</option>`).join('')}</select></div>
     <div class="field"><label for="gD">Date</label><input id="gD" type="date" max="${TODAY()}" value="${esc(date)}"></div></div>
     ${T.kind === 'splits' ? `<label class="check"><input type="checkbox" id="gSame">Both splits in each row are from one run and one start</label><label class="check" style="margin-top:0"><input type="checkbox" id="gGate" checked>Electronic gates</label>
       <div class="field"><label for="gStart">Start</label><select id="gStart"><option>2-point</option><option>3-point</option></select></div>` : ''}
@@ -1291,6 +1297,7 @@ function saveGroup() {
 
 /* ============================ team view ============================ */
 const team = { test: 'vertical', by: 'change', sort: 'name', dir: 1 };
+const testLabel = k => TEST_TYPES[k].name + (TEST_TYPES[k].how ? ` (${TEST_TYPES[k].how})` : '');
 const shortName = a => { const p = a.name.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p.at(-1)[0]}.` : p[0]; };
 const boardTests = () => CONFIG.boardTests.filter(k => TEST_TYPES[k]);
 const show = (k, v) => `${f(v, TEST_TYPES[k].dec)}${isLift(k) ? ' lb' : TEST_TYPES[k].unit ? ' ' + TEST_TYPES[k].unit : ''}`;
@@ -1366,6 +1373,8 @@ function reportData(a) {
   const wins = [], add = (big, text, why, rank) => wins.push({ big, text, why, rank }), n = esc(first(a)), at = attendance(a);
   const hv = hist(a, 'vertical'), up = gain('vertical', hv), h40 = hist(a, 'sprint40'), sk = gain('sprint40', h40) || (h40.best !== null && hist(a, 'sprint10').best === null) ? 'sprint40' : 'sprint10', hs = hist(a, sk), fast = gain(sk, hs), hb = hist(a, 'broad'), bu = gain('broad', hb);
   if (up > 0) add(`+${f(up, 1)} in`, `${n}'s jump went from ${f(hv.base.v, 1)} to ${f(hv.best, 1)} inches since ${nice(hv.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1);
+  const hv2 = hist(a, 'standvert'), up2 = gain('standvert', hv2);
+  if (!(up > 0) && up2 > 0) add(`+${f(up2, 1)} in`, `${n}'s standing vertical went from ${f(hv2.base.v, 1)} to ${f(hv2.best, 1)} inches since ${nice(hv2.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1);
   if (fast >= 0.01) add(`${f(fast, 2)} s faster`, `The ${sk === 'sprint40' ? '40-yard dash' : '10-yard sprint'} went from ${f(hs.base.v, 2)} to ${f(hs.best, 2)} seconds.`, sk === 'sprint40' ? 'This is the speed coaches time and remember.' : 'Most plays are won in the first few steps.', 2);
   const g1 = LIFT_KEYS().map(k => ({ k, h: hist(a, k) })).map(x => ({ ...x, up: gain(x.k, x.h) })).sort((x, y) => y.up / (y.h.base?.v || 1) - x.up / (x.h.base?.v || 1))[0];
   if (g1 && g1.up >= 1) add(`+${f(g1.up)} lb`, `Estimated best on the ${TEST_TYPES[g1.k].name.toLowerCase()} is up from ${f(g1.h.base.v)} to ${f(g1.h.best)} pounds.`, 'Stronger legs and hips help an athlete start, stop and land with control.', 3);

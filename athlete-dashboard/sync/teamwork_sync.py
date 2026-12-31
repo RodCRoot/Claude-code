@@ -45,10 +45,10 @@ HAWKIN = {
     "bw_lb": ["Body Weight(lb)"], "bw_kg": ["Body Weight(kg)"], "bw_n": ["System Weight(N)", "Body Weight(N)"],
 }
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
-TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean"} | {k for k, _ in LIFTS}
-UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
+TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean"} | {k for k, _ in LIFTS}
+UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
 ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "groups", "coach", "member_since", "phase", "next_test",
-               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_broad", "goal_weight", "membership", "waiver", "jump_protocol", "notes", "parent_note", "active"]
+               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "notes", "parent_note", "active"]
 RESULT_COLS = ["athlete_id", "athlete", "date", "test", "value", "weight", "reps", "t10", "t25", "run10", "run25", "start", "timing", "review"]
 # ---------------------------------------------------------------------------------------------------
 
@@ -226,7 +226,7 @@ class Sync:
             if "reps" in data: data["reps"] = int(data["reps"])
             if test == "splits":
                 data.update({k: pick(r, k) for k in ("run10", "run25", "start", "timing")})
-                data["timing"] = data["timing"] or "hand"           # not stated: do not claim electronic
+                data["timing"] = data["timing"] or "electronic"     # Teamwork times with electronic gates. Write "hand" when it was a stopwatch.
             if review in ("accept", "hold", "discard"): data["review"] = review
             kind = "body" if test in ("weight", "lean") else "lift" if "reps" in data else "test"
             if kind == "body": data = {test: data["value"]}
@@ -364,12 +364,11 @@ class Sync:
                 self.flag("athletes.csv", name, "", "No age or birth date, so this athlete is left off", "Fill in the roster row"); continue
             if sex not in ("M", "F"):
                 sex = ""; self.flag("athletes.csv", name, "", "Sex is blank, so there are no percentiles for this athlete", "Enter M or F in athletes.csv")
-            goals = {k: num(pick(r, c)) for k, c in (("sprint40", "goal_40"), ("sprint10", "goal_10"), ("sprint25", "goal_25"), ("vertical", "goal_vertical"), ("broad", "goal_broad"), ("weight", "goal_weight"))}
+            goals = {k: num(pick(r, c)) for k, c in (("sprint40", "goal_40"), ("sprint10", "goal_10"), ("sprint25", "goal_25"), ("vertical", "goal_vertical"), ("standvert", "goal_standing"), ("broad", "goal_broad"), ("weight", "goal_weight"))}
             people[aid] = {"id": aid, "name": name, "age": int(age), "sex": sex, "sport": pick(r, "sport") or "Not set", "position": pick(r, "position"), "school": pick(r, "school"),
                            "group": [g.strip() for g in pick(r, "groups").split(";") if g.strip()], "coach": pick(r, "coach"), "memberSince": day(pick(r, "member_since")), "phase": pick(r, "phase"), "nextTest": day(pick(r, "next_test")),
                            "goals": {k: v for k, v in goals.items() if v is not None}, "membership": {"status": pick(r, "membership").lower(), "waiver": pick(r, "waiver").lower()},
                            "notes": pick(r, "notes"), "parentNote": pick(r, "parent_note"), "tests": {}, "attendance": [], "recovery": [], "body": []}
-            if pick(r, "jump_protocol"): people[aid]["jumpProtocol"] = pick(r, "jump_protocol")
             for n in [name, *pick(r, "aliases").split(";")]:
                 if name_key(n): keys.setdefault(name_key(n), set()).add(aid)
             if pick(r, "zenplanner_id"): ids.setdefault(pick(r, "zenplanner_id"), set()).add(aid)

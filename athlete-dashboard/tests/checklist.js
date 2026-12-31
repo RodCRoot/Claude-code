@@ -64,6 +64,10 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
   for (const t of kinds) { await p.selectOption('#gT', t); if (t === 'splits') await p.check('#gSame'); const i = p.locator('.gr').first().locator('.gi input'), n = await i.count(), v = t === 'splits' ? ['1.71', '3.30'] : ['200', '3']; for (let k = 0; k < n; k++) await i.nth(k).fill(v[k]); if (!(await p.locator('.gm').first().innerText()).trim()) silent.push(t); }
   ok(!silent.length, `All ${kinds.length} test types are checked in the group sheet ${silent}`);
 
+  // Force plate jump and arm-swing jump never share a history or a norm; 1.4x applies to both sexes
+  const j = await p.evaluate(() => { const m = ROSTER.find(a => a.id === 'marcus-bell'), girl = ROSTER.find(a => a.sex === 'F' && a.age > 12); return { cmj: hist(m, 'vertical').best, ovr: hist(m, 'standvert').best, cmjNorm: normFor(m, 'vertical') || null, ovrNorm: normFor(m, 'standvert')?.sport, std: [squat(m).std, squat(girl).std] }; });
+  ok(j.cmj === 18.1 && j.ovr === 23.5 && j.cmjNorm === null && j.ovrNorm === 'Football' && j.std.join() === '1.4,1.4', 'Jump tests stay apart, squat standard is 1.4 for both sexes: ' + JSON.stringify(j));
+
   // Extras: group sheet, team view, batch reports, gym TV
   p = await open(); await p.click('#toggleTeam'); ok(await p.locator('#team .big-table tbody tr').count() === 8, 'Team view lists all 8');
   await p.click('.chip[data-group="All Girls"]'); ok(await p.locator('#team .big-table tbody tr').count() === 2, 'Team view follows the group filter'); await p.click('.chip[data-group="All"]');

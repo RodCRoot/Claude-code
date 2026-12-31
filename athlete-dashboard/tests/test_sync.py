@@ -80,9 +80,14 @@ class SyncTest(unittest.TestCase):
     def test_coach_decisions(self):
         R = lambda **k: k
         self.w("tests.csv", ts.RESULT_COLS, [R(athlete="Pat Sample", date=iso(9), test="sprint40", value=4.71), R(athlete="Pat Sample", date=iso(2), test="sprint40", value=4.26), R(athlete="Pat Sample", date=iso(3), test="splits", t10=1.7, t25=3.25, run10="A", run25="A"), R(athlete="Pat Sample", date=iso(3), test="nope", value=1)])
-        a = self.run_sync("--no-hawkin")["pat-sample"]["tests"]; self.assertEqual(len(a["sprint40"]), 2); self.assertEqual(a["splits"][0]["timing"], "hand")
+        a = self.run_sync("--no-hawkin")["pat-sample"]["tests"]; self.assertEqual(len(a["sprint40"]), 2); self.assertEqual(a["splits"][0]["timing"], "electronic")
         self.w("teamwork-results.csv", ts.RESULT_COLS, [R(athlete_id="pat-sample", athlete="Pat Sample", date=iso(2), test="sprint40", value=4.26, review="discard")])
         self.assertEqual([x["value"] for x in self.run_sync("--no-hawkin")["pat-sample"]["tests"]["sprint40"]], [4.71])
+
+    def test_two_jumps_stay_apart(self):
+        self.fill(); self.w("ovr.csv", ts.RESULT_COLS, [dict(athlete="Pat Sample", date=iso(5), test="standvert", value=23.5)])
+        t = self.run_sync("--no-hawkin")["pat-sample"]["tests"]
+        self.assertEqual((t["vertical"][0]["value"], t["standvert"][0]["value"]), (17.7, 23.5)); self.assertEqual(len(t["vertical"]), 1)
 
     def test_roster_from_zenplanner(self):
         c = ["First Name", "Last Name", "Birth Date", "Status", "Medications", "Primary Instructor", "Signup Date", "Signed Documents", "Groups", "Bar Code"]

@@ -54,10 +54,11 @@ python3 sync/teamwork_sync.py            # every week
 | TeamBuildr | Raw data, Max and Questionnaire report CSVs. No public API, so a person or a scheduled FTP export drops the files. |
 | ZenPlanner people | Name, birth date, bar code, status, signup date, waiver, groups and instructor. Medical, contact and family columns are ignored, but they stay in the export file, so delete it from the inbox once it is read. |
 | ZenPlanner attendance | Attendance report CSV: attended, missed (reserved, never came) or excused (canceled). |
-| Sprints, broad jump, weight, lean mass | `inbox/tests.csv`, or Testing day, then Data, then Download results. |
+| Sprints, broad jump, OVR standing vertical (`standvert`), weight, lean mass | `inbox/tests.csv`, or Testing day, then Data, then Download results. |
 
 - `teamwork.db` is SQLite with clean `athletes`, `results` and `attendance` tables. Running twice adds no duplicates.
 - Names match on exact name, a listed alias or ZenPlanner ID. The rest wait in `review.csv`. Add an alias and past rows fill in on the next run.
+- Sprints count as electronic gates unless `timing` says `hand`.
 - If Hawkin fails, the run says so and keeps the old data.
 - ZenPlanner does not export sex, so fill that column in. Without it, that athlete gets no percentiles. Group comes from age until you change it.
 - Membership status comes from the roster file.

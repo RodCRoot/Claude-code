@@ -8,7 +8,7 @@ Each number gets up to three comparisons, always labelled with who the group is:
 
 ## Strength
 
-Target: estimated front squat max of **1.4 x bodyweight** (0.9 x at 12 and under, an assumption to confirm). Goblet squat counts until a front squat is logged. Estimated max = weight x (1 + reps / 30); one rep is the max itself. Above 10 reps it is labelled rough.
+Target: estimated front squat max of **1.4 x bodyweight**, for males and females (0.9 x at 12 and under, an assumption to confirm). Goblet squat counts until a front squat is logged. Estimated max = weight x (1 + reps / 30); one rep is the max itself. Above 10 reps it is labelled rough.
 
 The 1.4 target has support. According to PubMed, trained elite youth soccer players reached these parallel front squats after about two years of lifting ([Keiner 2013](https://doi.org/10.1519/JSC.0b013e3182576fbf), 141 players):
 
@@ -36,15 +36,15 @@ For girls, high school softball players averaged a 3-rep max of 1.06 ± 0.19 x b
 - Jump height, RSI modified and phase times are reliable on Hawkin plates; asymmetry less so ([Čabarkapa 2025](https://consensus.app/papers/details/w:e7c62037-148e-4912-9bf2-19f7beab8890/?utm_source=claude_code)). Only 24 of 45 jump metrics held up in [Aničić 2023](https://consensus.app/papers/details/w:5d92bbe7-87b5-4e88-8110-7c9939c7b5c4/?utm_source=claude_code).
 - Eccentric impulse was not reliable within a session in [Merrigan 2020](https://consensus.app/papers/details/w:7442bb1d-82c9-4158-b093-fae5aff4ea3e/?utm_source=claude_code).
 - Differences of 5 to 15% usually do not raise injury risk ([Afonso 2025](https://consensus.app/papers/details/w:bcf5bbe5-f6c8-4a74-9e99-b43731d11b1b/?utm_source=claude_code)), and findings conflict ([Guan 2022](https://consensus.app/papers/details/w:5dc5d1c2-f637-48a3-9e4f-ab610645031e/?utm_source=claude_code)). The 10% flag means retest and look.
-- Test the same way every time. Arm swing adds height, so hands-on-hips norms do not apply to arm-swing jumps.
+- Teamwork runs two jumps and keeps them apart. **Countermovement jump:** Hawkin plates, hands on hips, standardized. **Standing vertical:** OVR, arm swing. Arm swing adds height, so each has its own history, goal and norms.
 
 ## Published norms in the dashboard
 
 | Test | Group | Source |
 |---|---|---|
-| 10, 40, broad jump: football | 7,214 high school combine players | [PubMed](https://doi.org/10.70252/TNYF3746) |
+| 10, 40, broad jump, standing vertical: football | 7,214 high school combine players | [PubMed](https://doi.org/10.70252/TNYF3746) |
 | Softball | 34 high school players, small sample | [PubMed](https://doi.org/10.70252/HFVL3714) |
-| Vertical, hands on hips, to age 15 | Elite youth athletes | [PMC7425964](https://pmc.ncbi.nlm.nih.gov/articles/PMC7425964/) |
+| Countermovement jump, hands on hips, to age 15 | Elite youth athletes | [PMC7425964](https://pmc.ncbi.nlm.nih.gov/articles/PMC7425964/) |
 | Broad jump | General school-age youth in China | [PMC7925655](https://pmc.ncbi.nlm.nih.gov/articles/PMC7925655/) |
 | RSI modified | 151 NCAA Division I athletes, one university | [PMC6315647](https://pmc.ncbi.nlm.nih.gov/articles/PMC6315647/) |
 
