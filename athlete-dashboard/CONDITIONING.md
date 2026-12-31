@@ -1,8 +1,8 @@
 # Conditioning tests with one heart rate strap
 
-Many of the ideas here come from coach Joel Jamieson. We used only his free articles, not his book. The app is not made or approved by him.
+Many of the ideas here come from coach Joel Jamieson: his free articles, and his 2009 book *Ultimate MMA Conditioning*. This page is our short summary in our own words. For the full methods, buy the book. The app is not made or approved by him.
 
-## What Joel Jamieson recommends
+## What Joel Jamieson's articles recommend
 
 - **Conditioning is more than the heart.** It also means muscle endurance, good movement, skill and pacing ([2018](https://8weeksout.com/2018/08/16/how-to-pinpoint-your-biggest-conditioning-weaknesses-so-you-can-fix-them/)).
 - **Heart rate at the same work.** Hold one speed or power for 3 to 5 minutes at about 70 to 80% of max heart rate. Use the average. Lower at the same work means fitter. His chart calls a drop of more than 5 beats meaningful ([2016](https://8weeksout.com/2016/10/07/how-to-track-conditioning/)).
@@ -19,6 +19,50 @@ Many of the ideas here come from coach Joel Jamieson. We used only his free arti
 
 These were written mostly for adults and fighters. They are not targets for kids.
 
+## What his book adds
+
+The book is about preparing adult fighters. These ideas carry over:
+
+1. **Build the engine first.** Easy, longer work comes before hard intervals. Being able to recover is what lets an athlete repeat hard efforts late in a game.
+2. **Let heart rate set the rest.** Go again when the athlete has recovered, not when the clock says so. Two athletes on the same clock are not doing the same workout.
+3. **One main goal for about 8 weeks,** while keeping up the rest. Beginners improve at everything at once, so this matters more for trained athletes.
+4. **Use the least work that still gets results.** Save the hard methods for when the easy ones stop working.
+5. **Test before and after.** He uses a 6 minute run for distance with average heart rate, resting heart rate measured sitting, and the 60 second drop.
+6. **Count practice as training.** On heavy practice days, do less here.
+
+### How his methods map to the app
+
+Open **Conditioning test**, pick **Intervals**, then pick a **Kind**.
+
+| Kind in the app | His method | What the book says | What we start with |
+|---|---|---|---|
+| Hill or heavy sled | High resistance intervals | 10 to 12 seconds, rest to 130 to 140 bpm, 15 to 20 reps | 10 seconds, rest to 140, 8 rounds |
+| Power bursts | Alactic power intervals | 7 to 10 seconds all out, rest 2 to 5 minutes and to 120 bpm or lower, 5 to 6 reps | 8 seconds, at least 2 minutes and down to 120, 5 rounds |
+| Repeat bursts, weeks 1 to 3 | Explosive repeat | 8 to 10 seconds with 60 off, then 10 to 12 with 40 off, then 12 to 14 with 30 off. 6 to 10 sets | 10 and 60, 12 and 40, 14 and 30. 6 rounds |
+| Easy tempo | From his later articles, not the book | | 10 seconds and 60 off, 8 rounds |
+
+The book uses loaded squat jumps for repeat bursts. We suggest a sled or bike instead, because jumping while tired under a load is a poor trade for most of our athletes.
+
+**Rest by heart rate:** the next round starts 5 seconds after three readings in a row at or under the number. The coach can press **Start next round now**. If heart rate is not down after 5 minutes, the session ends. Afterward you see how long each rest took. Longer rests late in the session usually mean they are tiring.
+
+**Set the number for the person.** Kids and teens often have higher heart rates than adults, so 120 to 140 may be too low for them. If someone never gets down to it, raise it. If they get there right away and look tired, lower it.
+
+### What we left out for kids and most members
+
+- **Going to full exhaustion.** His lactic methods use 20 second to 2 minute all-out efforts. That suits a fighter close to a fight.
+- **20 minutes at the heaviest bike setting, and sessions of 60 to 90 minutes.** Too much on top of team practice for most.
+- **His lifting marks** (squat 1.5 to 2 times bodyweight, and others). They are for fighters. We keep our own 1.4 front squat goal.
+- **Rating people by resting heart rate.** He looks for low to mid 50s in fighters. Kids normally run higher, so do not use that for them.
+
+### Where newer research disagrees
+
+- **Hard intervals do not shrink the aerobic engine.** The book says anaerobic work lowers the parts of muscle that use oxygen. A review of 353 studies found easy, hard and sprint training all raised them, by about the same amount ([Mølmen 2025](https://doi.org/10.1007/s40279-024-02120-2)). Easy work did add more small blood vessels for the size of the muscle. So both kinds help.
+- **The 150 beat ceiling is not settled.** The book says the heart cannot fill well above about 150 beats a minute. Reviews of how much blood each beat pumps in harder exercise found mixed results ([Vieira 2016](https://doi.org/10.2174/1874192401610010057), [Rowland 2009](https://doi.org/10.2165/00007256-200939080-00005)). Treat 150 as a coaching guide.
+- **Faster recovery is not always good news.** The drop after exercise can also get bigger when an athlete is overdoing it ([Bellenger 2016](https://doi.org/10.1007/s40279-016-0484-2)). Look at performance too. The book warns about this as well.
+- **We found no good study of resting by heart rate compared with the clock.** It makes sense and it is easy to coach, but call it a coach's method.
+
+**Two things that look alike:** the "tempo method" in the book is slow lifting (2 seconds up, 2 seconds down, 8 to 10 reps). The "tempo intervals" in his later articles are easy runs or bike efforts. The app uses the second one.
+
 ## What studies say (found through PubMed)
 
 - **Fixed pace heart rate is the best supported test here.** A review of many team sport studies found it repeats well and goes along with endurance ([Shushan 2023](https://doi.org/10.1186/s40798-023-00564-w)). It also repeated fairly well in 139 untrained kids aged 9 to 16 ([Póvoas 2018](https://doi.org/10.1123/pes.2017-0139)).
@@ -30,8 +74,8 @@ These were written mostly for adults and fighters. They are not targets for kids
 
 1. **Fixed pace, 4 minutes. Start here.** Result: average heart rate in the last minute. We call 5 beats or more a change.
 2. **Heart rate recovery.** One hard effort, then sit still. Result: beats dropped in 60 seconds. We call 10 beats or more a change, because this test is noisy.
-3. **Timed distance, 12 minutes.** Result: distance, with average and peak heart rate. We call 5% or more a change.
-4. **Intervals.** 10 seconds of moderate work, 60 seconds easy, 8 rounds. This is training, not a score.
+3. **Timed distance, 12 minutes, or 6 as in the book.** Only the same length is compared. Result: distance, with average and peak heart rate. We call 5% or more a change.
+4. **Intervals.** Six ready-made kinds, or your own numbers, resting by the clock or by heart rate. This is training, not a score.
 
 The 10 beat and 5% cutoffs are our own starting points, not study rules. Change them in `COND` in `index.html`. Test times and words are in `PROTOCOLS`. One odd result proves nothing, so test again.
 
@@ -62,7 +106,7 @@ The app does not check anyone's heart health.
 ## Not verified
 
 - No real strap has been tried yet. Test yours on a coach first.
-- His book, paid courses, and Morpheus app zones were not used or checked.
+- His paid courses and Morpheus app zones were not used or checked. The book was read from a scan, so check a number in the book before you build a program on it.
 - His 2016 chart prints "less than 5 bpm" as a good gain in recovery. It looks like a typo, so we did not use it.
 - We found no study that tells us how safe all-out gym tests are for healthy kids.
 - The American Academy of Pediatrics' [2021 heart screening advice](https://pubmed.ncbi.nlm.nih.gov/34155130/) was seen only as a summary.
