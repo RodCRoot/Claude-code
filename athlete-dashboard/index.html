@@ -394,6 +394,7 @@ const CONFIG = {
   outlierPct: 8,                 // entry form warns above this
   missedLimit: 2, missedWindowDays: 14,
   asymLimit: 10,                 // percent. A prompt to look closer, not an injury prediction.
+  returnPct: 90,                 // since an injury, percent of before. A common starting point: adjust it. Not a medical clearance number.
   recoveryDownDays: 3, recoveryDropPct: 10,
   makeupWindowDays: 60,          // missed sessions in this window can still be made up
   squatStandard: age => age <= 12 ? 0.9 : 1.4,   // Teamwork standard, x bodyweight, same for males and females. 0.9 at 11-12 is the research average.
@@ -551,11 +552,25 @@ th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--
 .priv{margin-top:1.1rem}.btn.now{border-color:var(--volt)}
 .privbox{margin-top:.9rem;background:var(--panel2);border:1px solid var(--line2);border-radius:.9rem;padding:1rem 1.1rem}
 .privbox h3{font:600 1.05rem var(--txt);margin:.2rem 0 .3rem}.privbox ul{list-style:none;margin:0 0 1rem;padding:0}.privbox li{border-top:1px solid var(--line2);padding:.65rem 0}
-.privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem}.privbox .do{color:var(--ink)}
+.privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem}.privbox .do{color:var(--ink)}.privbox .jc{margin:.5rem 0}.privbox .jc th{white-space:normal}.privbox .jc :is(th,td)+:is(th,td){padding-left:.5rem}@media(max-width:359px){.privbox .jc :is(th,td){font-size:.8rem}.privbox .jc :is(th,td)+:is(th,td){padding-left:.25rem}.privbox .jc .st{gap:.25rem}}
 
 .jc{width:100%;border-collapse:collapse;margin:1rem 0 .4rem;font-size:1rem}.jc th,.jc td{text-align:right;padding:.5rem .2rem;border-top:1px solid var(--line2);font-variant-numeric:tabular-nums}.jc th:first-child{text-align:left;font-weight:500}.jc thead th{border:0;color:var(--ink2);font-weight:500;font-size:.9rem}.jc small{color:var(--ink2)}.jc th:first-child small{display:block}.jc .st{justify-content:flex-end;white-space:nowrap}@media(max-width:420px){.jc th,.jc td{padding:.45rem .1rem;font-size:.95rem}}
 .jc .good{color:var(--volt)}.start th:first-child{white-space:normal}.due{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:0 1.5rem}.startrow{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem}.startrow div{display:grid}.startrow span{font-size:.85em}
 .goalbar{height:.7rem;border-radius:.35rem;background:var(--panel2);border:1px solid var(--line2);overflow:hidden;margin-top:1rem}.goalbar i{display:block;height:100%;background:var(--volt)}
+
+/* body check */
+.privacts{display:flex;flex-wrap:wrap;gap:.6rem}
+.bodymap{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1.25rem 1.5rem;margin-top:1rem}
+.bodymap h3{font:600 1.15rem var(--txt);text-align:center;margin:0 0 .3rem}
+.bodymap svg{display:block;width:100%;max-width:19rem;margin:0 auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.bodymap .skin{fill:#27302b}.bodymap .side{fill:var(--ink2);font:600 14px var(--txt)}
+.zone{cursor:pointer;outline:none}.zone .hit{fill:transparent}.zone .fill{fill:#4b5a52;stroke:var(--panel);stroke-width:2.5}.zone:hover .fill{fill:#5f7067}
+.zone text{fill:#0b0f02;font:700 17px var(--txt);text-anchor:middle;pointer-events:none}
+.zone[data-level="1"] .fill,.swatch.s1{fill:var(--warn);background:var(--warn)}.zone[data-level="2"] .fill,.swatch.s2{fill:var(--bad);background:var(--bad)}
+.zone:focus-visible .hit{stroke:var(--volt);stroke-width:2.5}
+.bodykey{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;margin-top:1rem;color:var(--ink2)}.bodykey span{display:inline-flex;align-items:center;gap:.5rem}
+.swatch{width:1.5rem;height:1.5rem;border-radius:.35rem;display:grid;place-items:center;color:#0b0f02;font-style:normal;font-weight:700}
+#bodyList{margin-top:.7rem;min-height:1.5rem}
 
 /* team view */
 .teamgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1.25rem;margin:1.25rem 0}
@@ -705,10 +720,11 @@ const level = age => age <= 13 ? 'ms' : age <= 18 ? 'hs' : 'college';
 const LEVEL = { ms: 'middle school', hs: 'high school', college: 'college' };
 
 /* ============================ storage ============================
-   Three small things live in this browser only (localStorage):
+   A few small things live in this browser only (localStorage):
      tw.results  results typed in on testing day
      tw.review   "accept" or "discard" decisions on held results
-     tw.roster   a roster file loaded with the Data button                              */
+     tw.roster   a roster file loaded with the Data button
+     tw.bodyChecks  sore and pain marks from the body check, one per athlete per day */
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('tw.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('tw.' + k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -977,6 +993,8 @@ function flags(a) {
   const jc = jumpCheck(a);
   if (jc?.m && daysAgo(jc.last.date) <= CONFIG.jumpCheck.freshDays && ['low', 'how', 'run'].includes(jc.state))
     add('warn', 'jumpcheck', jc.state === 'low' ? `Jump is ${f(-jc.m.height.pct)}% under normal (${nice(jc.last.date)})${jc.how.length ? `, and ${listOf(jc.how)}` : ''}.` : jc.state === 'run' ? `Three jump days in a row off normal on ${listOf(jc.run.map(k => RUN_WORDS[k]))}.` : `Jump height looks normal, but the jump changed: ${listOf(jc.how)} (${nice(jc.last.date)}).`, (jc.soft ? 'The dip was slow, so check effort first. ' : '') + (jc.away >= CONFIG.jumpCheck.awayDays ? `First jump day in ${jc.away} days, so this may be time off, not tiredness. Ease back in and jump again next session.` : 'Ask about sleep, soreness and games. Retest three jumps. If it holds, cut jumps and sprints today.' + (jc.sparse ? ' They jump once a week or less, so trust how they feel over the numbers.' : '')));
+  const bc = bodyNotes(a);                               // never name the body part here: other people can see this screen
+  if (bc?.now) add('warn', 'bodycheck', `${bc.pain ? 'Marked pain' : 'The same spot keeps coming up'} on the body check (${nice(bc.last.date)}). Open Coach only.`, 'Ask about it before warm-up. If it changes how they move or does not settle, talk with a parent.');
   const r = recovery(a);
   if (r && (r.sleepDown || r.recDown))
     add('warn', 'recovery', `${r.sleepDown && r.recDown ? 'Sleep and recovery are' : r.sleepDown ? 'Sleep is' : 'Recovery is'} down ${CONFIG.recoveryDownDays} days in a row. Last night: ${f(r.last.sleep, 1)} h, recovery ${f(r.last.recovery)}%.`, 'Keep technique, cut volume today, and talk about bedtime.');
@@ -1372,14 +1390,117 @@ function saveGoal() {
   $('#testDlg').close(); renderAll();
 }
 
+/* ============================ body check ============================
+   Sore and pain marks the athlete taps on a body outline. Kept on this device, read by coaches only.
+   Boxes are for the viewer's left half of a 240 x 456 drawing: [x, y, width, height], then where the letter goes, then a smaller
+   painted box when the tap area is bigger than the part. Pairs are mirrored. Nothing is under 38 units so it stays easy to tap on a small phone. */
+const BODY_PARTS = {
+  front: [['neck-f', 'Neck (front)', [100, 44, 40, 40], [120, 79], [82, 62, 76, 22]], ['shoulder-f', 'shoulder (front)', [52, 84, 40, 38], [75, 110]], ['chest', 'Chest', [92, 84, 56, 38], [120, 110]], ['stomach', 'Stomach', [80, 122, 80, 50], [120, 153]],
+    ['elbow', 'elbow', [35, 142, 42, 38], [56, 167]], ['hand', 'wrist or hand', [9, 208, 42, 52], [30, 242]], ['hip', 'hip or groin', [74, 172, 46, 40], [99, 198]], ['quad', 'quad', [74, 212, 46, 70], [98, 252]],
+    ['knee', 'knee', [78, 282, 42, 38], [98, 307]], ['shin', 'shin', [76, 320, 44, 78], [98, 362]], ['foot', 'ankle or foot', [74, 398, 46, 52], [97, 436]]],
+  back: [['neck-b', 'Neck (back)', [100, 44, 40, 40], [120, 79], [82, 62, 76, 22]], ['shoulder-b', 'shoulder (back)', [52, 84, 40, 38], [75, 110]], ['upperback', 'Upper back', [92, 84, 56, 38], [120, 110]], ['lowerback', 'Lower back', [80, 122, 80, 50], [120, 153]],
+    ['glute', 'glute', [74, 172, 46, 42], [99, 199]], ['hamstring', 'hamstring', [74, 214, 46, 68], [98, 253]], ['calf', 'calf', [76, 320, 44, 84], [98, 363]], ['heel', 'heel', [74, 404, 46, 46], [97, 437]]],
+};
+/* Left and right are the athlete's own. Facing us, their right is on our left; from behind it is not. */
+const BODY_ZONES = Object.entries(BODY_PARTS).flatMap(([view, parts]) => parts.flatMap(([key, name, hit, at, paint = hit]) => {
+  if (hit[0] + hit[2] > 120) return [{ key, view, name, hit, at, paint }];
+  const flip = ([x, y, w, h]) => [240 - x - w, y, w, h], zone = (side, far) => ({ key: `${key}-${side[0].toLowerCase()}`, view, name: `${side} ${name}`, hit: far ? flip(hit) : hit, at: far ? [240 - at[0], at[1]] : at, paint: far ? flip(paint) : paint });
+  return view === 'front' ? [zone('Right'), zone('Left', true)] : [zone('Left'), zone('Right', true)];
+}));
+const BODY_LEVEL = ['not marked', 'sore', 'pain'], BODY_KEEP = 60;
+const BODY_HALF = 'M121 8C104 8 97 20 97 36C97 49 102 58 108 63L108 73C107 80 98 82 86 85C69 88 60 97 58 112C56 130 50 146 45 160C40 176 33 196 28 212C22 221 17 231 17 243C17 255 25 261 31 257C38 252 41 240 42 227C43 220 45 215 47 210C55 195 62 180 66 164C72 150 77 136 80 122C82 138 85 148 85 158C85 172 79 184 77 198C74 222 78 252 84 282C86 294 84 306 83 318C80 342 86 374 91 400C92 412 88 420 82 430C77 441 84 448 95 448C107 448 112 441 111 428C110 418 109 410 109 402C113 376 114 350 112 322C111 308 112 298 113 286C116 262 118 240 118 214L121 208Z';
+const bodyAll = () => { const v = store.get('bodyChecks', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+/* Stored values are checked on the way in: unknown areas, levels and dates are dropped. */
+const bodyClean = rows => (Array.isArray(rows) ? rows : []).filter(c => c && validDate(c.date)).map(c => ({ date: c.date, marks: Object.fromEntries(BODY_ZONES.filter(z => [1, 2].includes(c.marks?.[z.key])).map(z => [z.key, c.marks[z.key]])) })).sort((x, y) => x.date < y.date ? -1 : 1);
+const bodyMarked = marks => BODY_ZONES.filter(z => marks[z.key]).sort((x, y) => marks[y.key] - marks[x.key]).map(z => `${z.name}: ${BODY_LEVEL[marks[z.key]]}`);
+function bodyNotes(a) {
+  const list = bodyClean(bodyAll()[a.id]).filter(c => daysAgo(c.date) >= 0), last = list.at(-1); if (!last) return null;
+  const recent = list.filter(c => daysAgo(c.date) <= 14), pain = daysAgo(last.date) <= 2 && Object.values(last.marks).includes(2);
+  const repeats = BODY_ZONES.map(z => ({ name: z.name, n: recent.filter(c => c.marks[z.key]).length })).filter(x => x.n >= 3).map(x => `${x.name}: marked in ${x.n} of the last ${recent.length} checks`);
+  return { last, pain, repeats, now: pain || repeats.length > 0 };
+}
+let bodyDraft = {};
+const zoneLabel = z => `${z.name}, ${BODY_LEVEL[bodyDraft[z.key] || 0]}`, zoneLetter = z => ['', 'S', 'P'][bodyDraft[z.key] || 0];
+function bodySvg(view) {
+  const box = (cls, [x, y, w, h], more = '') => `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"${more}/>`, half = `<path d="${BODY_HALF}"/><path d="${BODY_HALF}" transform="matrix(-1 0 0 1 240 0)"/>`, sides = view === 'front' ? ['Right', 'Left'] : ['Left', 'Right'];
+  return `<div><h3>${view === 'front' ? 'Front' : 'Back'}</h3><svg viewBox="0 0 240 456" role="group" aria-label="${view === 'front' ? 'Front' : 'Back'} of the body"><clipPath id="body-${view}">${half}</clipPath><g class="skin">${half}</g><text class="side" x="8" y="66">${sides[0]}</text><text class="side" x="232" y="66" text-anchor="end">${sides[1]}</text>
+    ${BODY_ZONES.filter(z => z.view === view).map(z => `<g class="zone" role="button" tabindex="0" data-zone="${z.key}" data-level="${bodyDraft[z.key] || 0}" aria-label="${zoneLabel(z)}">${box('fill', z.paint, ` clip-path="url(#body-${view})"`)}${box('hit', z.hit, ' rx="7"')}<text x="${z.at[0]}" y="${z.at[1]}" aria-hidden="true">${zoneLetter(z)}</text></g>`).join('')}</svg></div>`;
+}
+function openBody() {
+  const a = current(); bodyDraft = { ...bodyClean(bodyAll()[a.id]).find(c => c.date === TODAY())?.marks };
+  $('#testDlg').classList.add('wideDlg');
+  $('#testDlg').innerHTML = `<h2 id="testTitle">${esc(first(a))}'s body check</h2><p style="color:var(--ink2)">Tap once for sore, twice for pain. Tap again to clear. Left and right are the athlete's own.</p>
+    <div class="bodymap">${bodySvg('front')}${bodySvg('back')}</div>
+    <div class="bodykey"><span><i class="swatch s1">S</i>Sore</span><span><i class="swatch s2">P</i>Pain</span></div><div id="bodyList" aria-live="polite"></div><div id="bodyM" aria-live="polite"></div>
+    <div class="dlgacts"><button class="btn go" id="bodySave">Save</button><button class="btn" id="bodyNone">Nothing sore</button><button class="btn" data-close>Close</button></div>`;
+  bodyListed(); if (!$('#testDlg').open) $('#testDlg').showModal(); $('#testDlg').scrollTop = 0;
+}
+function bodyListed() { const m = bodyMarked(bodyDraft); $('#bodyList').textContent = m.length ? m.join(', ') : 'Nothing marked yet.'; }
+function tapZone(el) {
+  const z = BODY_ZONES.find(x => x.key === el.dataset.zone), next = ((bodyDraft[z.key] || 0) + 1) % 3;
+  if (next) bodyDraft[z.key] = next; else delete bodyDraft[z.key];
+  el.dataset.level = next; el.setAttribute('aria-label', zoneLabel(z)); el.querySelector('text').textContent = zoneLetter(z); $('#bodyM').innerHTML = ''; bodyListed();
+}
+function saveBody(marks) {
+  const a = current(), all = bodyAll(), no = m => { $('#bodyM').innerHTML = `<p class="note">${m}</p>`; };
+  if (!marks) return no('Tap a spot first, or press Nothing sore.');
+  all[a.id] = [...bodyClean(all[a.id]).filter(c => c.date !== TODAY()), { date: TODAY(), marks }].slice(-BODY_KEEP);
+  if (!store.set('bodyChecks', all)) return no('This browser would not save it.');
+  $('#testDlg').close(); renderAll(); $('#bodyBtn')?.focus();
+}
+function bodyCsv() {
+  const rows = ['athlete_id,athlete,date,area,level'];
+  for (const [id, list] of Object.entries(bodyAll())) for (const c of bodyClean(list)) {
+    const row = (area, level) => rows.push([id, ROSTER.find(a => a.id === id)?.name, c.date, area, level].map(csvCell).join(',')), hit = BODY_ZONES.filter(z => c.marks[z.key]);
+    hit.forEach(z => row(z.name, BODY_LEVEL[c.marks[z.key]])); if (!hit.length) row('', 'nothing sore');
+  }
+  return rows.join('\n');
+}
+
 /* Injury history, surgeries and coach notes. Closed every time an athlete is opened, so the athlete is not looking at it.
    The button says the same thing for everyone. A number means there is something to read; the bright edge means it affects training now. */
 const activeCare = a => a.history.filter(x => x.status !== 'cleared');
+/* Coach only: the best of the year before an injury or surgery against the latest result since. The day itself counts for neither side.
+   Schuster, Bove and Little 2020: read left/right numbers only once braking speed is back to normal, so those wait for it. */
+function returnCompare(a, x) {
+  if (!['injury', 'surgery'].includes(x.type) || !validDate(x.date)) return null;
+  const before = (rows, days) => rows.filter(r => r.date < x.date && dayNo(x.date) - dayNo(r.date) <= days), since = rows => rows.filter(r => r.date > x.date);
+  const rows = [], seen = { was: false, now: false };
+  const add = (name, unit, dec, low, b, n) => {
+    if (b) seen.was = true; if (n) seen.now = true;
+    if (b && n && b.v && n.v) rows.push({ name, unit, dec, was: b.v, now: n.v, pct: +((low ? b.v / n.v : n.v / b.v) * 100).toFixed(6), gap: dayNo(n.date) - dayNo(b.date) });
+  };
+  for (const k of ['vertical', 'standvert', 'broad', 'sprint10', 'sprint25', 'sprint40', 'rsimod', ...LIFT_KEYS()]) {
+    const T = TEST_TYPES[k], h = hist(a, k).rows, low = T.better === 'low';
+    add(T.name, isLift(k) ? `${T.unit}, estimated max` : T.unit, T.dec, low, before(h, 365).reduce((m, r) => !m || (low ? r.v <= m.v : r.v >= m.v) ? r : m, null), since(h).at(-1));
+  }
+  const speed = a.jumpDays.filter(d => isN(d.brakeVel)).map(d => ({ date: d.date, v: d.brakeVel })), usual = before(speed, 60).slice(-6), n0 = rows.length;
+  add('Braking speed', 'm/s', 2, false, usual.length ? { date: usual.at(-1).date, v: mean(usual.map(d => d.v)) } : null, since(speed).at(-1));
+  const brake = rows[n0] || null, slow = !!brake && brake.pct < CONFIG.returnPct;
+  const as = hist(a, 'asym').rows, a0 = before(as, 365).at(-1), a1 = since(as).at(-1);
+  if (a0) seen.was = true; if (a1) seen.now = true;
+  return { rows, seen, slow, asym: !slow && a0 && a1 ? { was: Math.abs(a0.v), now: Math.abs(a1.v), noSpeed: !brake } : null, back: rows.filter(r => r.pct >= CONFIG.returnPct).length, grown: isN(a.age) && a.age < 19 && rows.some(r => r.gap > 180) };
+}
+function returnCheck(a, x) {
+  const c = returnCompare(a, x); if (!c) return '';
+  const line = t => `<p>${t}</p>`, lead = t => `<p class="do"><b>Before vs since:</b> ${t}</p>`, n = c.rows.length;
+  if (!n && !c.asym) return lead(!c.seen.was ? 'No tests from before to compare.' : !c.seen.now ? `No tests since. ${x.status === 'cleared' ? 'Time to retest.' : 'Retest when cleared.'}` : 'No test was done both before and since.');
+  const row = (name, unit, was, now, end) => `<tr><th scope="row">${name}${unit ? `<small>${unit}</small>` : ''}</th><td>${was}</td><td>${now}</td><td>${end}</td></tr>`;
+  // Rounded down, so 89.6 never reads as 90 next to a warning mark
+  const body = c.rows.map(r => row(r.name, r.unit, f(r.was, r.dec), f(r.now, r.dec), dot(r.pct >= CONFIG.returnPct ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${Math.floor(r.pct)}%</span>`))).join('') +
+    (c.asym ? row('Left/right difference', '', f(c.asym.was, 1) + '%', f(c.asym.now, 1) + '%', '–') : '');
+  return lead(n ? `${c.back} of ${plural(n, 'test')} ${c.back === 1 || n === 1 ? 'is' : 'are'} back to at least ${CONFIG.returnPct}% of before.` : 'Only left/right can be compared.') +
+    `<table class="jc"><thead><tr><th scope="col">Test</th><th scope="col">Before</th><th scope="col">Since</th><th scope="col">% of before</th></tr></thead><tbody>${body}</tbody></table>` +
+    (c.slow ? line('Left/right is not worth reading until braking speed is back.') : c.asym?.noSpeed ? line('Braking speed was not available, so read left/right with care.') : '') +
+    (x.type === 'surgery' ? line('Tests before the surgery may already have been affected by the injury.') : '') +
+    (c.grown ? line('They have grown since. Matching an old number is not the full target.') : '') +
+    line('This is not a clearance to play. That comes from their doctor or athletic trainer.');
+}
 function privatePanel(a) {
-  const grow = growthNotes(a), n = a.history.length + (a.notes ? 1 : 0) + grow.filter(x => x.now).length, now = activeCare(a).length + grow.filter(x => x.now).length;
+  const grow = growthNotes(a), bc = bodyNotes(a), due = grow.filter(x => x.now).length + (bc?.now ? 1 : 0), n = a.history.length + (a.notes ? 1 : 0) + due, now = activeCare(a).length + due;
   const list = a.history.slice().sort((x, y) => (x.status === 'cleared') - (y.status === 'cleared') || (x.date < y.date ? 1 : -1));
-  const row = x => `<li><div class="hd"><b>${esc([x.what, x.side].filter(Boolean).join(', '))}</b>${dot(x.status === 'cleared' ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${x.status === 'cleared' ? 'Cleared' : 'Watch now'}</span>`)}</div><p>${esc(x.type === 'surgery' ? 'Surgery' : x.type === 'injury' ? 'Injury' : 'Note')}${validDate(x.date) ? `, ${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}</p>${x.train ? `<p class="do"><b>In training:</b> ${esc(x.train)}</p>` : ''}</li>`;
-  return `<div class="priv"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${grow.length ? `<h3>Growth</h3><ul>${grow.map(x => `<li><p style="color:var(--ink)">${x.text}</p>${x.do ? `<p class="do"><b>In training:</b> ${x.do}</p>` : ''}</li>`).join('')}</ul>` : ''}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
+  const row = x => `<li><div class="hd"><b>${esc([x.what, x.side].filter(Boolean).join(', '))}</b>${dot(x.status === 'cleared' ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${x.status === 'cleared' ? 'Cleared' : 'Watch now'}</span>`)}</div><p>${esc(x.type === 'surgery' ? 'Surgery' : x.type === 'injury' ? 'Injury' : 'Note')}${validDate(x.date) ? `, ${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}</p>${x.train ? `<p class="do"><b>In training:</b> ${esc(x.train)}</p>` : ''}${returnCheck(a, x)}</li>`;
+  return `<div class="priv"><div class="privacts"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button><button class="btn sm" id="bodyBtn">Body check</button></div>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${grow.length ? `<h3>Growth</h3><ul>${grow.map(x => `<li><p style="color:var(--ink)">${x.text}</p>${x.do ? `<p class="do"><b>In training:</b> ${x.do}</p>` : ''}</li>`).join('')}</ul>` : ''}<h3>Body checks</h3>${bc ? `<ul><li><b>${nice(bc.last.date)}</b><p style="color:var(--ink)">${bodyMarked(bc.last.marks).join(', ') || 'Nothing sore'}</p></li>${bc.repeats.map(x => `<li><p style="color:var(--ink)">${x}</p></li>`).join('')}</ul>` : '<p style="margin-bottom:1rem">None saved yet.</p>'}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
 }
 function renderProfile() {
   const a = current();
@@ -1683,8 +1804,8 @@ function openData() {
   const n = Object.values(store.get('results', {})).flat().length;
   $('#dataDlg').innerHTML = `<h2 id="dataTitle">Data</h2><p>Showing: ${esc(SOURCE.label)}.</p>
     <div class="field"><label for="rosterFile">Load a roster file from the weekly sync (athletes.json)</label><input id="rosterFile" type="file" accept=".json,application/json" style="padding:.5rem"></div>
-    <p class="key">${plural(n, 'result')} typed in on this device. Download them each week so the sync can file them in the database.</p><div id="dMsg"></div>
-    <div class="dlgacts"><button class="btn go" id="dlCsv">Download results</button><button class="btn" id="clearRes">Clear typed results</button>${store.get('roster', null) ? '<button class="btn" id="dropRoster">Back to built-in data</button>' : ''}<button class="btn" data-close>Close</button></div>`;
+    <p class="key">${plural(n, 'result')} typed in on this device. Download them each week so the sync can file them in the database. Body checks stay on this device.</p><div id="dMsg"></div>
+    <div class="dlgacts"><button class="btn go" id="dlCsv">Download results</button><button class="btn" id="clearRes">Clear typed results</button>${Object.values(bodyAll()).some(x => bodyClean(x).length) ? '<button class="btn" id="dlBody">Download body checks</button><button class="btn" id="clearBody">Clear body checks</button>' : ''}${store.get('roster', null) ? '<button class="btn" id="dropRoster">Back to built-in data</button>' : ''}<button class="btn" data-close>Close</button></div>`;
   $('#dataDlg').showModal();
 }
 const dMsg = (t, ok) => $('#dMsg').innerHTML = `<div class="verdict ${ok ? 'fine' : 'stop'}">${t}</div>`;
@@ -1700,6 +1821,7 @@ async function loadFile(file) {
 
 /* ============================ events ============================ */
 document.addEventListener('click', e => {
+  const zone = e.target.closest('[data-zone]'); if (zone) return tapZone(zone);
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.id) pick(b.dataset.id, true);
   else if (b.dataset.group) { ui.group = b.dataset.group; afterFilter(); }
@@ -1709,12 +1831,15 @@ document.addEventListener('click', e => {
   else if ('close' in b.dataset) b.closest('dialog').close();
   else if (b.dataset.sort) { team.dir = team.sort === b.dataset.sort ? -team.dir : ['name', 'status', 'sprint40', 'sprint10'].includes(b.dataset.sort) ? 1 : -1; team.sort = b.dataset.sort; renderTeam(); $(`[data-sort="${team.sort}"]`).focus(); }
   else if (b.id === 'goalBtn') openGoal();
+  else if (b.id === 'bodyBtn') openBody(); else if (b.id === 'bodySave') saveBody(Object.keys(bodyDraft).length ? bodyDraft : null); else if (b.id === 'bodyNone') saveBody({});
   else if (b.id === 'privBtn') { ui.private = !ui.private; renderProfile(); $('#privBtn').focus(); }
   else if (b.id === 'toggleTeam') setView($('#team').hidden); else if (b.id === 'openTv') openTv(); else if (b.id === 'allReports') openReport(true);
   else if (b.id === 'toGroup') openGroup(); else if (b.id === 'toSingle') openTest(); else if (b.id === 'gReview') reviewGroup(); else if (b.id === 'gSave') saveGroup(); else if (b.id === 'gBack') unreview();
   else if (b.id === 'openTest') openTest(); else if (b.id === 'openReport') openReport(); else if (b.id === 'openData') openData();
   else if (b.id === 'printBtn') window.print();
   else if (b.id === 'dlCsv') download(`teamwork-results-${TODAY()}.csv`, resultsCsv(), 'text/csv');
+  else if (b.id === 'clearBody') { if (confirm('Remove every body check on this device? This cannot be undone.')) { store.del('bodyChecks'); renderAll(); $('#dataDlg').close(); openData(); dMsg('Body checks removed.', true); } }
+  else if (b.id === 'dlBody') download(`teamwork-body-checks-${TODAY()}.csv`, bodyCsv(), 'text/csv');
   else if (b.id === 'clearRes') { if (confirm('Remove every result typed in on this device? Download them first if you need them.')) { store.del('results'); loadRoster(); renderAll(); dMsg('Typed results removed.', true); } }
   else if (b.id === 'dropRoster') { store.del('roster'); ui.id = null; loadRoster(); renderAll(); $('#dataDlg').close(); }
 });
@@ -1732,6 +1857,7 @@ document.addEventListener('input', e => { if (e.target.closest?.('.gi')) { unrev
 $('#tv').addEventListener('close', closeTv);
 $('#tv').addEventListener('click', e => tvStep(e.clientX < innerWidth / 3 ? -1 : 1));
 document.addEventListener('keydown', e => { if ($('#tv').open && ['ArrowRight', 'ArrowLeft', ' '].includes(e.key)) { e.preventDefault(); tvStep(e.key === 'ArrowLeft' ? -1 : 1); } });
+document.addEventListener('keydown', e => { const z = e.target.closest?.('[data-zone]'); if (z && ['Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) tapZone(z); } });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('#tv').open) $('#tv').close(); });
 document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } if (e.target.id === 'goalForm') { e.preventDefault(); saveGoal(); } });
 const tip = $('#tip');

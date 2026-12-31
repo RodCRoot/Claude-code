@@ -19,6 +19,10 @@ Gym TV shows first name, last initial, results, sport and streaks. It never show
 
 - **Jump check** compares the latest force plate day with the athlete's own normal: height, and how they got it. Coaches get a flag only when it is 3 days old or less. Why and how: [JUMP_FATIGUE.md](JUMP_FATIGUE.md).
 - **My goal** is one goal the athlete picks with a coach. It also prints on the parent report. A goal typed on screen stays on that device. For every device, use `pick_test`, `pick_target`, `pick_by` and `pick_why` in `athletes.csv`.
+- **Since you started** compares the first result of each test with the latest one, not the best. The parent report shows up to four gains the three wins do not already cover.
+- **Before vs since an injury** sits behind the coach-only button. It compares the best result in the year before with the latest one after. The 90% line is `returnPct` in `CONFIG`. It is a starting point, not a medical clearance.
+- **Body check** lets an athlete tap where it is sore (once) or painful (twice). Marks stay on that device, and coaches read them behind the coach-only button. The flag never names the body part. Download or clear them under Data.
+- **Due for a retest** is in Team view: 8 weeks or more since the last jump, 10-yard sprint or squat. Change `retestDays` or `retestTests` in `CONFIG`.
 - **Growth notes** sit behind the coach-only button: height gained, a heads-up above 7.2 cm (2.8 in) a year, and weight changes of 5% or more. They are never flags. Measure standing height every 3 months.
 
 ## Put in real athletes
