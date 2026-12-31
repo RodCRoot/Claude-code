@@ -330,6 +330,13 @@
       "when": 1798741357745,
       "tag": "0046_skill_checklist",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798756726031,
+      "tag": "0047_monthly_class_limit",
+      "breakpoints": true
     }
   ]
 }

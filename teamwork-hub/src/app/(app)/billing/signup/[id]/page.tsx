@@ -126,7 +126,7 @@ export default async function SignupFlowPage({ params, searchParams }: { params:
                           <span className="min-w-0 flex-1">
                             <span className="block font-semibold">{p.name}</span>
                             <span className="block text-ink-2">
-                              {p.unlimited ? "Unlimited sessions" : p.sessionsPerWeek ? `${p.sessionsPerWeek} session${p.sessionsPerWeek === 1 ? "" : "s"} per week` : "See plan details"}
+                              {p.unlimited ? "Unlimited sessions" : p.sessionsPerWeek ? `${p.sessionsPerWeek} session${p.sessionsPerWeek === 1 ? "" : "s"} per week` : p.sessionsPerMonth ? `${p.sessionsPerMonth} session${p.sessionsPerMonth === 1 ? "" : "s"} per month` : "See plan details"}
                               {p.commitmentMonths ? ` · ${p.commitmentMonths} month commitment` : " · month to month"}
                               {p.trialDays ? ` · ${p.trialDays} day trial` : ""}
                             </span>

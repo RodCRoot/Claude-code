@@ -28,6 +28,8 @@ export type VersionInput = {
   unlimited?: boolean;
   /** Classes per ISO week; null/undefined = no weekly cap. */
   classesPerWeek?: number | null;
+  /** Classes per calendar month; null/undefined = no monthly cap. */
+  classesPerMonth?: number | null;
   creditExpiryDays?: number | null;
   rolloverMax?: number;
   trialDays?: number;
@@ -51,6 +53,12 @@ function validateVersion(kind: ProductKind, v: VersionInput) {
     if (!Number.isInteger(v.classesPerWeek) || v.classesPerWeek <= 0 || v.classesPerWeek > 14) throw new UserError("Classes per week must be a whole number from 1 to 14 (leave empty for unlimited).");
     if (kind !== "recurring_membership") throw new UserError("Only recurring memberships have a weekly class limit.");
   }
+  if (v.classesPerMonth != null) {
+    if (!Number.isInteger(v.classesPerMonth) || v.classesPerMonth <= 0 || v.classesPerMonth > 60) throw new UserError("Classes per month must be a whole number from 1 to 60 (leave empty for no monthly limit).");
+    if (kind !== "recurring_membership") throw new UserError("Only recurring memberships have a monthly class limit.");
+    if (v.classesPerWeek != null) throw new UserError("Choose a weekly or a monthly class limit, not both.");
+    if (v.unlimited) throw new UserError("A plan with a monthly class limit is not unlimited. Untick one of them.");
+  }
 }
 
 function versionValues(productId: string, version: number, v: VersionInput, createdBy: string | null) {
@@ -64,6 +72,7 @@ function versionValues(productId: string, version: number, v: VersionInput, crea
     creditsPerPeriod: v.creditsPerPeriod ?? null,
     unlimited: v.unlimited ?? false,
     classesPerWeek: v.classesPerWeek ?? null,
+    classesPerMonth: v.classesPerMonth ?? null,
     creditExpiryDays: v.creditExpiryDays ?? null,
     rolloverMax: v.rolloverMax ?? 0,
     serviceTypeIds: v.serviceTypeIds ?? [],

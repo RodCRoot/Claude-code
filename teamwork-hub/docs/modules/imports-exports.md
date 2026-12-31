@@ -85,7 +85,7 @@ What the real file needed, now handled (tests use fictional people):
 - **Identity matching:** most children carry a parent's email and half the rows have no birth date, so nearly every row was "ambiguous" (11,462 rows skipped in the first run). The rule is now: exactly one person in the organization has this exact first and last name, and the birth date or the email matches, and the birth dates do not conflict. Two people with one name stay ambiguous. Matches are still confirmed by staff in bulk.
 - **List values** seen in the file were added to the Income Category, Membership Category and Cancel Reason lists.
 
-Not handled: `classes every month` and `class card (expire when full)` limits are recorded but not enforced (926 rows, all warned). The Person export should be re-run without the repeats and, if Zen Planner offers it, with the person id column, which would remove the name matching altogether.
+`classes every month` limits are enforced per calendar month and `class card (expire when full)` runs on the imported balance (before migration 0047 both were only recorded, and 926 such rows were warned). A plan with either limit is never imported as unlimited. Memberships imported before that change keep their old plan: undo and re-run that import batch. The Person export should be re-run without the repeats and, if Zen Planner offers it, with the person id column, which would remove the name matching altogether.
 
 #### Second dry run: the unfiltered full-history files (2026-11-15, private local database)
 
@@ -229,7 +229,7 @@ No Task preset: the Task grid (10 fields) is short-lived staff work and is bette
 
 **Membership** (`commitMembershipGrid`). Always `billing_provider = external_zenplanner`, `source = zenplanner`, hub autopay off, no next bill date: never invoiced, renewed or charged here (tested: no invoices, no jobs).
 - One inactive, unlisted product + version per plan name and weekly limit. Its price is the **highest Payment Amount seen for that plan in the file**; each member's own Payment Amount is kept in `zp_membership_details`.
-- Att. Limit with Att. Limit Type "Weekly" → the version's `classes_per_week`. Other limit types are recorded, not enforced.
+- Att. Limit with Att. Limit Type "Weekly" → the version's `classes_per_week`. "… month" → `classes_per_month`. "… card" → not unlimited; the balance comes from Class Card Att. Remaining (0 and a warning when the file has none). Other types are recorded, not enforced.
 - Class Card Att. Remaining → a credit bucket (`source_kind = imported`) tied to the membership. No expiry (not in the grid).
 - Months 6 or 12 with an end date → commitment start/end. Cancel Date / By / Reason / Comments, Auto Renew, Renewal Type, Trial Member?, First Bill Due, Income Category, Shared?, Autopay? kept in `zp_membership_details`. Hold Reason + hold dates (aliases unverified) → a hold row.
 - Status missing → worked out from the dates, with a warning. Plan names containing "In Season" → `kind = in_season`.

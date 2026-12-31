@@ -245,9 +245,13 @@ export const commitPersonGrid: Committer = async (c, row, out) => {
   out.action = createdPerson ? "create" : action === "update" || out.updates.length ? "update" : "link";
 };
 
+/** Rows staged before class cards were read from the limit type only carry the remaining count. */
+const isCard = (n: Record<string, unknown>) => n.isClassCard === true || n.classCardRemaining != null;
+
 /** Highest Payment Amount per plan key in the batch: the imported plan's price (and the discount review's fallback list price). */
 export function planKeyOf(n: Record<string, unknown>): string {
-  return `${String(n.plan).toLowerCase()}|w${n.classesPerWeek ?? "-"}|${n.classCardRemaining != null ? "card" : ""}`;
+  // The monthly part is added only when there is one, so plans from earlier imports keep their key.
+  return `${String(n.plan).toLowerCase()}|w${n.classesPerWeek ?? "-"}|${isCard(n) ? "card" : ""}${n.classesPerMonth != null ? `|m${n.classesPerMonth}` : ""}`;
 }
 
 export function prepareGridExtra(schemaId: string, rows: RowRecord[]): Record<string, unknown> {
@@ -268,6 +272,7 @@ export const commitMembershipGrid: Committer = async (c, row, out) => {
   const plan = String(n.plan);
   const key = planKeyOf(n);
   const classesPerWeek = (n.classesPerWeek as number | null) ?? null;
+  const classesPerMonth = (n.classesPerMonth as number | null) ?? null;
   const classCard = (n.classCardRemaining as number | null) ?? null;
   const planMax = ((c.extra.planMax ?? {}) as Record<string, number>)[key];
   const versionId = await cached(c, `gridplan:${key}`, async () => {
@@ -277,7 +282,7 @@ export const commitMembershipGrid: Committer = async (c, row, out) => {
       .insert(products)
       .values({
         orgId: c.orgId,
-        name: `${plan}${classesPerWeek ? ` (${classesPerWeek}x per week)` : ""} (Zen Planner)`,
+        name: `${plan}${classesPerWeek ? ` (${classesPerWeek}x per week)` : classesPerMonth ? ` (${classesPerMonth}x per month)` : ""} (Zen Planner)`,
         kind: "recurring_membership",
         description:
           planMax == null
@@ -298,7 +303,8 @@ export const commitMembershipGrid: Committer = async (c, row, out) => {
         currency: "USD",
         interval: /college|weekly/i.test(plan) ? "week" : "month",
         classesPerWeek,
-        unlimited: classesPerWeek == null && classCard == null,
+        classesPerMonth,
+        unlimited: classesPerWeek == null && classesPerMonth == null && !isCard(n),
         effectiveFrom: String(n.startDate),
       })
       .returning({ id: productVersions.id });

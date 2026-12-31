@@ -11,7 +11,7 @@ import { UserError } from "@/lib/billing/errors";
 import { previewMembershipStart } from "@/lib/billing/memberships";
 import { SIBLING_CREDIT_PERK } from "@/lib/billing/family-credit";
 import { listMemberships, membershipPlanOptions, billablePair } from "@/lib/billing/queries";
-import { PRORATION_LABELS } from "@/lib/membership-policy";
+import { classCapLabel, PRORATION_LABELS } from "@/lib/membership-policy";
 import { formatMoney } from "@/lib/money";
 import { fmtDate, todayLocal } from "@/lib/time";
 import { createMembershipAction } from "../actions";
@@ -179,7 +179,7 @@ async function NewMembership({ viewer, search }: { viewer: Viewer; search: Searc
                   <dt className="text-ink-3">Regular billing</dt><dd>from {fmtDate(preview.firstRegularBillDate)}{preview.anchorDay ? `, every month on day ${preview.anchorDay}` : `, every ${preview.version.interval}`}</dd>
                   <dt className="text-ink-3">Regular amount</dt><dd><Money minor={preview.regular.netMinor} />{preview.discountPercent ? ` (after ${preview.discountPercent}% family discount)` : ""}</dd>
                   <dt className="text-ink-3">Commitment</dt><dd>{preview.commitment ? `${preview.commitment.months} months, ${fmtDate(preview.commitment.startsOn)} – ${fmtDate(preview.commitment.endsOn)}, then month-to-month at the same rate` : "None (month-to-month)"}</dd>
-                  <dt className="text-ink-3">Weekly classes</dt><dd>{preview.version.classesPerWeek ? `${preview.version.classesPerWeek} per week` : preview.version.unlimited ? "Unlimited" : "—"}</dd>
+                  <dt className="text-ink-3">Classes</dt><dd>{classCapLabel(preview.version) ?? (preview.version.unlimited ? "Unlimited" : "—")}</dd>
                 </dl>
                 {preview.siblingCreditOn && preview.discountPercent ? (
                   <div className="mt-3 rounded-md border border-edge bg-surface-2 p-3 text-sm" data-testid="sibling-credit-preview">

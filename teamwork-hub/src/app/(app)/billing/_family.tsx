@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { eq } from "drizzle-orm";
+import { classCapLabel } from "@/lib/membership-policy";
 import { db } from "@/db";
 import { productVersions } from "@/db/schema";
 import { Badge, ButtonLink, Callout, EmptyState, PageHeader, StatusBadge, Table, Td, Th, type BadgeVariant } from "@/components/ui";
@@ -417,8 +418,8 @@ export async function FamilyMemberships({ v }: { v: Viewer }) {
                             : "Not set"}
                   </dd>
                   <dt className="text-ink-3">Includes</dt>
-                  <dd>{version?.classesPerWeek ? `${version.classesPerWeek} classes per week` : version?.unlimited ? "Unlimited classes" : version?.creditsPerPeriod ? `${version.creditsPerPeriod} session credits per ${INTERVAL[version.interval] ?? "period"}` : "Not set"}</dd>
-                  {!version?.unlimited && !version?.classesPerWeek ? (
+                  <dd>{classCapLabel(version) ? classCapLabel(version) : version?.unlimited ? "Unlimited classes" : version?.creditsPerPeriod ? `${version.creditsPerPeriod} session credits per ${INTERVAL[version.interval] ?? "period"}` : "Not set"}</dd>
+                  {!version?.unlimited && !classCapLabel(version) ? (
                     <>
                       <dt className="text-ink-3">Sessions remaining</dt>
                       <dd className="tabular">{credits.available}</dd>

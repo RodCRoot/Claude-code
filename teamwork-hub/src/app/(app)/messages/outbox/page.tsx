@@ -30,7 +30,7 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
       <ChannelStatus />
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Dead" value={counts.dead ?? 0} tone={counts.dead ? "bad" : undefined} />
-        <Stat label="Pending" value={(counts.pending ?? 0) + (counts.running ?? 0)} hint="Run pnpm jobs:work to process" />
+        <Stat label="Pending" value={(counts.pending ?? 0) + (counts.running ?? 0)} hint="Sent on their own in the background" />
         <Stat label="Done" value={counts.done ?? 0} />
         <Stat label="Cancelled" value={counts.cancelled ?? 0} />
       </div>

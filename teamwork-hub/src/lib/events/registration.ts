@@ -39,7 +39,7 @@ export function eventEligibilitySpec(e: Pick<EventRow, "name" | "minAge" | "maxA
 const SYSTEM = (orgId: string): AuditActor => ({ orgId, actorUserId: null, actorRole: "system" });
 
 /** A hosted checkout the family may still be completing, or a bank payment that is processing. */
-async function paymentInFlight(tx: Tx, invoiceId: string, now: Date): Promise<boolean> {
+export async function paymentInFlight(tx: Tx, invoiceId: string, now: Date): Promise<boolean> {
   const [a] = await tx
     .select({ id: paymentAttempts.id })
     .from(paymentAttempts)
@@ -373,6 +373,11 @@ export type CancelOutcome = "voided" | "reissued" | "open_with_payments" | "paid
  */
 export async function cancelEventRegistration(tx: Tx, v: Viewer, input: { registrationId: string; reason: string; now?: Date }): Promise<{ outcome: CancelOutcome; invoiceId: string | null }> {
   assertCan(v, "schedule.manage");
+  return releaseRegistration(tx, v, input);
+}
+
+/** The cancellation itself. Callers check who may do it. `unpaidOnly` refuses once any money is recorded or on its way. */
+export async function releaseRegistration(tx: Tx, v: Viewer, input: { registrationId: string; reason: string; now?: Date; unpaidOnly?: boolean }): Promise<{ outcome: CancelOutcome; invoiceId: string | null }> {
   const now = input.now ?? new Date();
   const reason = input.reason.trim();
   if (!reason) throw new UserError("A reason is required to cancel a registration.", { reason: "Required" });
@@ -387,6 +392,13 @@ export async function cancelEventRegistration(tx: Tx, v: Viewer, input: { regist
   if (reg.invoiceId) {
     [inv] = await tx.select().from(invoices).where(eq(invoices.id, reg.invoiceId)).for("update", { skipLocked: true });
     if (!inv) throw new UserError("A payment is being recorded on this registration's invoice right now. Please try again in a moment.");
+  }
+
+  if (input.unpaidOnly) {
+    const money = inv ? await invoiceMoney(tx, inv.id) : null;
+    if (reg.status !== "held" || inv?.status === "paid" || (money && (money.settledMinor > 0 || money.pendingMinor > 0)) || (inv && (await paymentInFlight(tx, inv.id, now)))) {
+      throw new UserError("A payment has been made or started for this spot. Please contact the front desk to cancel it.");
+    }
   }
 
   await tx

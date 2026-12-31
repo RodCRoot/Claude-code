@@ -25,6 +25,8 @@ export type AgreementTerms = {
   memberName: string;
   payerName: string;
   sessionsPerWeek: number | null;
+  /** Only present on plans with a monthly limit, so agreements signed before monthly limits keep their hash. */
+  sessionsPerMonth?: number;
   unlimited: boolean;
   interval: "none" | "week" | "month" | "year";
   intervalCount: number;
@@ -108,6 +110,7 @@ export async function buildAgreementTerms(tx: Tx, orgId: string, membershipId: s
     memberName: `${row.first} ${row.last}`,
     payerName: payerPeople.length ? payerPeople.map((x) => `${x.first} ${x.last}`).sort().join(" and ") : (payer?.name ?? "Payer"),
     sessionsPerWeek: v.classesPerWeek,
+    ...(v.classesPerMonth != null ? { sessionsPerMonth: v.classesPerMonth } : {}),
     unlimited: v.unlimited,
     interval: v.interval,
     intervalCount: v.intervalCount,
@@ -137,7 +140,7 @@ export async function buildAgreementTerms(tx: Tx, orgId: string, membershipId: s
 export const RESIGN_TRIGGERS = [
   { key: "plan", label: "Different plan", hint: "The membership moves to a different product (for example 1x/week to 2x/week)." },
   { key: "price", label: "Price change", hint: "The plan price before discounts changes (a new price version, or a different plan)." },
-  { key: "sessions", label: "Sessions per week change", hint: "The weekly allowance changes." },
+  { key: "sessions", label: "Session allowance change", hint: "The weekly or monthly allowance changes." },
   { key: "commitment", label: "Commitment change", hint: "The commitment length or its end date changes (for example renewing onto a new term)." },
   { key: "billing_day", label: "Billing day change", hint: "The day of the month bills are issued changes." },
   { key: "discount", label: "Discount change", hint: "The discount on the membership changes (the family discount comes and goes as siblings enroll)." },
@@ -152,7 +155,7 @@ export function resignReasons(signed: AgreementTerms, now: AgreementTerms, enabl
   const on = (k: ResignTrigger) => enabled.includes(k);
   if (on("plan") && signed.productId !== now.productId) out.push("plan");
   if (on("price") && (signed.priceMinor !== now.priceMinor || signed.currency !== now.currency || signed.interval !== now.interval || signed.intervalCount !== now.intervalCount)) out.push("price");
-  if (on("sessions") && (signed.sessionsPerWeek !== now.sessionsPerWeek || signed.unlimited !== now.unlimited)) out.push("sessions");
+  if (on("sessions") && (signed.sessionsPerWeek !== now.sessionsPerWeek || (signed.sessionsPerMonth ?? null) !== (now.sessionsPerMonth ?? null) || signed.unlimited !== now.unlimited)) out.push("sessions");
   if (on("commitment") && (signed.commitmentMonths !== now.commitmentMonths || signed.commitmentEndsOn !== now.commitmentEndsOn)) out.push("commitment");
   if (on("billing_day") && signed.billingDay !== now.billingDay) out.push("billing_day");
   if (on("discount") && (signed.discountPercent !== now.discountPercent || signed.netPriceMinor !== now.netPriceMinor)) out.push("discount");
@@ -173,7 +176,7 @@ export const MERGE_FIELDS = [
   { key: "member_name", label: "Member (athlete) name" },
   { key: "payer_name", label: "Payer name(s)" },
   { key: "plan_name", label: "Plan name" },
-  { key: "sessions_per_week", label: "Sessions per week" },
+  { key: "sessions_per_week", label: "Sessions per week or month" },
   { key: "price", label: "Price per billing period" },
   { key: "price_after_discount", label: "Price after the membership's discount" },
   { key: "billing_day", label: "Billing day" },
@@ -205,7 +208,7 @@ export function mergeValues(t: AgreementTerms, policy: MembershipPolicy, auto: A
     member_name: t.memberName,
     payer_name: t.payerName,
     plan_name: t.planName,
-    sessions_per_week: t.unlimited ? "Unlimited sessions" : t.sessionsPerWeek != null ? `${plural(t.sessionsPerWeek, "session")} per week` : "As described for this plan",
+    sessions_per_week: t.unlimited ? "Unlimited sessions" : t.sessionsPerWeek != null ? `${plural(t.sessionsPerWeek, "session")} per week` : t.sessionsPerMonth != null ? `${plural(t.sessionsPerMonth, "session")} per calendar month` : "As described for this plan",
     price: `${money(t.priceMinor)} per ${per(t)}`,
     price_after_discount: t.netPriceMinor !== t.priceMinor ? `${money(t.netPriceMinor)} per ${per(t)} after ${t.discountName ?? "discount"}` : `${money(t.priceMinor)} per ${per(t)}`,
     billing_day: t.billingDay != null ? `the ${ordinal(t.billingDay)} of each month` : t.interval === "week" ? `every ${t.intervalCount === 1 ? "week" : `${t.intervalCount} weeks`} from the start date` : "the start date",

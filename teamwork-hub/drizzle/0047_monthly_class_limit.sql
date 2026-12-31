@@ -1,0 +1,1 @@
+ALTER TABLE "product_versions" ADD COLUMN "classes_per_month" integer;

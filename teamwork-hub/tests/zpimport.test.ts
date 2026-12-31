@@ -683,3 +683,34 @@ describe("real export formats (2026-11-14)", () => {
     expect(rows.every((r) => r.status === "needs_review")).toBe(true);
   });
 });
+
+describe("Membership grid: limits that are not weekly", () => {
+  it("a monthly limit or a class card is never imported as unlimited", async () => {
+    for (const [firstName, lastName, dob] of [["Limita", "Monthfull", "2011-04-02"], ["Limitb", "Cardempty", "2011-04-03"], ["Limitc", "Cardleft", "2011-04-04"], ["Limitd", "Nolimit", "2011-04-05"]]) {
+      const [p] = await db().insert(people).values({ orgId: ctx.orgId, firstName, lastName, dateOfBirth: dob }).returning({ id: people.id });
+      await db().insert(athletes).values({ orgId: ctx.orgId, personId: p.id });
+    }
+    const csv = [
+      "First Name,Last Name,Birth Date,Membership,Status,Mbr. Begin Date,Payment Amount,Att. Limit,Att. Limit Type,Class Card Att. Remaining",
+      "Limita,Monthfull,04/02/2011,Eight a Month,Active,01/05/2026,$100.00,8,classes every month,",
+      "Limitb,Cardempty,04/03/2011,Ten Card,Active,01/05/2026,$100.00,10,class card (expire when full),",
+      "Limitc,Cardleft,04/04/2011,Ten Card,Active,01/05/2026,$100.00,10,class card (expire when full),4",
+      "Limitd,Nolimit,04/05/2011,Open Plan,Active,01/05/2026,$100.00,,,",
+    ].join("\n");
+    const { batchId } = await uploadAndValidate(rod, "zenplanner.membership_grid", "limits.csv", Buffer.from(csv));
+    await tx((t) => confirmStrongMatches(t, rod, batchId));
+    const rows = await tx((t) => batchRows(t, rod, batchId));
+    expect(rows.find((r) => (r.normalized as Record<string, unknown>).plan === "Ten Card" && (r.normalized as Record<string, unknown>).classCardRemaining == null)!.warnings.join(" ")).toMatch(/imported with 0 classes left/);
+    await confirmAndCommit(rod, batchId);
+    const planOf = async (first: string, last: string) => {
+      const a = await athleteOf((await personByName(first, last)).id);
+      const [r] = await db().select({ v: productVersions, name: products.name }).from(memberships).innerJoin(productVersions, eq(productVersions.id, memberships.productVersionId)).innerJoin(products, eq(products.id, productVersions.productId)).where(eq(memberships.athleteId, a.id));
+      const credits = await db().select().from(creditBuckets).where(eq(creditBuckets.athleteId, a.id));
+      return { unlimited: r.v.unlimited, month: r.v.classesPerMonth, week: r.v.classesPerWeek, name: r.name, left: credits.reduce((n, b) => n + b.available, 0) };
+    };
+    expect(await planOf("Limita", "Monthfull")).toEqual({ unlimited: false, month: 8, week: null, name: "Eight a Month (8x per month) (Zen Planner)", left: 0 });
+    expect(await planOf("Limitb", "Cardempty")).toMatchObject({ unlimited: false, month: null, week: null, left: 0 });
+    expect(await planOf("Limitc", "Cardleft")).toMatchObject({ unlimited: false, month: null, week: null, left: 4 });
+    expect(await planOf("Limitd", "Nolimit")).toMatchObject({ unlimited: true, month: null, week: null });
+  });
+});

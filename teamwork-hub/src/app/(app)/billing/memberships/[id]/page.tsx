@@ -10,7 +10,7 @@ import { REQUEST_CHANNELS } from "@/db/schema";
 import { cancellationPreview, commitmentStatus, earliestCancelDate, periodPrice } from "@/lib/billing/memberships";
 import { membershipDetail, membershipPlanOptions } from "@/lib/billing/queries";
 import { addMonthsYmd } from "@/lib/billing/util";
-import { effectiveNoticeDays, membershipPolicy } from "@/lib/membership-policy";
+import { classCapLabel, effectiveNoticeDays, membershipPolicy } from "@/lib/membership-policy";
 import { formatMoney } from "@/lib/money";
 import { familyCreditText } from "@/lib/billing/family-credit";
 import { addDaysYmd, fmt, fmtDate, todayLocal } from "@/lib/time";
@@ -246,7 +246,7 @@ export default async function MembershipPage({ params, searchParams }: { params:
           <CardBody>
             <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
               <dt className="text-ink-3">Price</dt><dd><Money minor={d.version.priceMinor} currency={d.version.currency} />/{d.version.interval} (v{d.version.version})</dd>
-              <dt className="text-ink-3">Includes</dt><dd>{d.version.classesPerWeek ? `${d.version.classesPerWeek} classes per week` : d.version.unlimited ? "Unlimited sessions" : d.version.creditsPerPeriod ? `${d.version.creditsPerPeriod} credits/period` : "—"}</dd>
+              <dt className="text-ink-3">Includes</dt><dd>{classCapLabel(d.version) ? classCapLabel(d.version) : d.version.unlimited ? "Unlimited sessions" : d.version.creditsPerPeriod ? `${d.version.creditsPerPeriod} credits/period` : "—"}</dd>
               <dt className="text-ink-3">Type</dt><dd>{d.m.kind === "in_season" ? <Badge variant="blue">In Season (fixed term, never renews)</Badge> : "Regular"}</dd>
               <dt className="text-ink-3">Start</dt><dd>{fmtDate(d.m.startDate)}</dd>
               <dt className="text-ink-3">Anchor day</dt><dd>{d.m.billingAnchorDay ?? "—"}</dd>

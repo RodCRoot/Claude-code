@@ -11,7 +11,7 @@ import { releaseExpiredHolds } from "@/lib/events/registration";
 import { onlinePaymentAvailable } from "@/lib/growth/shop";
 import { formatMoney } from "@/lib/money";
 import { fmt, fmtDate, fmtTime } from "@/lib/time";
-import { AcceptOfferForm, JoinWaitlistForm, LeaveWaitlistForm } from "@/components/events/waitlist-family";
+import { AcceptOfferForm, JoinWaitlistForm, LeaveWaitlistForm, ReleaseSpotForm } from "@/components/events/waitlist-family";
 import { RegisterForm } from "./register-form";
 
 export const metadata = { title: "Camp or clinic" };
@@ -191,9 +191,12 @@ export default async function CampDetailPage({ params, searchParams }: { params:
                     </li>
                   ))}
                   {[...registered, ...held].map((a) => (
-                    <li key={a.athleteId} className="flex items-center justify-between gap-2 rounded-md border border-edge px-3 py-2 text-sm">
+                    <li key={a.athleteId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-edge px-3 py-2 text-sm">
                       <span className="font-medium">{a.name}</span>
-                      <Badge variant={a.state === "registered" ? "green" : "yellow"}>{a.state === "registered" ? "Registered" : "Awaiting payment"}</Badge>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <Badge variant={a.state === "registered" ? "green" : "yellow"}>{a.state === "registered" ? "Registered" : "Awaiting payment"}</Badge>
+                        {a.state === "held" && a.canAct ? <ReleaseSpotForm eventId={e.id} athleteId={a.athleteId} first={a.first} /> : null}
+                      </span>
                     </li>
                   ))}
                   {blocked.map((a) => (
@@ -212,7 +215,7 @@ export default async function CampDetailPage({ params, searchParams }: { params:
               {canRegisterNow ? (
                 <p className="text-xs text-ink-3">
                   Registering holds the spot for {holdLabel(e.holdHours)} and creates a bill. Nothing is charged on this page. {online ? "You pay securely on the next step." : "Online payment is not set up yet, so the bill is paid at the front desk."} If the bill is not paid in time, the spot is released.
-                  To cancel or ask about a refund, contact the front desk.
+                  You can release an unpaid spot here yourself. To cancel a paid one or ask about a refund, contact the front desk.
                 </p>
               ) : null}
             </CardBody>

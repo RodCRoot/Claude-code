@@ -164,7 +164,7 @@ export const evaluateNowAction = domainAction(async (): Promise<ActionState> => 
   const minute = new Date().toISOString().slice(0, 16);
   const id = await enqueue(db, { type: "automation.evaluate", orgId: v.orgId, payload: { orgId: v.orgId }, dedupeKey: `automation.evaluate:manual:${v.orgId}:${minute}` });
   revalidatePath("/messages/outbox");
-  return { ok: true, message: id ? "Scan queued. The job worker (pnpm jobs:work) will evaluate enabled rules." : "A scan was already queued this minute." };
+  return { ok: true, message: id ? "Scan started. Rules that are switched on run in the next minute or so." : "A scan was already queued this minute." };
 });
 
 // --- Communication preferences --------------------------------------------------------------

@@ -59,6 +59,7 @@ function versionFromForm(fd: FormData): VersionInput {
     creditsPerPeriod: optInt(fd, "credits"),
     unlimited: fd.get("unlimited") === "on",
     classesPerWeek: optInt(fd, "classesPerWeek"),
+    classesPerMonth: optInt(fd, "classesPerMonth"),
     creditExpiryDays: optInt(fd, "creditExpiryDays"),
     trialDays: optInt(fd, "trialDays") ?? 0,
     commitmentMonths: optInt(fd, "commitmentMonths") ?? 0,

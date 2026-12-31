@@ -167,7 +167,7 @@ export default async function ZenPlannerImportPage() {
                 <Th>Plan</Th>
                 <Th align="right">Price</Th>
                 <Th>Billed</Th>
-                <Th>Weekly limit</Th>
+                <Th>Class limit</Th>
                 <Th>Commitment</Th>
                 <Th>Status here</Th>
                 <Th>Not in the configuration map</Th>

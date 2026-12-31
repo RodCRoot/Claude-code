@@ -336,3 +336,7 @@ Messages > Automations now has one button that adds a ready-made message for eac
 Empty gym check: started the app on a database with nothing but the owner, set the password through the invite link and opened 184 pages as the owner. No errors. It showed two empty starting points, now filled by one button each: automation messages and a standard exercise library (78 exercises). Browser suite on fresh data before these two buttons: 380 desktop and 377 mobile passed, 3 skipped (desktop only), 0 failed.
 
 After the two buttons: 1,995 unit tests in 124 files passed; the changed pages passed in the browser on desktop and mobile. The full browser suite was not rerun after them.
+
+Class limits per month (migration 0047): a plan can allow a number of classes per calendar month, enforced the same way as the weekly limit (booking, waitlist, staff override with a reason). Fixed in the Zen Planner membership import: members on a monthly limit, or on a class card with no remaining count in the file, were imported as unlimited.
+
+Families see how many classes they have used this week or month on My Reservations. The paying parent can release a camp spot that has not been paid for; a paid, part-paid or in-progress payment still goes through the front desk.

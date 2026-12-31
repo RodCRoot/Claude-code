@@ -241,11 +241,29 @@ export function effectiveNoticeDays(versionNoticeDays: number | null | undefined
   return versionNoticeDays && versionNoticeDays > 0 ? versionNoticeDays : policy.cancellationNoticeDays;
 }
 
-/** Family-facing weekly cap message (no em dashes). */
-export function weeklyCapMessage(athleteFirst: string, classesPerWeek: number, booked: number, weekStartYmd: string) {
-  const [y, m, d] = weekStartYmd.split("-").map(Number);
+export type ClassCap = { per: "week" | "month"; limit: number };
+
+/** The class limit a plan version carries, if any. */
+export function classCapOf(v: { classesPerWeek: number | null; classesPerMonth: number | null }): ClassCap | null {
+  if (v.classesPerWeek != null) return { per: "week", limit: v.classesPerWeek };
+  return v.classesPerMonth != null ? { per: "month", limit: v.classesPerMonth } : null;
+}
+
+/** "2 classes per week", "8 classes per month"; null when the plan has no class limit. */
+export function classCapLabel(v: { classesPerWeek: number | null; classesPerMonth: number | null } | null | undefined) {
+  const c = v ? classCapOf(v) : null;
+  return c ? `${c.limit} class${c.limit === 1 ? "" : "es"} per ${c.per}` : null;
+}
+
+/** Family-facing message when the week or month is used up (no em dashes). */
+export function classCapMessage(athleteFirst: string, cap: ClassCap, booked: number, periodStartYmd: string) {
+  const [y, m, d] = periodStartYmd.split("-").map(Number);
+  if (cap.per === "month") {
+    const month = new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+    return `${athleteFirst}'s ${cap.limit}x/month plan already has ${booked} session${booked === 1 ? "" : "s"} booked in ${month}.`;
+  }
   const label = new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-  return `${athleteFirst}'s ${classesPerWeek}x/week plan already has ${booked} session${booked === 1 ? "" : "s"} booked the week of ${label}.`;
+  return `${athleteFirst}'s ${cap.limit}x/week plan already has ${booked} session${booked === 1 ? "" : "s"} booked the week of ${label}.`;
 }
 
 /** First-period ("stub") price for a mid-month start, before discounts. Pure; documented in Settings. */

@@ -7,6 +7,7 @@ import { applyInvoiceEntitlements, recordManualPayment, settleInvoiceIfCovered, 
 import { addEventSession, createEvent, setEventStatus, updateEvent, type EventInput } from "@/lib/events/events";
 import { eventPriceOn, priceSeats } from "@/lib/events/pricing";
 import { eventRosterCsv, familyEventDetail, listFamilyEvents, listStaffEvents, staffEventDetail } from "@/lib/events/queries";
+import { releaseOwnSpot } from "@/lib/events/waitlist";
 import { cancelEventRegistration, registerForEvent, registrableAthletes, releaseExpiredHolds } from "@/lib/events/registration";
 import { bookSession } from "@/lib/scheduling";
 import { addDaysYmd, todayLocal } from "@/lib/time";
@@ -365,6 +366,42 @@ describe("unpaid holds", () => {
     expect(await db().transaction((tx) => releaseExpiredHolds(tx, ctx.orgId))).toBe(1);
     expect((await regsOf(event.id))[0].status).toBe("expired");
     expect((await register("sam", event.id, ["leo"])).invoices).toHaveLength(1);
+  });
+});
+
+describe("a family gives back an unpaid spot", () => {
+  const release = async (who: string, eventId: string, athlete: string) => {
+    const v = await viewerFor(ctx, who);
+    return db().transaction((tx) => releaseOwnSpot(tx, v, { eventId, athleteId: ctx.athletes[athlete] }));
+  };
+
+  it("the paying parent releases one child: that bill is replaced, the sibling keeps the spot, and the place opens up", async () => {
+    const { event } = await mkEvent({ capacity: 2 });
+    const r = await register("alex", event.id, ["maya", "eli"]);
+    // Another family, a parent who cannot pay, and staff all have no way in here.
+    await expect(release("sam", event.id, "eli")).rejects.toBeInstanceOf(AuthzError);
+    await expect(release("jordan", event.id, "eli")).rejects.toBeInstanceOf(AuthzError);
+    await expect(release("erin", event.id, "eli")).rejects.toBeInstanceOf(AuthzError);
+    expect((await release("alex", event.id, "eli")).outcome).toBe("reissued");
+    const regs = await regsOf(event.id);
+    expect(regs.find((x) => x.athleteId === ctx.athletes.eli)).toMatchObject({ status: "cancelled", cancelReason: "Released by the family" });
+    expect(regs.find((x) => x.athleteId === ctx.athletes.maya)!.status).toBe("held");
+    expect((await db().select().from(invoices).where(eq(invoices.id, r.invoices[0].id)))[0].status).toBe("void");
+    expect((await register("sam", event.id, ["leo"])).invoices).toHaveLength(1);
+    await expect(release("alex", event.id, "eli")).rejects.toThrow(/no spot held/);
+  });
+
+  it("once money is recorded or on its way, only the front desk can cancel", async () => {
+    const { event } = await mkEvent({ capacity: 3 });
+    const a = await register("alex", event.id, ["maya"]);
+    await pay(a.invoices[0].id, 5000);
+    await expect(release("alex", event.id, "maya")).rejects.toThrow(/contact the front desk/);
+    await pay(a.invoices[0].id, 15000);
+    await expect(release("alex", event.id, "maya")).rejects.toThrow(/contact the front desk/);
+    const b = await register("sam", event.id, ["leo"]);
+    await db().insert(paymentAttempts).values({ orgId: ctx.orgId, invoiceId: b.invoices[0].id, provider: "stripe", amountMinor: 20000, currency: "USD", status: "created", idempotencyKey: `checkout:${key()}` });
+    await expect(release("sam", event.id, "leo")).rejects.toThrow(/contact the front desk/);
+    expect((await regsOf(event.id)).map((x) => x.status).sort()).toEqual(["confirmed", "held"]);
   });
 });
 

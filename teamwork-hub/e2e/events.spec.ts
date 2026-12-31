@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { login, USERS } from "./helpers";
+import { checkPage, login, USERS } from "./helpers";
 
 /**
  * Camps and clinics, family side (run against `pnpm build && pnpm start` seeded with
  * `pnpm db:fresh`). The desktop project registers Maya for the sample camp and the mobile project
  * (390px) registers her for the sample clinic, so the two runs do not depend on each other.
- * A second run on the same database finds the spot already held and checks that state instead.
+ * The test gives the spot back at the end, so it can run again on the same database.
  */
 const noSideScroll = async (page: Page) => {
   // Compare with the configured viewport, not innerWidth: on a phone a too-wide page widens innerWidth with it.
@@ -68,6 +68,16 @@ test("a parent finds a camp, registers an athlete, and lands on an unpaid invoic
   await page.goBack();
   await page.reload();
   await expect(page.getByRole("listitem").filter({ hasText: "Maya Parker" }).getByText("Awaiting payment")).toBeVisible();
+
+  // Changed their mind before paying: the spot and its bill go away, and Maya can register again later.
+  const spots = async () => Number((await page.getByText(/of \d+ left/).innerText()).split(" ")[0]);
+  const before = await spots();
+  await checkPage(page);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Release this spot" }).click();
+  await expect(page.getByRole("checkbox", { name: /Maya Parker/ })).toBeVisible();
+  await expect(page.getByText("Awaiting payment")).toHaveCount(0);
+  expect(await spots()).toBe(before + 1);
 });
 
 test("a guardian who cannot pay sees the camp and a plain reason, with no way to register", async ({ page }) => {

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { acceptWaitlistOfferAction, joinWaitlistAction, leaveWaitlistAction } from "@/app/(app)/_events/actions";
+import { acceptWaitlistOfferAction, joinWaitlistAction, leaveWaitlistAction, releaseSpotAction } from "@/app/(app)/_events/actions";
 
 /** Choose athletes and join the line. The server re-checks permission and eligibility. */
 export function JoinWaitlistForm({ eventId, athletes, offerLabel }: { eventId: string; athletes: { athleteId: string; name: string }[]; offerLabel: string }) {
@@ -42,6 +42,19 @@ export function AcceptOfferForm({ entryId, formKey, first, online }: { entryId: 
       <input type="hidden" name="entryId" value={entryId} />
       <input type="hidden" name="key" value={formKey} />
       <SubmitButton pendingText="Holding the spot…">{online ? `Take the spot for ${first} and continue to payment` : `Take the spot for ${first}`}</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Give back a spot that has not been paid for. */
+export function ReleaseSpotForm({ eventId, athleteId, first }: { eventId: string; athleteId: string; first: string }) {
+  return (
+    <ActionForm action={releaseSpotAction}>
+      <input type="hidden" name="eventId" value={eventId} />
+      <input type="hidden" name="athleteId" value={athleteId} />
+      <SubmitButton variant="outline" size="sm" pendingText="Releasing…" confirm={`Give up ${first}'s spot? The unpaid bill for it is cancelled, and the spot may go to someone else.`}>
+        Release this spot
+      </SubmitButton>
     </ActionForm>
   );
 }

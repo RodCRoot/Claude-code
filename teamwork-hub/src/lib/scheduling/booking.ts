@@ -6,7 +6,7 @@ import { audit } from "@/lib/audit";
 import { AuthzError, athleteCapabilities, can, type Viewer } from "@/lib/authz/policy";
 import { InsufficientCreditsError, reserveCredits, resettleBookingCharge, restoreCredit, settleReservation, unsettleReservation, type Settlement } from "@/lib/credits";
 import { enqueue } from "@/lib/jobs";
-import { membershipPolicy, weeklyCapMessage } from "@/lib/membership-policy";
+import { classCapMessage, membershipPolicy, type ClassCap } from "@/lib/membership-policy";
 import { addDaysYmd, DEFAULT_TZ, fmt, localToUtc, localYmd, startOfWeekYmd } from "@/lib/time";
 import {
   actorOf,
@@ -35,7 +35,7 @@ export type BookInput = {
   comp?: { reason: string } | null;
   /** Staff only: bypass eligibility (forms/age) and the family booking window. A reason is required. */
   override?: { reason: string } | null;
-  /** Staff only: book past the membership's weekly class cap. A reason is required (audited). */
+  /** Staff only: book past the membership's weekly or monthly class cap. A reason is required (audited). */
   capOverride?: { reason: string } | null;
   /** When the session is full, join the waitlist (default) instead of failing. */
   allowWaitlist?: boolean;
@@ -83,7 +83,7 @@ export async function bookInternal(tx: Tx, v: Viewer, input: BookInput, opts: { 
   if ((input.comp || input.override || input.capOverride) && !staffActor) throw new AuthzError("Only staff can comp a booking or override eligibility.");
   if (input.comp && !input.comp.reason.trim()) throw new UserError("A reason is required to comp a booking.", { compReason: "Required" });
   if (input.override && !input.override.reason.trim()) throw new UserError("A reason is required to override eligibility.", { overrideReason: "Required" });
-  if (input.capOverride && !input.capOverride.reason.trim()) throw new UserError("A reason is required to book past the weekly class limit.", { capOverrideReason: "Required" });
+  if (input.capOverride && !input.capOverride.reason.trim()) throw new UserError("A reason is required to book past the class limit.", { capOverrideReason: "Required" });
 
   const who = await athleteName(tx, input.athleteId);
   if (!who) throw new UserError("Athlete not found.");
@@ -150,23 +150,23 @@ export async function bookInternal(tx: Tx, v: Viewer, input: BookInput, opts: { 
     }
     throw new UserError(staffActor ? `${label} has no membership or credits for ${st.name}. Book as a comp (with a reason) or sell a package first.` : `${label} ${NEEDS_ENTITLEMENT}`);
   }
-  // Weekly class cap: count this ISO week's membership bookings under a lock on the membership row, so
+  // Class cap: count this week's or month's membership bookings under a lock on the membership row, so
   // concurrent bookings for the same athlete (different sessions) can never exceed the cap.
-  let ent: Exclude<typeof resolved, { kind: "weekly" }> | { kind: "membership"; membershipId: string; capOverridden: boolean };
+  let ent: Exclude<typeof resolved, { kind: "capped" }> | { kind: "membership"; membershipId: string; capOverridden: boolean };
   let capNote = "";
-  if (resolved.kind !== "weekly") ent = resolved;
+  if (resolved.kind !== "capped") ent = resolved;
   else {
-    const usage = await lockWeeklyUsage(tx, { orgId: v.orgId, membershipId: resolved.membershipId, athleteId: input.athleteId, at: session.startsAt, tz: settings.timezone });
-    if (usage.used < resolved.classesPerWeek) ent = { kind: "membership", membershipId: resolved.membershipId, capOverridden: false };
+    const usage = await lockCapUsage(tx, { orgId: v.orgId, per: resolved.cap.per, membershipId: resolved.membershipId, athleteId: input.athleteId, at: session.startsAt, tz: settings.timezone });
+    if (usage.used < resolved.cap.limit) ent = { kind: "membership", membershipId: resolved.membershipId, capOverridden: false };
     else if (resolved.credits > 0 && !input.capOverride) {
       ent = { kind: "credits", available: resolved.credits };
-      capNote = ` (weekly limit reached; using a session credit)`;
+      capNote = ` (${resolved.cap.per}ly limit reached; using a session credit)`;
     } else if (input.capOverride) {
       ent = { kind: "membership", membershipId: resolved.membershipId, capOverridden: true };
-      capNote = ` (weekly limit ${resolved.classesPerWeek}x overridden: ${input.capOverride.reason})`;
+      capNote = ` (${resolved.cap.per}ly limit ${resolved.cap.limit}x overridden: ${input.capOverride.reason})`;
     } else {
-      const msg = weeklyCapMessage(who.first, resolved.classesPerWeek, usage.used, usage.weekStart);
-      throw new UserError(staffActor ? `${msg} Staff can override with a reason, or use a session credit.` : `${msg} Choose a session in another week, or contact the front desk.`, { capOverrideReason: "Weekly limit reached" });
+      const msg = classCapMessage(who.first, resolved.cap, usage.used, usage.periodStart);
+      throw new UserError(staffActor ? `${msg} Staff can override with a reason, or use a session credit.` : `${msg} Choose a session in another ${resolved.cap.per}, or contact the front desk.`, { capOverrideReason: "Class limit reached" });
     }
   }
 
@@ -224,15 +224,23 @@ export async function bookInternal(tx: Tx, v: Viewer, input: BookInput, opts: { 
 
 /**
  * Lock the membership row (serializes all bookings against it) and count the athlete's membership-paid
- * bookings (booked / attended / no-show; cancelled never count) in the ISO week, Monday 00:00 to the
- * next Monday 00:00 in facility time, that contains `at`. DST-safe: bounds come from local midnights.
+ * bookings (booked / attended / no-show; cancelled never count) in the period that contains
+ * `at`, in facility time: Monday 00:00 to the next Monday, or the 1st to the next 1st. DST-safe: bounds come from local midnights.
  */
-export async function lockWeeklyUsage(tx: Tx, r: { orgId: string; membershipId: string; athleteId: string; at: Date; tz?: string; excludeBookingId?: string }) {
+export async function lockCapUsage(tx: Tx, r: { orgId: string; per: ClassCap["per"]; membershipId: string; athleteId: string; at: Date; tz?: string; excludeBookingId?: string }) {
   await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.id, r.membershipId), eq(memberships.orgId, r.orgId))).for("update");
+  return capUsage(tx, r);
+}
+
+/** The same count without the lock, for showing it. */
+export async function capUsage(tx: Tx, r: Omit<Parameters<typeof lockCapUsage>[1], "membershipId">) {
   const tz = r.tz ?? DEFAULT_TZ;
-  const weekStart = startOfWeekYmd(localYmd(r.at, tz));
-  const from = localToUtc(weekStart, "00:00", tz);
-  const to = localToUtc(addDaysYmd(weekStart, 7), "00:00", tz);
+  const day = localYmd(r.at, tz);
+  const periodStart = r.per === "week" ? startOfWeekYmd(day) : `${day.slice(0, 7)}-01`;
+  // 31 days after the 1st always lands in the next month.
+  const next = r.per === "week" ? addDaysYmd(periodStart, 7) : `${addDaysYmd(periodStart, 31).slice(0, 7)}-01`;
+  const from = localToUtc(periodStart, "00:00", tz);
+  const to = localToUtc(next, "00:00", tz);
   const [row] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(bookings)
@@ -247,7 +255,7 @@ export async function lockWeeklyUsage(tx: Tx, r: { orgId: string; membershipId: 
         r.excludeBookingId ? sql`${bookings.id} <> ${r.excludeBookingId}` : sql`true`,
       ),
     );
-  return { used: row?.n ?? 0, weekStart, from, to };
+  return { used: row?.n ?? 0, periodStart, from, to };
 }
 
 async function lockBooking(tx: Tx, v: Viewer, bookingId: string): Promise<{ booking: Booking; session: Session }> {
@@ -366,15 +374,15 @@ export async function promoteWaitlist(tx: Tx, v: Viewer, sessionId: string, opts
         locationId: session.locationId,
         makeupRequiresActiveMembership: policy.makeupRequiresActiveMembership,
       });
-      let weeklyFull: string | null = null;
+      let capFull: string | null = null;
       let coveredByMembership = false;
-      if (ent.kind === "weekly") {
-        const usage = await lockWeeklyUsage(tx, { orgId: v.orgId, membershipId: ent.membershipId, athleteId: w.athleteId, at: session.startsAt, tz: settings.timezone, excludeBookingId: w.id });
-        if (usage.used < ent.classesPerWeek) {
+      if (ent.kind === "capped") {
+        const usage = await lockCapUsage(tx, { orgId: v.orgId, per: ent.cap.per, membershipId: ent.membershipId, athleteId: w.athleteId, at: session.startsAt, tz: settings.timezone, excludeBookingId: w.id });
+        if (usage.used < ent.cap.limit) {
           entitlementSource = "membership";
           membershipId = ent.membershipId;
           coveredByMembership = true;
-        } else weeklyFull = weeklyCapMessage(who?.first ?? "This athlete", ent.classesPerWeek, usage.used, usage.weekStart);
+        } else capFull = classCapMessage(who?.first ?? "This athlete", ent.cap, usage.used, usage.periodStart);
       }
       if (ent.kind === "unlimited") {
         entitlementSource = "unlimited";
@@ -397,7 +405,7 @@ export async function promoteWaitlist(tx: Tx, v: Viewer, sessionId: string, opts
           creditBucketId = r.bucketId;
         } catch (e) {
           if (!(e instanceof InsufficientCreditsError)) throw e;
-          reason = weeklyFull ?? (ent.kind === "none" && ent.locationBlocked ? locationBlockMessage(label, ent.locationBlocked) : "No active membership or available credits.");
+          reason = capFull ?? (ent.kind === "none" && ent.locationBlocked ? locationBlockMessage(label, ent.locationBlocked) : "No active membership or available credits.");
         }
       }
     }

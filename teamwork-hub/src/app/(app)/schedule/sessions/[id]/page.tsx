@@ -40,7 +40,7 @@ const PENALTY: Record<string, string> = { none: "no penalty", forfeit_credit: "c
 const OVERRIDES = [
   { flag: "comp", reason: "compReason", label: "Comp (no credit)" },
   { flag: "override", reason: "overrideReason", label: "Skip form and age checks" },
-  { flag: "capOverride", reason: "capOverrideReason", label: "Past the weekly limit" },
+  { flag: "capOverride", reason: "capOverrideReason", label: "Past the class limit" },
 ];
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {

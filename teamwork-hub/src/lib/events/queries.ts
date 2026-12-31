@@ -195,7 +195,7 @@ export type AthleteOption = {
   entryId?: string;
   place?: number | null;
   offerExpiresAt?: Date | null;
-  /** This login may accept or leave for the athlete (same rule as registering: pay and book). */
+  /** This login may accept, leave or give back a spot for the athlete (same rule as registering: pay and book). */
   canAct?: boolean;
 };
 
@@ -223,7 +223,7 @@ export async function familyEventDetail(tx: Tx, v: Viewer, eventId: string, now 
     const name = `${a.first} ${a.last}`;
     const mine = event.mine.find((m) => m.athleteId === a.id);
     if (mine) {
-      out.push({ athleteId: a.id, name, first: a.first, state: mine.status === "confirmed" ? "registered" : "held", reasons: [], invoiceId: mine.invoiceId, holdExpiresAt: mine.holdExpiresAt });
+      out.push({ athleteId: a.id, name, first: a.first, state: mine.status === "confirmed" ? "registered" : "held", reasons: [], invoiceId: mine.invoiceId, holdExpiresAt: mine.holdExpiresAt, canAct: payable.some((p) => p.athleteId === a.id) && (await athleteCapabilities(tx, v, a.id)).has("booking.create") });
       continue;
     }
     const reasons: string[] = [];

@@ -12,6 +12,7 @@ import {
   products,
   productVersions,
 } from "@/db/schema";
+import { classCapOf, type ClassCap } from "@/lib/membership-policy";
 import { joinNames, locationNames, scopeCovers } from "@/lib/locations";
 import type { ServiceType } from "./common";
 import { DEFAULT_TZ, localYmd } from "@/lib/time";
@@ -91,8 +92,8 @@ export async function checkEligibility(
 export type Entitlement =
   | { kind: "not_required" }
   | { kind: "unlimited"; membershipId: string }
-  /** A membership with a weekly class cap; the booking flow counts the ISO week under a row lock. `credits` = fallback credits available. */
-  | { kind: "weekly"; membershipId: string; classesPerWeek: number; credits: number }
+  /** A membership with a weekly or monthly class cap; the booking flow counts the period under a row lock. `credits` = fallback credits available. */
+  | { kind: "capped"; membershipId: string; cap: ClassCap; credits: number }
   | { kind: "credits"; available: number }
   | { kind: "none"; locationBlocked?: LocationBlock };
 
@@ -116,8 +117,8 @@ export function requiresEntitlement(st: Pick<ServiceType, "eligibility" | "credi
  * What would pay for this athlete's booking (does not reserve anything):
  * 1. a live membership covering the service type on the session date (active/trialing, or on_hold with
  *    no hold covering that date, so a booking after a restart date works while the hold still runs):
- *    - no weekly cap and `unlimited` → "unlimited"
- *    - a weekly cap (`classes_per_week`) → "weekly" (the booking flow enforces the cap under a row lock)
+ *    - no class cap and `unlimited` → "unlimited"
+ *    - a weekly or monthly cap → "capped" (the booking flow enforces the cap under a row lock)
  * 2. otherwise eligible credits (unexpired, matching service type, available ≥ cost) → "credits".
  *    Punch-card (hold_makeup) credits count only while the athlete has an active membership that day
  *    (policy `makeupRequiresActiveMembership`; a 1x/week membership counts).
@@ -148,6 +149,7 @@ export async function resolveEntitlement(
       serviceTypeIds: productVersions.serviceTypeIds,
       unlimited: productVersions.unlimited,
       classesPerWeek: productVersions.classesPerWeek,
+      classesPerMonth: productVersions.classesPerMonth,
       scope: sql<string[]>`coalesce(${memberships.locationIds}, ${products.locationIds})`,
       productName: products.name,
     })
@@ -159,7 +161,7 @@ export async function resolveEntitlement(
         eq(memberships.orgId, input.orgId),
         eq(memberships.athleteId, input.athleteId),
         inArray(memberships.status, ["active", "trialing", "on_hold"]),
-        or(eq(productVersions.unlimited, true), sql`${productVersions.classesPerWeek} is not null`),
+        or(eq(productVersions.unlimited, true), sql`${productVersions.classesPerWeek} is not null`, sql`${productVersions.classesPerMonth} is not null`),
         lte(memberships.startDate, day),
         or(isNull(memberships.endDate), sql`${memberships.endDate} >= ${day}`),
         sql`not exists (select 1 from ${membershipHolds} h where h.membership_id = ${memberships.id} and h.start_date <= ${day} and h.end_date >= ${day})`,
@@ -167,7 +169,7 @@ export async function resolveEntitlement(
     );
   const forService = ms.filter((m) => !m.serviceTypeIds?.length || m.serviceTypeIds.includes(input.serviceType.id));
   const inScope = forService.filter((m) => scopeCovers(m.scope, loc));
-  const unlimited = inScope.find((m) => m.classesPerWeek == null && m.unlimited);
+  const unlimited = inScope.find((m) => !classCapOf(m) && m.unlimited);
   if (unlimited) return { kind: "unlimited", membershipId: unlimited.id };
   const blockedBy = forService.find((m) => !scopeCovers(m.scope, loc));
 
@@ -189,8 +191,15 @@ export async function resolveEntitlement(
       ),
     );
   const credits = row?.available ?? 0;
-  const weekly = inScope.filter((m) => m.classesPerWeek != null).sort((a, b) => b.classesPerWeek! - a.classesPerWeek!)[0];
-  if (weekly) return { kind: "weekly", membershipId: weekly.id, classesPerWeek: weekly.classesPerWeek!, credits };
+  // Several capped memberships: the most generous one pays.
+  const perYear = (c: ClassCap) => c.limit * (c.per === "week" ? 52 : 12);
+  const [capped] = inScope
+    .flatMap((m) => {
+      const cap = classCapOf(m);
+      return cap ? [{ id: m.id, cap }] : [];
+    })
+    .sort((x, y) => perYear(y.cap) - perYear(x.cap));
+  if (capped) return { kind: "capped", membershipId: capped.id, cap: capped.cap, credits };
   if (credits > 0) return { kind: "credits", available: credits };
   if (blockedBy && loc) {
     const names = await locationNames(tx, input.orgId, [...blockedBy.scope, loc]);

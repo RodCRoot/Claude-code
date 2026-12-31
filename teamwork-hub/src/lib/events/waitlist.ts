@@ -8,8 +8,8 @@ import { actorOf } from "@/lib/billing/util";
 import { checkEligibility } from "@/lib/scheduling/eligibility";
 import { orgTimezone } from "@/lib/scheduling/common";
 import { eventSessionRows, lockEvent, seatsTaken } from "./confirm";
-import { eventEligibilitySpec, registerForEvent, registrableAthletes, releaseExpiredHoldsForEvent, resolveSeats, type RegisterResult } from "./registration";
-import { advanceWaitlist, isLiveOffer, type WaitlistRow } from "./waitlist-core";
+import { eventEligibilitySpec, registerForEvent, registrableAthletes, releaseExpiredHoldsForEvent, releaseRegistration, resolveSeats, type RegisterResult } from "./registration";
+import { advanceWaitlist, isLiveOffer } from "./waitlist-core";
 import { registrationClosedReason } from "./window";
 
 /**
@@ -104,7 +104,7 @@ async function lockEntry(tx: Tx, v: Viewer, entryId: string) {
 }
 
 /** A family login may act on an entry only for an athlete they could register (pay and book). */
-async function assertFamilyMayAct(tx: Tx, v: Viewer, entry: WaitlistRow) {
+async function assertFamilyMayAct(tx: Tx, v: Viewer, entry: { athleteId: string }) {
   const allowed = await registrableAthletes(tx, v);
   if (!allowed.some((a) => a.athleteId === entry.athleteId)) throw new AuthzError("You can view this athlete but are not authorized to register and pay for them. Please ask the adult on the billing account, or the front desk.");
 }
@@ -153,6 +153,18 @@ export async function leaveEventWaitlist(tx: Tx, v: Viewer, input: { entryId: st
     after: { status: "declined" },
   });
   await advanceWaitlist(tx, event, now);
+}
+
+/** A family gives back a spot that is held and not paid for. Same rule as registering: pay and book. Refunds stay with staff. */
+export async function releaseOwnSpot(tx: Tx, v: Viewer, input: { eventId: string; athleteId: string; now?: Date }) {
+  if (v.role !== "guardian" && v.role !== "athlete") throw new AuthzError();
+  const [reg] = await tx
+    .select()
+    .from(eventRegistrations)
+    .where(and(eq(eventRegistrations.orgId, v.orgId), eq(eventRegistrations.eventId, input.eventId), eq(eventRegistrations.athleteId, input.athleteId), inArray(eventRegistrations.status, ["held", "confirmed"])));
+  if (!reg) throw new UserError("There is no spot held for this athlete any more.");
+  await assertFamilyMayAct(tx, v, reg);
+  return releaseRegistration(tx, v, { registrationId: reg.id, reason: "Released by the family", now: input.now, unpaidOnly: true });
 }
 
 /** Staff remove an entry, with a reason. */

@@ -151,6 +151,7 @@ export async function publishedPlans(tx: Tx, orgId: string, today: string) {
     interval: r.v.interval,
     intervalCount: r.v.intervalCount,
     sessionsPerWeek: r.v.classesPerWeek,
+    sessionsPerMonth: r.v.classesPerMonth,
     unlimited: r.v.unlimited,
     commitmentMonths: r.v.commitmentMonths,
     trialDays: r.v.trialDays,

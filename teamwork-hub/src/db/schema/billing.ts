@@ -109,6 +109,8 @@ export const productVersions = pgTable(
     unlimited: boolean("unlimited").notNull().default(false),
     /** Classes per ISO week (facility time) this plan entitles. Null = no weekly cap (unlimited or credit-based). */
     classesPerWeek: integer("classes_per_week"),
+    /** Classes per calendar month (facility time) this plan entitles. Never set together with a weekly cap. */
+    classesPerMonth: integer("classes_per_month"),
     creditExpiryDays: integer("credit_expiry_days"),
     rolloverMax: integer("rollover_max").notNull().default(0),
     /** Service type ids these credits can be spent on; empty = any. */

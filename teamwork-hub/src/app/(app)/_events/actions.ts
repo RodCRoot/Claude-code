@@ -9,7 +9,7 @@ import { requireViewer } from "@/lib/auth/viewer";
 import { UserError as BillingUserError } from "@/lib/billing/errors";
 import { addEventSession, createEvent, setEventStatus, updateEvent, type EventInput, type EventSessionInput } from "@/lib/events/events";
 import { cancelEventRegistration, registerForEvent } from "@/lib/events/registration";
-import { acceptWaitlistOffer, joinEventWaitlist, leaveEventWaitlist, moveWaitlistEntry, removeWaitlistEntry } from "@/lib/events/waitlist";
+import { acceptWaitlistOffer, joinEventWaitlist, leaveEventWaitlist, releaseOwnSpot, moveWaitlistEntry, removeWaitlistEntry } from "@/lib/events/waitlist";
 import { parseMoneyToMinor } from "@/lib/money";
 
 async function run(paths: string[], fn: () => Promise<ActionState | void>): Promise<ActionState> {
@@ -202,6 +202,14 @@ export async function leaveWaitlistAction(_p: ActionState, fd: FormData): Promis
     const v = await requireViewer();
     await db.transaction((tx) => leaveEventWaitlist(tx, v, { entryId: s(fd, "entryId") }));
     return { ok: true, message: "Done. The athlete is off the waitlist." };
+  });
+}
+
+export async function releaseSpotAction(_p: ActionState, fd: FormData): Promise<ActionState> {
+  return run([...WAITLIST_PATHS, "/schedule"], async () => {
+    const v = await requireViewer();
+    await db.transaction((tx) => releaseOwnSpot(tx, v, { eventId: s(fd, "eventId"), athleteId: s(fd, "athleteId") }));
+    return { ok: true, message: "Done. The spot is released." };
   });
 }
 

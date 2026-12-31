@@ -6,7 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, ButtonLink, Callout, EmptyState, PageHeader } from "@/components/ui";
 import { requireViewer } from "@/lib/auth/viewer";
 import { isStaff } from "@/lib/authz/policy";
-import { upcomingBookingsFor } from "@/lib/scheduling/booking";
+import { capUsage, upcomingBookingsFor } from "@/lib/scheduling/booking";
 import { bookingSettings } from "@/lib/scheduling/common";
 import { resolveEntitlement } from "@/lib/scheduling/eligibility";
 import { familyAthletes, listSessions } from "@/lib/scheduling/queries";
@@ -35,6 +35,7 @@ export default async function ReservationsPage() {
     policiesByService(v.orgId),
     Promise.all(members.map((m) => resolveEntitlement(db, { orgId: v.orgId, athleteId: m.id, serviceType: { id: ANY_SERVICE, eligibility: {}, creditCost: 1 }, at: now }))),
   ]);
+  const used = await Promise.all(ents.map((e, i) => (e.kind === "capped" ? capUsage(db, { orgId: v.orgId, per: e.cap.per, athleteId: members[i].id, at: now, tz }) : null)));
   const byId = new Map(members.map((m) => [m.id, m]));
   const several = members.length > 1;
   const shown = upcoming.slice(0, MAX);
@@ -177,12 +178,17 @@ export default async function ReservationsPage() {
                         {m.first} {m.last}
                       </span>
                       {ent.kind === "unlimited" ? <Badge variant="green">Unlimited membership</Badge> : null}
-                      {ent.kind === "weekly" ? <Badge variant="green">{ent.classesPerWeek}x per week membership</Badge> : null}
+                      {ent.kind === "capped" ? <Badge variant="green">{ent.cap.limit}x per {ent.cap.per} membership</Badge> : null}
                     </div>
+                    {ent.kind === "capped" ? (
+                      <p className="mt-1 text-ink-2">
+                        <span className="text-lg font-bold tabular text-ink">{used[i]?.used ?? 0} of {ent.cap.limit}</span> used or booked this {ent.cap.per}
+                      </p>
+                    ) : null}
                     <p className="mt-1 text-ink-2">
                       <span className="text-lg font-bold tabular text-ink">{m.credits}</span> session credit{m.credits === 1 ? "" : "s"} available
                     </p>
-                    {ent.kind !== "unlimited" && ent.kind !== "weekly" && m.credits === 0 ? (
+                    {ent.kind !== "unlimited" && ent.kind !== "capped" && m.credits === 0 ? (
                       <Callout tone="warn" className="mt-2">
                         No membership or credits yet. Buy a package or membership (or ask the front desk) before reserving.
                       </Callout>

@@ -24,7 +24,7 @@ import { assertCan, type Viewer } from "@/lib/authz/policy";
 import { audit, type AuditActor } from "@/lib/audit";
 import { grantCredits } from "@/lib/credits";
 import { enqueue } from "@/lib/jobs";
-import { CAP_DAYS_PER_MONTH, effectiveNoticeDays, membershipPolicy, partialPeriodPriceMinor, type MembershipPolicy } from "@/lib/membership-policy";
+import { classCapOf, CAP_DAYS_PER_MONTH, effectiveNoticeDays, membershipPolicy, partialPeriodPriceMinor, type MembershipPolicy } from "@/lib/membership-policy";
 import { formatMoney, percentOf } from "@/lib/money";
 import { addDaysYmd, daysBetween, localToUtc, todayLocal } from "@/lib/time";
 import { UserError } from "./errors";
@@ -351,7 +351,7 @@ export async function billPeriod(
       : null,
   ].filter(Boolean);
   const fraction = version.priceMinor > 0 ? gross / version.priceMinor : 1;
-  const credits = version.unlimited || version.classesPerWeek != null || !version.creditsPerPeriod ? undefined : Math.max(1, Math.ceil(version.creditsPerPeriod * Math.min(1, fraction)));
+  const credits = version.unlimited || classCapOf(version) || !version.creditsPerPeriod ? undefined : Math.max(1, Math.ceil(version.creditsPerPeriod * Math.min(1, fraction)));
   const res = await createInvoiceRecord(tx, actor, {
     orgId: m.orgId,
     payerAccountId: m.payerAccountId!,
@@ -499,13 +499,16 @@ export function inSeasonCapCheck(existing: { startDate: string; endDate: string 
 
 /**
  * Unused sessions in the already-paid period from the request date forward: weekly cap × weeks in that
- * window minus sessions actually used (attended / no-show) under this membership in that window.
+ * window (or monthly cap × the share of the month) minus sessions actually used (attended / no-show) under this membership in that window.
  */
 async function unusedSessionsInPeriod(tx: Tx, m: Membership, version: Version, fromYmd: string, periodEnd: string) {
   if (fromYmd > periodEnd) return { entitled: 0, used: 0, unused: 0, method: "request after period end" };
   const windowDays = daysBetween(fromYmd, periodEnd) + 1;
-  if (version.classesPerWeek != null) {
-    const entitled = Math.round((version.classesPerWeek * windowDays) / 7);
+  const cap = classCapOf(version);
+  if (cap) {
+    const inMonth = Number(addDaysYmd(`${addDaysYmd(`${fromYmd.slice(0, 7)}-01`, 31).slice(0, 7)}-01`, -1).slice(8));
+    const periodDays = cap.per === "week" ? 7 : inMonth;
+    const entitled = Math.round((cap.limit * windowDays) / periodDays);
     const [row] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(bookings)
@@ -520,7 +523,7 @@ async function unusedSessionsInPeriod(tx: Tx, m: Membership, version: Version, f
         ),
       );
     const used = row?.n ?? 0;
-    return { entitled, used, unused: Math.max(0, entitled - used), method: `${version.classesPerWeek}x/week × ${windowDays} days ÷ 7 = ${entitled}, minus ${used} used` };
+    return { entitled, used, unused: Math.max(0, entitled - used), method: `${cap.limit}x/${cap.per} × ${windowDays} days ÷ ${periodDays} = ${entitled}, minus ${used} used` };
   }
   if (version.creditsPerPeriod && !version.unlimited) {
     const [row] = await tx

@@ -47,8 +47,8 @@ import {
 import { paymentExceptions } from "@/lib/billing/reconciliation";
 import { generateRenewals } from "@/lib/billing/renewals";
 import { createProductVersion } from "@/lib/billing/catalog";
-import { DEFAULT_MEMBERSHIP_POLICY, membershipPolicy, parseMembershipPolicy, saveMembershipPolicy, weeklyCapMessage } from "@/lib/membership-policy";
-import { bookSession, cancelBooking, lockWeeklyUsage, markAttendance } from "@/lib/scheduling/booking";
+import { DEFAULT_MEMBERSHIP_POLICY, membershipPolicy, parseMembershipPolicy, saveMembershipPolicy, classCapMessage } from "@/lib/membership-policy";
+import { bookSession, cancelBooking, lockCapUsage, markAttendance } from "@/lib/scheduling/booking";
 import { resolveEntitlement } from "@/lib/scheduling/eligibility";
 import { localToUtc } from "@/lib/time";
 import { closeTestDb, seedOrg, testDb, viewerFor } from "./helpers/db";
@@ -158,22 +158,51 @@ describe("weekly class caps", () => {
     // The DST week is 169 hours long (00:00 EDT Monday → 00:00 EST next Monday).
     const u = await db().transaction(async (tx) => {
       const [m] = await tx.select().from(memberships).where(eq(memberships.athleteId, ctx.athletes.harper));
-      return lockWeeklyUsage(tx, { orgId: ctx.orgId, membershipId: m.id, athleteId: ctx.athletes.harper, at: sundayLate.startsAt });
+      return lockCapUsage(tx, { per: "week", orgId: ctx.orgId, membershipId: m.id, athleteId: ctx.athletes.harper, at: sundayLate.startsAt });
     });
-    expect(u.weekStart).toBe("2026-10-26");
+    expect(u.periodStart).toBe("2026-10-26");
     expect((u.to.getTime() - u.from.getTime()) / 3_600_000).toBe(169);
     // DST start in spring: the week of Mar 2 2026 includes Sunday Mar 8 (23 hours that day).
     const spring = await db().transaction(async (tx) => {
       const [m] = await tx.select().from(memberships).where(eq(memberships.athleteId, ctx.athletes.harper));
-      return lockWeeklyUsage(tx, { orgId: ctx.orgId, membershipId: m.id, athleteId: ctx.athletes.harper, at: at("2026-03-08", "22:00") });
+      return lockCapUsage(tx, { per: "week", orgId: ctx.orgId, membershipId: m.id, athleteId: ctx.athletes.harper, at: at("2026-03-08", "22:00") });
     });
-    expect(spring.weekStart).toBe("2026-03-02");
+    expect(spring.periodStart).toBe("2026-03-02");
     expect((spring.to.getTime() - spring.from.getTime()) / 3_600_000).toBe(167);
   });
 
-  it("weeklyCapMessage reads naturally", () => {
-    expect(weeklyCapMessage("Maya", 2, 2, "2026-03-02")).toBe("Maya's 2x/week plan already has 2 sessions booked the week of Mar 2.");
-    expect(weeklyCapMessage("Maya", 1, 1, "2026-03-02")).toContain("1 session booked");
+  it("classCapMessage reads naturally", () => {
+    expect(classCapMessage("Maya", { per: "week", limit: 2 }, 2, "2026-03-02")).toBe("Maya's 2x/week plan already has 2 sessions booked the week of Mar 2.");
+    expect(classCapMessage("Maya", { per: "week", limit: 1 }, 1, "2026-03-02")).toContain("1 session booked");
+    expect(classCapMessage("Maya", { per: "month", limit: 8 }, 8, "2026-03-01")).toBe("Maya's 8x/month plan already has 8 sessions booked in March.");
+  });
+
+  it("monthly plans count the calendar month in facility time, hold under concurrency, and can be overridden", async () => {
+    const plan = await db().transaction(async (tx) => createProduct(tx, await rod(), { name: "Test 3 per Month", kind: "recurring_membership", version: { priceMinor: 9000, interval: "month", classesPerMonth: 3, effectiveFrom: "2020-01-01" } }));
+    const { membership: m } = await membership("mason", plan.version.id, "2026-10-01");
+    const e = await erin();
+    const now = new Date("2026-10-31T12:00:00Z");
+    // Six classes in November, three of them in one week: only the month matters.
+    const nov = await Promise.all(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-12", "2026-11-19", "2026-11-26"].map((d) => session(d)));
+    const res = await Promise.allSettled(nov.map((s) => book(e, s.id, "mason", { now })));
+    const refused = res.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    expect(refused).toHaveLength(3);
+    for (const r of refused) expect(String(r.reason)).toMatch(/Mason's 3x\/month plan already has 3 sessions booked in November/);
+    // 11:30 PM on Nov 30 is December in UTC, still November at the gym; half past midnight is December.
+    const lastNight = await session("2026-11-30", "23:30");
+    const dec = await session("2026-12-01", "00:30");
+    await expect(book(e, lastNight.id, "mason", { now })).rejects.toThrow(/booked in November/);
+    expect((await book(e, dec.id, "mason", { now })).booking).toMatchObject({ entitlementSource: "membership", membershipId: m.id });
+    const ov = await book(e, lastNight.id, "mason", { now, capOverride: { reason: "Coach asked" } });
+    const [a] = await db().select().from(auditEvents).where(and(eq(auditEvents.entityId, ov.booking.id), eq(auditEvents.action, "booking.create")));
+    expect(a.summary).toContain("monthly limit 3x overridden: Coach asked");
+  });
+
+  it("a plan has a weekly or a monthly limit, never both, and a limited plan is not unlimited", async () => {
+    const make = (version: Record<string, unknown>) => db().transaction(async (tx) => createProduct(tx, await rod(), { name: "Bad plan", kind: "recurring_membership", version: { priceMinor: 100, interval: "month", effectiveFrom: "2020-01-01", ...version } }));
+    await expect(make({ classesPerWeek: 2, classesPerMonth: 8 })).rejects.toThrow(/not both/);
+    await expect(make({ unlimited: true, classesPerMonth: 8 })).rejects.toThrow(/not unlimited/);
+    await expect(make({ classesPerMonth: 0 })).rejects.toThrow(/1 to 60/);
   });
 });
 

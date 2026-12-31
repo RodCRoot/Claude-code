@@ -397,16 +397,25 @@ export const zpMembershipGrid: ImportSchemaDef = {
     const attLimit = int(f.att_limit, "Att. Limit", r.warnings);
     const attLimitType = asText(f.att_limit_type);
     let classesPerWeek: number | null = null;
+    let classesPerMonth: number | null = null;
+    let isClassCard = false;
     if (attLimit != null && attLimit > 0) {
       if (!attLimitType || /week/i.test(attLimitType)) {
         if (attLimit <= 14) classesPerWeek = attLimit;
         else r.warnings.push(`Att. Limit ${attLimit} per week is above the hub's maximum (14); recorded but not enforced.`);
         if (!attLimitType) r.warnings.push("Att. Limit has no Att. Limit Type; read as a weekly limit.");
+      } else if (/card/i.test(attLimitType)) {
+        isClassCard = true;
+      } else if (/month/i.test(attLimitType)) {
+        if (attLimit <= 60) classesPerMonth = attLimit;
+        else r.warnings.push(`Att. Limit ${attLimit} per month is above the hub's maximum (60); recorded but not enforced.`);
       } else {
-        r.warnings.push(`Att. Limit Type "${attLimitType}" is not weekly; the limit is recorded but not enforced as a weekly class limit.`);
+        r.warnings.push(`Att. Limit Type "${attLimitType}" is not weekly, monthly or a class card; the limit is recorded but not enforced.`);
       }
     }
     const classCard = int(f.class_card_remaining, "Class Card Att. Remaining", r.warnings);
+    if (classCard != null) isClassCard = true;
+    else if (isClassCard) r.warnings.push("Class card with no remaining count in the file: imported with 0 classes left. Add the balance under Credits.");
     const payment = money(f.payment_amount, "Payment Amount", r.warnings);
     if (payment === null) r.warnings.push("No Payment Amount; left empty (not 0) and listed as unknown in the discount review.");
     const incomeCategory = vocab("incomeCategory", "Income Category", f.income_category, ctx, flags, r.warnings);
@@ -456,6 +465,8 @@ export const zpMembershipGrid: ImportSchemaDef = {
       attLimit,
       attLimitType,
       classesPerWeek,
+      classesPerMonth,
+      isClassCard,
       classCardRemaining: classCard,
       shared: yes(f.shared, "Shared?", r.warnings),
       autopay: autopayError ? null : yes(f.autopay, "Autopay?", r.warnings),
