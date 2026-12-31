@@ -52,6 +52,8 @@ HAWKIN = {
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
 TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean", "height",
          "cod505", "proagility", "medball", "calfraise", "hop105", "clubspeed", "run3015", "erg2k"} | {k for k, _ in LIFTS}
+HEART = {"subhr", "hrr60", "dist"}                 # conditioning tests: stay on the coach page, never in the shared page, the tables or the Hub file
+TEXT = ("proto", "pace", "units", "hr_from")       # what makes two of them comparable
 UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "height": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%",
          "cod505": "s", "proagility": "s", "calfraise": "reps", "run3015": "km/h", "erg2k": "s"}      # type erg2k in seconds
 ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "grad_year", "school_teams", "club_teams", "groups", "coach", "member_since", "phase", "next_test",
@@ -344,7 +346,7 @@ class Sync:
                 continue
             n = {k: num(pick(r, k)) for k in ("value", "weight", "reps", "t10", "t25")}
             need = ("t10", "t25") if test == "splits" else ("weight", "reps") if test in dict(LIFTS) else ("value",)
-            if test not in TESTS or not d or any(n[k] is None for k in need) or d > today().isoformat():
+            if test not in TESTS | HEART or not d or any(n[k] is None for k in need) or d > today().isoformat():
                 self.bad_row(path, line, who, "test name, date or number not usable"); continue
             data = {"test": test, **{k: n[k] for k in need}}
             if "reps" in data: data["reps"] = int(data["reps"])
@@ -352,9 +354,10 @@ class Sync:
                 data.update({k: pick(r, k) for k in ("run10", "run25", "start", "timing")})
                 data["timing"] = data["timing"] or "electronic"     # Teamwork times with electronic gates. Write "hand" when it was a stopwatch.
             if review in ("accept", "hold", "discard"): data["review"] = review
+            if test in HEART: data.update({k: pick(r, k)[:60] for k in TEXT if pick(r, k)}, **{k: num(pick(r, k)) for k in ("minutes", "avg_hr", "peak_hr") if num(pick(r, k)) is not None})
             kind = "body" if test in ("weight", "lean") else "lift" if "reps" in data else "test"
             if kind == "body": data = {test: data["value"]}
-            self.put("typed", (pick(r, "athlete_id") or name_key(who), test, d, *(n[k] for k in need)), who, pick(r, "athlete_id"), d, kind, data)
+            self.put("typed", (pick(r, "athlete_id") or name_key(who), test, d, *(n[k] for k in need), *(data.get(k) for k in ("proto", "pace", "minutes") if test in HEART)), who, pick(r, "athlete_id"), d, kind, data)
 
     def zen_people(self, path):
         """ZenPlanner person export. Only the fields used below are read. Medical notes, contact and family details are ignored."""
@@ -600,7 +603,7 @@ class Sync:
             elif kind == "body": body.setdefault(d, {}).update(v)
             else:
                 v = dict(v); test = v.pop("test"); review = v.pop("review", None)
-                mark = tuple(v.get(k) for k in ("value", "weight", "reps", "t10", "t25"))
+                mark = tuple(v.get(k) for k in ("value", "weight", "reps", "t10", "t25")) + (tuple(v.get(k) for k in ("proto", "pace", "minutes")) if test in HEART else ())
                 if review: calls[(test, d, mark)] = review
                 (lifts if kind == "lift" else tests).setdefault(test, {}).setdefault(d, {})[mark] = {"date": d, **v, "typed": source == "typed"}
         for d, j in jumps.items():
@@ -656,6 +659,7 @@ class Sync:
             sports[a["sport"]] = sports.get(a["sport"], 0) + 1
             facts = []
             for test, rows in a["tests"].items():
+                if test in HEART: continue
                 for r in rows:
                     if r.get("hold"): continue
                     if test == "splits": facts += [(r["date"], "sprint10", r["t10"], "s", "split"), (r["date"], "sprint25", r["t25"], "s", "split")]
@@ -685,7 +689,7 @@ class Sync:
         save("dashboard.html", page.replace(slot, slot + blob.replace("<", "\\u003c")))
         # Same page for the gym TV or a shared tablet, with the coach-only parts taken out of the file itself
         hide = ("history", "notes", "bodyOptIn", "jumpDays", "checkins", "checkinOk", "levels", "focus")
-        shared = [{**{k: v for k, v in a.items() if k not in hide}, "tests": {k: v for k, v in a["tests"].items() if k != "height"}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
+        shared = [{**{k: v for k, v in a.items() if k not in hide}, "tests": {k: v for k, v in a["tests"].items() if k != "height" and k not in HEART}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
         save("dashboard-shared.html", page.replace(slot, slot + pack(shared).replace("<", "\\u003c")))
 
 

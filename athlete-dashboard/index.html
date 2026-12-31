@@ -336,6 +336,10 @@ const TEST_TYPES = {
   erg2k:       { name: '2000 m row',          unit: 's',  better: 'low',  dec: 1, reviewPct: 10, range: [330, 900], extra: true },
   // compareAge: under 18, growth explains most of club speed, so it is never ranked or compared. Own history only.
   clubspeed:   { name: 'Clubhead speed',      unit: 'mph', better: 'high', dec: 1, reviewPct: 15, range: [25, 160], compareAge: 18, extra: true },
+  // Conditioning test only. calc keeps them out of the typing forms and goals, because each result only means something next to the same pace.
+  subhr:       { name: 'Heart rate at a fixed pace', unit: 'bpm', better: 'low', dec: 0, calc: true },
+  hrr60:       { name: 'Heart rate drop in 60 s', unit: 'bpm', better: 'high', dec: 0, calc: true },
+  dist:        { name: 'Timed distance',      unit: '',   better: 'high', dec: 0, calc: true },
 };
 
 /* ---------- 3. NORMS --------------------------------------------------------------------
@@ -478,7 +482,7 @@ const PLAN = {
   finish: {
     strength: { name: 'Extra strength', do: 'Split squat 3 x 6 each side, row or pull-up 3 x 6' },
     muscle: { name: 'Build muscle', do: 'Dumbbell press 3 x 8 to 12, row 3 x 8 to 12, one move you pick' },
-    engine: { name: 'Conditioning', do: 'Bike or sled, 15 seconds hard, 45 easy, 8 rounds' },
+    engine: { name: 'Conditioning', do: 'Bike, sled or run: 10 seconds at a moderate pace, 60 seconds easy, 6 rounds' },
     armor: { name: 'Armor', do: 'Moves that help protect the spots your sport works hardest' },
   },
   armor: {
@@ -518,6 +522,29 @@ const CONFIG = {
   radarPeers: 30,                // athletes needed on a test before the profile card compares it with others
   adultAge: 30,                  // from this age: no radar, no rankings, no comparison with younger athletes
   staleDays: 8,                  // synced data older than this shows a warning
+};
+
+/* Conditioning tests. Change the words or times here. Why these four: see CONDITIONING.md. hard: true asks for the safety checks. */
+const PROTOCOLS = {
+  pace:      { name: 'Fixed pace test', minutes: 4, range: [3, 6], hard: false, ask: 'Machine and pace', eg: 'Bike, 100 watts',
+               how: 'Hold one steady pace where they can still say a short sentence. Then sit still for 60 seconds. Lower heart rate at the same pace over time means fitter.' },
+  recover:   { name: 'Heart rate recovery', hard: true, ask: 'Effort they recover from', eg: 'Row 500 m, hard',
+               how: 'One hard effort. Press stop the moment they stop, then they sit still. The result is how many beats the heart rate drops in 60 seconds.' },
+  dist:      { name: 'Timed distance test', minutes: 12, range: [3, 30], hard: true, ask: 'Machine or course', eg: 'Run, indoor track',
+               how: 'Go as far as they can in the time at an even pace, with good form. Then sit still for 60 seconds.' },
+  intervals: { name: 'Intervals', work: 10, rest: 60, rounds: 8, hard: true, ask: 'What are they doing?', eg: 'Sled push',
+               how: 'Work and rest on a timer. Shows heart rate at the end of each work and each rest. The start setting is a moderate tempo interval, not a sprint.' },
+};
+const COND = {
+  within: 3,                     // seconds. A reading this close to a mark counts. Any farther is "not captured".
+  recover: [60, 120],            // seconds after stopping
+  needShare: .8,                 // an average needs readings in this share of its seconds
+  real: { subhr: 5, hrr60: 10, dist: 5 },   // smallest change we call a change: beats, beats, percent. Starting points: adjust them.
+  zones: [[0, 'Easy'], [80, 'Hard'], [90, 'Very hard']],   // percent of the highest heart rate measured. Never from an age formula.
+  careful: [13, 40],             // this age and under, this age and over: fixed pace test first
+  bpm: [30, 240], maxRange: [120, 230], oddJump: 25,
+  units: { meters: 1, yards: .9144, miles: 1609.344 }, speed: [10, 1200],   // believable meters a minute, bike included
+  keep: 10,                      // heart rate charts kept for each athlete
 };
 
 /* Why each jump number matters, in words an athlete and a parent can use. */
@@ -759,6 +786,21 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
 .verdict.stop{border-color:var(--warn)}.verdict.fine{border-color:var(--ok)}
 .verdict b{display:block;font:700 1.45rem/1.15 var(--num);margin-bottom:.25rem}
 
+/* conditioning test: numbers sized to read from across the room */
+#testDlg.liveDlg{width:calc(100vw - 1rem);max-width:80rem;max-height:calc(100vh - 1rem)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}
+.hrstrap{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:1rem;padding:.7rem .9rem;border:1px solid var(--line2);border-radius:.8rem}.hrstrap span{flex:1 1 11rem}
+.hrtop{display:flex;flex-wrap:wrap;gap:.3rem 1.5rem;justify-content:space-between;align-items:baseline}.hrtop p{color:var(--ink2);overflow-wrap:anywhere}#cState{color:var(--ink);font-weight:600}
+.hrbig{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1rem 0 .5rem}.hrbig>div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.hrbig strong{font:700 min(21vw,36vh)/.95 var(--num);font-variant-numeric:tabular-nums}.hrbig p{color:var(--ink2);font-size:1.25rem;min-height:1.9rem}
+.hrbig .hrphase{align-self:flex-start;color:var(--ink);font:700 2rem/1 var(--num);padding:.35rem .9rem;border:2px solid var(--ink3);border-radius:.6rem}
+[data-phase=work] .hrphase{background:var(--volt);border-color:var(--volt);color:#0b0f02}[data-phase=recover] .hrphase,[data-phase=rest] .hrphase{border-color:var(--blue)}
+.hrodd{color:var(--warn);font-weight:600}.hrlive .btn{min-height:3.6rem;font-size:1.2rem}.hrlive #cMain{flex:1 1 12rem}
+.hrsum{font:600 1.65rem/1.1 var(--num);margin-top:.8rem}.vis{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#testDlg p,#testDlg h2,.condcard p,.condcard h3{overflow-wrap:anywhere}
+.condt th small{display:block;color:var(--ink2);font-weight:400;overflow-wrap:anywhere}.jc.condt th{white-space:normal}
+@media(max-width:44rem){.hrbig{grid-template-columns:1fr;gap:.6rem}.hrbig strong{font-size:min(46vw,25vh)}}
+
 /* parent report: light paper, one Letter page */
 #report{width:min(53rem,calc(100vw - 1rem));background:#fff;color:#14181a;padding:0;border:0;color-scheme:light}
 .paper{padding:clamp(1.1rem,3vw,2.2rem);font:400 1rem/1.45 var(--txt)}
@@ -800,6 +842,7 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
     <div class="actions">
       <button class="btn go" id="openTest">Testing day</button>
       <button class="btn" id="openCheck">Check-in</button>
+      <button class="btn" id="openCond">Conditioning test</button>
       <button class="btn" id="toggleTeam" aria-pressed="false">Team view</button>
       <button class="btn" id="openReport">Parent report</button>
       <button class="btn" id="openTv">Gym TV</button>
@@ -863,7 +906,8 @@ const LEVEL = { ms: 'middle school', hs: 'high school', college: 'college' };
      tw.roster   a roster file loaded with the Data button
      tw.bodyChecks  sore and pain marks from the body check, one per athlete per day
      tw.checkins    daily, weekly and end of block answers. tw.checkinOk, tw.checkinSeen and tw.blockReplies go with them
-     tw.levels, tw.focus  levels a coach signed off, and what matters most to each athlete */
+     tw.levels, tw.focus  levels a coach signed off, and what matters most to each athlete
+     tw.hrTraces, tw.hrMax  heart rate charts and highest heart rate from the conditioning test. Private. */
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('tw.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('tw.' + k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -902,7 +946,7 @@ const isLift = t => TEST_TYPES[t]?.kind === 'lift';
 const valueOf = (test, r) => isLift(test) ? (isN(r.weight) && isN(r.reps) ? epley(r.weight, r.reps) : null) : r.value;
 /* Improvement in percent. 4.71 best, 4.26 new: (4.71 - 4.26) / 4.71 = 0.0955 = 9.6% better. */
 const pctBetter = (test, v, best) => (TEST_TYPES[test].better === 'low' ? best - v : v - best) / Math.abs(best) * 100;
-const reviewKey = (a, test, r) => [a.id, test, r.date, isLift(test) ? r.weight + 'x' + r.reps : test === 'splits' ? r.t10 + '/' + r.t25 : r.value].join('|');
+const reviewKey = (a, test, r) => [a.id, test, r.date, isLift(test) ? r.weight + 'x' + r.reps : test === 'splits' ? r.t10 + '/' + r.t25 : r.pace ? [r.value, r.proto, r.pace, r.minutes].join('/') : r.value].join('|');
 
 /* Walk a test's history oldest to newest. A result is held (not used anywhere) when it beats
    the best so far by more than reviewPct, or is outside the believable range, until a coach
@@ -1496,6 +1540,7 @@ const current = () => ROSTER.find(a => a.id === ui.id) || ROSTER[0];
 const visible = () => ROSTER.filter(a => (ui.group === 'All' || groupsOf(a).includes(ui.group)) && (ui.coach === 'All' || a.coach === ui.coach) && [a.name, a.sport, a.school, ...a.schoolTeams, ...a.clubTeams].join(' ').toLowerCase().includes(ui.q.toLowerCase().trim()));
 
 function renderShell() {
+  $('#openCond').hidden = condHidden();
   $('#today').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   $('#groups').innerHTML = ['All', ...(ROSTER.some(a => groupsOf(a).includes('Youth')) && !CONFIG.groups.includes('Youth') ? ['Youth'] : []), ...CONFIG.groups].map(x => `<button class="chip" data-group="${esc(x)}" aria-pressed="${ui.group === x}">${esc(x)}</button>`).join('');
   const coaches = [...new Set([...CONFIG.coaches, ...ROSTER.map(a => a.coach).filter(Boolean)])];
@@ -1900,7 +1945,7 @@ function renderProfile() {
   $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, gradeText(a), a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
     <dl class="facts">${fact('School', a.school)}${fact('Grade', gradeText(a))}${fact('School teams', a.schoolTeams.join(', '))}${fact('Club teams', a.clubTeams.join(', ') || (a.schoolTeams.length ? 'None listed' : ''))}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
     <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Force plate jump', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', ...(noRatio(a) ? [f(sq?.max), sq ? 'lb' : '', sq ? 'Estimated max' : 'Not tested yet'] : [sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`]))}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div>${privatePanel(a)}</section>
-    <div class="grid"><div class="col">${planCard(a)}${goalCardView(a)}${startCard(a)}${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${jumpCheckCard(a)}${recoveryCard(a)}${noRatio(a) ? '' : sizeCard(a)}</div></div>${profileCard(a)}${benchmarksCard(a)}${progressCard(a)}`;
+    <div class="grid"><div class="col">${planCard(a)}${goalCardView(a)}${startCard(a)}${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${jumpCheckCard(a)}${recoveryCard(a)}${noRatio(a) ? '' : sizeCard(a)}</div></div>${profileCard(a)}${benchmarksCard(a)}${progressCard(a)}${condCard(a)}`;
 }
 function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); renderTeam(); }
 function pick(id, scroll) { ui.id = id; ui.private = false; if (!$('#team').hidden) setView(false); setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
@@ -2311,9 +2356,9 @@ addEventListener('afterprint', () => document.body.classList.remove('printing'))
 /* ============================ data in and out ============================ */
 const csvCell = v => { let s = String(v ?? ''); if (/^[=+@]/.test(s) || (/^-/.test(s) && isNaN(s))) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function download(name, text, type) { const u = URL.createObjectURL(new Blob([text], { type })), l = document.createElement('a'); l.href = u; l.download = name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
-/* Same columns the weekly sync reads: athlete,date,test,value,weight,reps,t10,t25,run10,run25,start,timing,review */
+/* Same columns the weekly sync reads: athlete,date,test,value,weight,reps,t10,t25,run10,run25,start,timing,review. The rest belong to the conditioning test. */
 function resultsCsv() {
-  const cols = ['athlete_id', 'athlete', 'date', 'test', 'value', 'weight', 'reps', 't10', 't25', 'run10', 'run25', 'start', 'timing', 'review'], calls = store.get('review', {}), rows = [cols.join(',')];
+  const cols = ['athlete_id', 'athlete', 'date', 'test', 'value', 'weight', 'reps', 't10', 't25', 'run10', 'run25', 'start', 'timing', 'review', 'proto', 'pace', 'minutes', 'units', 'avg_hr', 'peak_hr', 'hr_from'], calls = store.get('review', {}), rows = [cols.join(',')];
   for (const a of ROSTER) for (const [test, list] of Object.entries(a.tests)) for (const x of list) {     // typed results, plus accept and discard calls on synced ones
     const r = { ...x, test }, c = calls[reviewKey(a, test, r)];
     if (!r.typed && !c) continue;
@@ -2339,6 +2384,264 @@ async function loadFile(file) {
   } catch { dMsg('That file is not a roster. It needs an "athletes" list where each one has a name and an age.'); }
 }
 
+/* ============================ conditioning test ============================
+   Live heart rate from one Bluetooth strap, or typed in from a watch. Settings are in PROTOCOLS and COND near the top.
+   Rules: every time comes from the clock, never from counting ticks. A missing reading stays missing.
+   Heart rate is private: only this dialog and the Conditioning card show it. Never the TV, rankings, team view or parent report. */
+const condHidden = () => SOURCE.label === 'Weekly sync' && !ROSTER.some(a => 'notes' in a);     // the shared copy has the coach-only parts taken out
+/* Standard heart rate packet. Byte 0 is flags: bit 0 = 16-bit rate, bits 1 and 2 = skin contact, bit 3 = energy (skipped), bit 4 = beat gaps in 1/1024 s. */
+function parseHr(d) {
+  if (!d || d.byteLength < 2) return null;
+  const flag = d.getUint8(0), wide = flag & 1; let i = wide ? 3 : 2; if (d.byteLength < i) return null;
+  const bpm = wide ? d.getUint16(1, true) : d.getUint8(1), contact = flag & 4 ? !!(flag & 2) : null, rr = [];
+  if (flag & 8) i += 2;
+  if (flag & 16) for (; i + 1 < d.byteLength; i += 2) rr.push(d.getUint16(i, true) / 1024 * 1000);
+  return { bpm, contact, rr, ok: contact !== false && bpm >= COND.bpm[0] && bpm <= COND.bpm[1] };
+}
+const HRM = { dev: null, state: 'off', last: null, oddAt: 0, want: false, tries: 0, timer: null, busy: false, note: '' };
+async function hrPick() {                             // only ever called from a tap, because the browser asks for one
+  try {
+    const d = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+    if (HRM.dev && HRM.dev !== d) { HRM.dev.removeEventListener('gattserverdisconnected', hrLost); HRM.dev.gatt.disconnect(); }
+    HRM.dev = d; d.addEventListener('gattserverdisconnected', hrLost);
+  } catch (e) { HRM.note = e.name === 'NotFoundError' ? 'No strap picked. Wet the pads, put it on, turn Bluetooth on and try again.' : 'This browser would not open Bluetooth here. Type heart rates instead.'; return condStrap(); }
+  if (!$('#cStrap') && !$('#cLive')) return;
+  hrStart();
+}
+function hrStart() { HRM.want = true; HRM.tries = 0; HRM.note = ''; hrJoin().catch(() => { HRM.state = 'lost'; hrRetry(); }).finally(condStrap); condStrap(); }
+async function hrJoin() {
+  HRM.busy = true; if (HRM.state !== 'lost') HRM.state = 'joining';
+  try {
+    const s = await HRM.dev.gatt.connect(), ch = await (await s.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+    ch.addEventListener('characteristicvaluechanged', hrPacket); await ch.startNotifications();
+    if (!HRM.want) return s.disconnect();
+    HRM.state = 'on'; HRM.tries = 0;
+  } finally { HRM.busy = false; }
+}
+function hrLost() { HRM.last = null; if (!HRM.want) { HRM.state = 'off'; return; } HRM.state = 'lost'; hrRetry(); condStrap(); }
+function hrRetry() {
+  clearTimeout(HRM.timer);
+  HRM.timer = setTimeout(async () => { if (!HRM.want || HRM.state === 'on') return; if (HRM.busy) return hrRetry(); try { await hrJoin(); condStrap(); } catch { HRM.state = 'lost'; hrRetry(); } }, Math.min(8000, 1000 * 2 ** HRM.tries++));
+}
+function hrOff() { HRM.want = false; clearTimeout(HRM.timer); HRM.state = 'off'; HRM.last = null; HRM.oddAt = 0; try { HRM.dev?.gatt.disconnect(); } catch {} }
+function hrPacket(e) {
+  if (!HRM.want) return;
+  const m = parseHr(e.target.value), now = Date.now();
+  if (!m || !m.ok) { HRM.oddAt = now; return; }
+  if (HRM.last && now - HRM.last.at < 2500 && Math.abs(m.bpm - HRM.last.bpm) > COND.oddJump) HRM.oddAt = now;
+  HRM.last = { bpm: m.bpm, at: now };
+  if (run?.t0 && !run.end) run.samples.push({ t: now, bpm: m.bpm });
+}
+const hrNow = now => HRM.last && now - HRM.last.at <= COND.within * 1000 ? HRM.last.bpm : null;
+
+/* The sums. samples = [{ t: clock time in ms, bpm }], oldest first. */
+function hrAt(samples, t) {                          // nearest real reading within 3 s of the mark, else null
+  let best = null; for (const s of samples) if (Math.abs(s.t - t) <= COND.within * 1000 && (!best || Math.abs(s.t - t) < Math.abs(best.t - t))) best = s;
+  return best && best.bpm;
+}
+const hrSeconds = (samples, from, to) => { const out = Array(Math.max(0, Math.round((to - from) / 1000))).fill(null); for (const s of samples) { const i = Math.floor((s.t - from) / 1000); if (i >= 0 && i < out.length) out[i] = s.bpm; } return out; };
+function hrMean(samples, from, to) { const all = hrSeconds(samples, from, to), got = all.filter(isN); return all.length && got.length / all.length >= COND.needShare ? mean(got) : null; }
+function hrPeak(samples) {                           // highest rate held for 3 readings in a row, so one bad spike does not count
+  let best = null; for (let i = 2; i < samples.length; i++) if (samples[i].t - samples[i - 2].t <= 5000) best = Math.max(best ?? 0, Math.min(samples[i].bpm, samples[i - 1].bpm, samples[i - 2].bpm));
+  return best;
+}
+/* Where the test is right now, worked out from the start time alone, so a sleeping tab lands in the right place. */
+function condPhase(r, now) {
+  if (!r.t0) return { phase: 'ready' };
+  const iv = r.k === 'intervals', lap = (r.work + r.rest) * 1000, total = iv ? r.rounds * lap : r.minutes ? r.minutes * 60000 : Infinity, stop = r.stop ?? (now >= r.t0 + total ? r.t0 + total : null);
+  if (stop === null && iv) { const e = now - r.t0, n = Math.floor(e / lap), into = e - n * lap, on = into < r.work * 1000; return { phase: on ? 'work' : 'rest', round: n + 1, left: on ? r.work * 1000 - into : lap - into }; }
+  if (stop === null) return { phase: 'work', left: total - (now - r.t0), since: now - r.t0 };
+  return iv || r.end || now - stop >= COND.recover[1] * 1000 ? { phase: 'done', stop } : { phase: 'recover', stop, since: now - stop };
+}
+function condResult(r) {
+  const S = r.samples, whole = !r.minutes || r.stop >= r.t0 + r.minutes * 60000, at = s => hrAt(S, r.stop + s * 1000);
+  const out = { whole, stop: at(0), at60: r.end >= r.stop + 60000 ? at(60) : null, at120: r.end >= r.stop + 120000 ? at(120) : null, peak: hrPeak(S), avg: hrMean(S, r.t0, r.stop), last: whole && r.minutes ? hrMean(S, r.stop - 60000, r.stop) : null };
+  out.drop = isN(out.stop) && isN(out.at60) ? out.stop - out.at60 : null;
+  if (r.k === 'intervals') { const lap = (r.work + r.rest) * 1000, ends = t => hrAt(S.filter(s => s.t < t), t);     // only readings from before the switch
+    out.rounds = Array.from({ length: r.rounds }, (_, i) => r.t0 + i * lap).filter(t => t + r.work * 1000 <= r.stop).map(t => ({ work: ends(t + r.work * 1000), rest: t + lap <= r.stop ? ends(t + lap) : null })); }
+  return out;
+}
+/* Only like is compared with like: same test, same words for machine and pace, same minutes, same units. */
+const condText = s => String(s || '').trim().replace(/\s+/g, ' ');
+const condKey = (test, r) => [test, r.proto || '', condText(r.pace).toLowerCase(), r.minutes || '', r.units || ''].join('|');
+function condSets(a) {
+  const m = new Map();
+  for (const test of ['subhr', 'dist', 'hrr60']) for (const r of hist(a, test).rows) { const k = condKey(test, r); m.has(k) ? m.get(k).rows.push(r) : m.set(k, { test, rows: [r] }); }
+  return [...m.values()].map(s => ({ ...s, first: s.rows[0], last: s.rows.at(-1), pace: condText(s.rows.at(-1).pace) || 'Pace not written down', by: s.rows.at(-1).v - s.rows[0].v })).sort((x, y) => x.last.date < y.last.date ? 1 : x.last.date > y.last.date ? -1 : 0);
+}
+const hrStore = k => { const v = store.get(k, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+const hrOk = v => isN(v) && v >= COND.bpm[0] && v <= COND.bpm[1];
+const hrTraces = a => (Array.isArray(hrStore('hrTraces')[a.id]) ? hrStore('hrTraces')[a.id] : []).filter(t => t && validDate(t.date) && Array.isArray(t.bpm) && t.bpm.length > 1).map(t => ({ ...t, bpm: t.bpm.map(v => hrOk(v) ? v : null), stop: isN(t.stop) ? t.stop : null }));
+const hrMaxOf = a => { const m = hrStore('hrMax')[a.id]; return m && isN(m.bpm) && m.bpm >= COND.maxRange[0] && m.bpm <= COND.maxRange[1] ? m : null; };
+const hrZone = (bpm, max) => { const p = bpm / max * 100; return `${COND.zones.filter(z => p >= z[0]).at(-1)[1]}, ${f(p)}% of highest`; };
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/* Heart rate line. The line breaks where the strap was silent. Shaded part = recovery. */
+function hrChart(t, w = 400, h = 170) {
+  const pts = t.bpm.map((v, i) => [i, v]).filter(p => p[1] !== null); if (pts.length < 2) return '';
+  const L = 34, R = 8, T = 22, B = 24, n = Math.max(t.bpm.length - 1, 1), lo = Math.floor((Math.min(...pts.map(p => p[1])) - 4) / 10) * 10, hi = Math.ceil((Math.max(...pts.map(p => p[1])) + 4) / 10) * 10;
+  const X = i => L + i / n * (w - L - R), Y = v => T + (hi - v) / (hi - lo) * (h - T - B), runs = [[pts[0]]]; for (let i = 1; i < pts.length; i++) pts[i][0] - pts[i - 1][0] > COND.within ? runs.push([pts[i]]) : runs.at(-1).push(pts[i]);
+  const cut = isN(t.stop) && t.stop < n ? t.stop : null, late = cut !== null && X(cut) > w * .72;
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Heart rate over ${clock(n)}, lowest ${Math.min(...pts.map(p => p[1]))}, highest ${Math.max(...pts.map(p => p[1]))}${cut !== null ? `, stopped at ${clock(cut)}` : ''}${runs.length > 1 ? `, ${plural(runs.length - 1, 'gap')} with no signal` : ''}">
+    ${[lo, hi].map(v => `<line x1="${L}" x2="${w - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line2)"/><text x="${L - 5}" y="${Y(v) + 5}" text-anchor="end">${v}</text>`).join('')}
+    ${cut !== null ? `<rect x="${X(cut)}" y="${T}" width="${w - R - X(cut)}" height="${h - T - B}" fill="var(--blue)" opacity=".16"/><line x1="${X(cut)}" x2="${X(cut)}" y1="${T}" y2="${h - B}" stroke="var(--blue)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${late ? w - R : X(cut)}" y="${T - 7}" text-anchor="${late ? 'end' : 'start'}">Recovery</text>` : ''}
+    ${runs.map(g => g.length > 1 ? `<polyline points="${g.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--volt)" stroke-width="2.5" stroke-linejoin="round"/>` : `<circle cx="${X(g[0][0])}" cy="${Y(g[0][1])}" r="2" fill="var(--volt)"/>`).join('')}
+    <text x="${L}" y="${h - 5}">0:00</text><text x="${w - R}" y="${h - 5}" text-anchor="end">${clock(n)}</text></svg>${runs.length > 1 ? '<p class="key">A break in the line means the strap sent nothing.</p>' : ''}`;
+}
+function condCard(a) {
+  if (condHidden()) return '';
+  const sets = condSets(a), traces = hrTraces(a), tr = traces.at(-1); if (!sets.length && !tr) return '';
+  const s = sets.find(x => x.rows.length > 1 && x.last.date === sets[0].last.date) || sets[0], unit = x => x.test === 'dist' ? esc(x.last.units || '') : 'bpm', val = (x, v) => x.test === 'dist' ? f(v, x.last.units === 'miles' ? 2 : 0) : f(v);
+  const change = x => { const pct = x.test === 'dist' ? x.by / x.first.v * 100 : x.by, good = x.test === 'subhr' ? -pct : pct; return x.rows.length < 2 ? 'first' : Math.abs(pct) < COND.real[x.test] ? 'same' : good > 0 ? 'good' : 'slip'; };
+  const again = 'Sleep, heat, stress, illness and time off all move heart rate. Test again on a normal day before changing training.', on = s && `<b>${esc(s.pace)}</b>`;
+  let say = 'Interval session saved.', more = 'Run the fixed pace test to see change over time.';
+  if (s) { const c = change(s), n = f(Math.abs(s.by), s.test === 'dist' && s.last.units === 'miles' ? 2 : 0), since = nice(s.first.date);
+    say = c === 'first' ? { subhr: `Starting point: ${f(s.last.v)} beats a minute.`, hrr60: `Starting point: down ${f(s.last.v)} beats in 60 seconds.`, dist: `Starting point: ${val(s, s.last.v)} ${unit(s)}.` }[s.test]
+      : c === 'same' ? `About the same as ${since}.`
+      : { subhr: `${n} beats ${s.by < 0 ? 'lower' : 'higher'} at the same pace since ${since}.`, hrr60: `Recovery is ${n} beats ${s.by > 0 ? 'better' : 'smaller'} than ${since}.`, dist: `${n} ${unit(s)} ${s.by > 0 ? 'farther' : 'shorter'} than ${since}.` }[s.test];
+    more = `${on}${s.last.minutes ? `, ${esc(s.last.minutes)} min` : ''}. ${c === 'first' ? 'Repeat the same test the same way in a few weeks.' : c === 'same' ? `The change is too small to call. We look for ${s.test === 'dist' ? COND.real.dist + '%' : COND.real[s.test] + ' beats'} or more.` : c === 'good' ? 'A good sign of better fitness. One more test like it makes it more certain.' : again}`; }
+  const rows = sets.map(x => `<tr><th>${{ subhr: 'Fixed pace, heart rate', hrr60: '60 second drop', dist: 'Distance' + (x.last.units ? ', ' + esc(x.last.units) : '') }[x.test]}<small>${esc(x.pace)}${x.last.minutes ? `, ${esc(x.last.minutes)} min` : ''}${x.last.hr_from === 'typed' ? ', typed in' : ''}</small></th><td>${x.rows.length > 1 ? val(x, x.first.v) : '–'}</td><td>${val(x, x.last.v)}</td><td${change(x) === 'good' ? ' class="good"' : ''}>${x.rows.length > 1 ? signed(x.by, x.last.units === 'miles' ? 2 : 0) : 'New'}</td></tr>`).join(''), mx = hrMaxOf(a);
+  return card('Conditioning', say, more, `<div class="prog">${rows ? `<div><table class="jc condt"><thead><tr><th>Same test, same pace</th><th>First</th><th>Latest</th><th>Change</th></tr></thead><tbody>${rows}</tbody></table>${sets[0].last.avg_hr ? `<p class="key">Latest ${sets[0].test === 'dist' ? 'distance' : ''} test: average ${f(sets[0].last.avg_hr)}${sets[0].last.peak_hr ? `, peak ${f(sets[0].last.peak_hr)}` : ''} bpm.</p>` : ''}</div>` : ''}${tr ? `<div><h3>${esc(PROTOCOLS[tr.proto]?.name || 'Test')}, ${nice(tr.date)}</h3>${hrChart(tr) || '<p class="key">Too few readings to draw.</p>'}</div>` : ''}</div>
+    <p class="key">${mx ? `Highest heart rate on file: ${f(mx.bpm)}. ` : ''}Heart rate is private. It is not on the parent report, gym TV or team view.${traces.length ? ` <button class="btn sm" id="cWipe">Delete heart rate charts</button>` : ''}</p>`, 'wide condcard');
+}
+
+let run = null, condTimer = null, condWake = null;
+const condCareful = a => !isN(a.age) || a.age <= COND.careful[0] || a.age >= COND.careful[1];
+const STOP_RULE = 'Stop right away for chest pain, dizziness, feeling faint, breathing that feels wrong, or if they ask to stop. If someone collapses, call 911 and get the AED.';
+const ODD = 'Check the strap. If they feel unwell, stop and get help.';
+function openCond(id = current()?.id, k = 'pace') {
+  const a = ROSTER.find(x => x.id === id), P = PROTOCOLS[k]; if (!a) return;
+  const d = $('#testDlg'), old = condSets(a).flatMap(s => s.rows).filter(r => r.proto === k).sort((x, y) => x.date < y.date ? -1 : 1), paces = [...new Set(old.map(r => condText(r.pace)))], last = old.at(-1), mx = hrMaxOf(a);
+  const n = (i, l, v, r) => `<div class="field"><label for="${i}">${l}</label><input id="${i}" type="number" inputmode="numeric" min="${r[0]}" max="${r[1]}" value="${v}"></div>`, tick = (i, t) => `<label class="check"><input type="checkbox" class="cGate" id="${i}">${t}</label>`;
+  run = null; d.classList.remove('wideDlg', 'liveDlg');
+  d.innerHTML = `<form id="condForm" novalidate><h2 id="testTitle">Conditioning test</h2>
+    <div class="field"><label for="cA">Athlete</label><select id="cA">${ROSTER.map(x => `<option value="${esc(x.id)}"${x.id === a.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cP">Test</label><select id="cP">${Object.entries(PROTOCOLS).map(([i, x]) => `<option value="${i}"${i === k ? ' selected' : ''}>${x.name}${x.hard ? '' : ' (start here)'}</option>`).join('')}</select></div>
+    <p class="key">${P.how}</p>
+    <div class="field"><label for="cPace">${P.ask}</label><input id="cPace" maxlength="60" list="cPaces" autocomplete="off" placeholder="${P.eg}" value="${esc(last ? condText(last.pace) : '')}"><datalist id="cPaces">${paces.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+    ${P.minutes ? n('cMin', 'Minutes', last?.minutes || P.minutes, P.range) : ''}${P.rounds ? `<div class="three">${n('cWork', 'Work (s)', P.work, [5, 600])}${n('cRest', 'Rest (s)', P.rest, [5, 600])}${n('cRounds', 'Rounds', P.rounds, [1, 40])}</div>` : ''}
+    ${P.hard ? '' : '<p class="key">Results are only compared with the same words, pace and minutes, so keep them the same.</p>'}
+    <div class="field"><label for="cMax">Highest heart rate measured, if known</label><input id="cMax" type="number" inputmode="numeric" value="${mx ? mx.bpm : ''}"></div><p class="key">Use a number seen in a hard test. Never 220 minus age. Blank is fine: no zones will show.</p>
+    <div id="cStrap" aria-live="polite"></div>
+    ${seesCoach(a) ? '<p class="note">Read Coach only on this athlete before testing.</p>' : ''}
+    ${P.hard ? `${condCareful(a) ? `<p class="note">The fixed pace test is the better pick ${isN(a.age) ? `at age ${a.age}` : 'when age is not on file'}.</p>${tick('cSure', 'I picked a harder test on purpose')}` : ''}${tick('cWell', 'Checked today: no illness, chest pain, dizziness or doctor’s limits')}${!isN(a.age) || a.age >= 18 ? tick('cDoc', 'Adult: used to hard exercise with no known heart, lung, kidney or blood sugar condition, or has a doctor’s OK') : ''}` : ''}
+    <p class="note">${STOP_RULE}</p><div id="cMsg" aria-live="assertive"></div>
+    <div class="dlgacts"><button class="btn go" type="submit">Go to timer</button><button class="btn" type="button" data-close>Close</button></div></form>`;
+  condStrap(); if (!d.open) d.showModal(); d.scrollTop = 0;
+}
+function condStrap() {
+  const el = $('#cStrap'); if (!el) return;
+  if (!navigator.bluetooth) { el.innerHTML = '<p class="note">A strap needs Chrome or Edge on Android, Windows or Mac, not an iPhone or iPad browser. You can type heart rates from a watch instead.</p>'; return; }
+  const s = HRM.state, name = esc(HRM.dev?.name || 'strap');
+  el.innerHTML = `<div class="hrstrap"><span>${s === 'on' ? `<b>Connected:</b> ${name}` : s === 'joining' ? 'Connecting…' : s === 'lost' ? '<b>Strap not found.</b> Still trying.' : HRM.note ? esc(HRM.note) : 'No strap connected. You can also type heart rates.'}</span>${s === 'joining' ? '' : HRM.dev && s === 'off' ? `<button class="btn sm" type="button" id="cAgain">Connect ${name}</button>` : ''}${s === 'joining' ? '' : `<button class="btn sm" type="button" id="cPick">${HRM.dev ? 'Pick another strap' : 'Connect strap'}</button>`}</div>`;
+}
+function condReady() {
+  const a = ROSTER.find(x => x.id === $('#cA').value), k = $('#cP').value, P = PROTOCOLS[k], no = m => { $('#cMsg').innerHTML = `<p class="note">${m}</p>`; }, int = (id, r) => { const v = readNum(id); return Number.isInteger(v) && v >= r[0] && v <= r[1] ? v : null; };
+  const pace = condText($('#cPace').value), max = readNum('#cMax'), r = { a, k, pace, samples: [], t0: null, stop: null, end: null, saved: false };
+  if (!pace) return no(`Fill in “${P.ask}” so the next test can match it.`);
+  if (P.minutes && (r.minutes = int('#cMin', P.range)) === null) return no(`Minutes must be a whole number from ${P.range.join(' to ')}.`);
+  if (P.rounds && ((r.work = int('#cWork', [5, 600])) === null || (r.rest = int('#cRest', [5, 600])) === null || (r.rounds = int('#cRounds', [1, 40])) === null)) return no('Work and rest go from 5 to 600 seconds, rounds from 1 to 40.');
+  if ($('#cMax').value.trim() && !(max >= COND.maxRange[0] && max <= COND.maxRange[1])) return no(`A highest heart rate should be from ${COND.maxRange.join(' to ')}.`);
+  if ([...document.querySelectorAll('.cGate')].some(c => !c.checked)) return no('Tick each safety check first, or pick the fixed pace test.');
+  const all = hrStore('hrMax'), was = hrMaxOf(a);
+  if (!$('#cMax').value.trim() ? was : max !== was?.bpm) { if (isN(max)) all[a.id] = { bpm: max, from: 'coach', date: TODAY() }; else delete all[a.id]; store.set('hrMax', all); }
+  run = r; r.max = hrMaxOf(a)?.bpm || null; condLive();
+}
+function condLive() {
+  const d = $('#testDlg'); d.classList.add('liveDlg');
+  d.innerHTML = `<div class="hrlive" id="cLive"><div class="hrtop"><div><h2 id="testTitle">${esc(run.a.name)}</h2><p>${PROTOCOLS[run.k].name}, ${esc(run.pace)}</p></div><p id="cState"></p></div>
+    <div class="hrbig"><div><strong id="cBpm">–</strong><p id="cZone"></p></div><div><p class="hrphase" id="cPhase"></p><strong id="cTime"></strong><p id="cNote"></p></div></div>
+    <p class="hrodd" id="cOdd" role="status"></p><div id="cChart"></div><p class="vis" id="cSpeak" aria-live="polite"></p>
+    <div class="dlgacts"><button class="btn go" id="cMain">Start</button><button class="btn" id="cUndo" hidden>Undo stop</button><button class="btn" id="cQuit">Back</button></div><div id="cAsk"></div><p class="key">Space bar presses the green button. ${STOP_RULE}</p></div>`;
+  d.scrollTop = 0; clearInterval(condTimer); condTimer = setInterval(condTick, 200); condTick(); $('#cMain').focus();
+}
+async function condAwake() { try { if (run?.t0 && !run.end && document.visibilityState === 'visible') { const w = await navigator.wakeLock?.request('screen'); if (run?.t0 && !run.end) condWake = w; else w?.release(); } } catch {} }
+const condSleep = () => { condWake?.release?.().catch?.(() => {}); condWake = null; };
+function condTick() {
+  if (!run || !$('#cLive')) return;
+  const now = Date.now(), p = condPhase(run, now), bpm = hrNow(now), set = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; }, on = HRM.state === 'on';
+  if (p.stop && !run.stop) run.stop = p.stop;
+  if (p.phase === 'done') { run.end ??= run.k === 'intervals' ? run.stop : run.stop + COND.recover[1] * 1000; return condReview(); }
+  set('#cBpm', bpm === null ? '–' : String(bpm)); set('#cZone', bpm === null ? (on ? 'bpm, no signal' : HRM.dev && HRM.want ? 'bpm, strap lost' : 'bpm, no strap') : 'bpm' + (run.max ? `. ${hrZone(bpm, run.max)}` : ''));
+  set('#cState', on ? (bpm === null ? 'Strap on, waiting for a reading' : 'Strap connected') : HRM.state === 'lost' ? 'Strap lost. Trying again.' : HRM.state === 'joining' ? 'Connecting…' : 'No strap. Type heart rates at the end.');
+  set('#cOdd', now - HRM.oddAt < 6000 ? ODD : '');
+  const word = { ready: 'Ready', work: 'Work', rest: 'Rest', recover: 'Recover' }[p.phase], live = $('#cLive'); live.dataset.phase = p.phase; set('#cPhase', word);
+  set('#cTime', p.phase === 'ready' ? clock(run.minutes ? run.minutes * 60 : run.work || 0) : p.phase === 'recover' ? clock(p.since / 1000) : isFinite(p.left) ? clock(Math.ceil(p.left / 1000)) : clock(p.since / 1000));
+  const s0 = p.phase === 'recover' ? hrAt(run.samples, run.stop) : null, s60 = p.phase === 'recover' && p.since >= 60000 ? hrAt(run.samples, run.stop + 60000) : null;
+  set('#cNote', p.phase === 'recover' ? (p.since < 60000 ? `Sit still.${s0 !== null && bpm !== null ? ` Down ${s0 - bpm} so far.` : ''}` : `${s0 !== null && s60 !== null ? `Down ${s0 - s60} at 60 seconds.` : p.since < 60000 + COND.within * 1000 ? 'Checking the 60 second mark.' : '60 second mark not captured.'} Stay to 2:00 or finish.`)
+    : p.round ? `Round ${p.round} of ${run.rounds}` : p.phase === 'work' ? (run.k === 'pace' ? 'Hold the same pace' : run.k === 'dist' ? 'Go as far as you can' : 'Press stop the moment they stop') : 'Press start when they start');
+  set('#cSpeak', `${word}${p.round ? `, round ${p.round}` : ''}`);
+  set('#cMain', p.phase === 'ready' ? 'Start' : p.phase === 'recover' ? (p.since < 60000 + COND.within * 1000 ? 'Finish early' : 'Finish') : run.k === 'intervals' ? 'End intervals' : run.minutes ? 'Stop early' : 'Stop and recover'); set('#cQuit', run.t0 ? 'Discard test' : 'Back'); $('#cUndo').hidden = !(p.phase === 'recover' && run.pressed && p.since < 10000);
+  const sec = run.t0 ? Math.floor((now - run.t0) / 1000) : 0; if (sec !== run.drawn) { run.drawn = sec; $('#cChart').innerHTML = sec > 4 ? hrChart({ bpm: hrSeconds(run.samples, run.t0, now), stop: run.stop ? Math.round((run.stop - run.t0) / 1000) : null }, innerWidth > 800 ? 900 : 400, innerWidth > 800 ? 170 : 150) : ''; }
+}
+function condMain() {
+  const now = Date.now(), p = condPhase(run, now);
+  if (now - (run.tap || 0) < 700) return;              // a double tap or a held key is one press
+  run.tap = now;
+  if (p.phase === 'ready') { run.t0 = now; condAwake(); }
+  else if (p.phase === 'recover') run.end = now;
+  else if (run.k === 'intervals' && p.phase !== 'done') return condAsk('End the intervals now?', 'Rounds done so far are kept.', 'cEnd', 'End now');
+  else if (p.phase !== 'done') { run.stop = now; run.pressed = true; }
+  $('#cAsk').innerHTML = ''; condTick();
+}
+function condAsk(head = 'Discard this test?', text = 'The readings will be lost.', id = 'cDrop', label = 'Discard') {                                  // asked inside the page: a browser pop-up would freeze the readings
+  $('#cAsk').innerHTML = `<div class="verdict stop"><b>${head}</b>${text}<div class="dlgacts"><button class="btn" type="button" id="${id}">${label}</button><button class="btn go" type="button" id="cKeep">Keep going</button></div></div>`; $('#cKeep').focus(); $('#cAsk').scrollIntoView({ block: 'nearest' });
+}
+function condReview() {
+  clearInterval(condTimer); condSleep(); hrOff();
+  const r = condResult(run), P = PROTOCOLS[run.k], d = $('#testDlg'), any = run.samples.length > 0, none = any ? 'Not captured. Fill it in only if you read it off a watch.' : 'Type it from a watch, or leave it blank.';
+  run.r = r; run.mins = !run.minutes || r.whole ? run.minutes : +((run.stop - run.t0) / 60000).toFixed(1); d.classList.remove('liveDlg');
+  const box = (id, l, v, ok = true) => `<div class="field"><label for="${id}">${l}</label><input id="${id}" class="cHr" type="number" inputmode="numeric" value="${isN(v) ? Math.round(v) : ''}" data-was="${isN(v) ? Math.round(v) : ''}"><small class="key" style="margin:0">${isN(v) ? 'From the strap' : ok ? none : 'Stopped early, so this does not count.'}</small></div>`;
+  const last = condSets(run.a).filter(s => s.test === 'dist').map(s => s.last.units)[0] || 'meters', seen = r.peak || 0, bigger = seen >= COND.maxRange[0] && seen > (run.max || 0);
+  d.innerHTML = `<form id="condSave" novalidate><h2 id="testTitle">${esc(run.a.name)}</h2><p style="color:var(--ink2)">${P.name}, ${esc(run.pace)}${run.minutes ? `, ${run.minutes} min` : ''}</p>
+    ${isN(r.drop) ? `<p class="hrsum">Down <b>${r.drop}</b> beats in 60 seconds</p>` : run.k !== 'intervals' && any ? '<p class="note">60 second recovery was not captured, so no drop is worked out.</p>' : ''}
+    ${!r.whole ? '<p class="note">Stopped early. Only the recovery drop can be saved.</p>' : ''}
+    ${run.k === 'dist' && r.whole ? `<div class="two"><div class="field"><label for="cDist">Distance</label><input id="cDist" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="cUnits">Units</label><select id="cUnits">${Object.keys(COND.units).map(u => `<option${u === last ? ' selected' : ''}>${u}</option>`).join('')}</select></div></div><div class="two">${box('cAvg', 'Average heart rate', r.avg)}${box('cPeak', 'Peak heart rate', r.peak)}</div>` : ''}
+    ${run.k === 'pace' && r.whole ? box('cLast', 'Average heart rate, last minute', r.last) : ''}
+    ${run.k !== 'intervals' ? `<div class="two">${box('cStop', 'Heart rate at stop', r.stop)}${box('c60', 'Heart rate at 60 seconds', r.at60)}</div>${isN(r.at120) ? `<p class="key">At 2 minutes: ${r.at120} bpm.</p>` : ''}` : r.rounds.length && any ? `<table class="jc"><thead><tr><th>Round</th><th>End of work</th><th>End of rest</th></tr></thead><tbody>${r.rounds.map((x, i) => `<tr><th>${i + 1}</th><td>${x.work ?? 'Not captured'}</td><td>${x.rest ?? 'Not captured'}</td></tr>`).join('')}</tbody></table>` : '<p class="note">No heart rate was recorded, so there is nothing to save.</p>'}
+    ${any ? hrChart({ bpm: hrSeconds(run.samples, run.t0, run.end), stop: run.k === 'intervals' ? null : Math.round((run.stop - run.t0) / 1000) }) : ''}
+    ${bigger && !run.max && P.hard ? `<label class="check"><input type="checkbox" id="cAll">They went all out. Save ${seen} as the highest heart rate seen.</label>` : bigger && run.max ? `<p class="key">New highest heart rate seen: ${seen}. It was ${run.max}. Saving updates it.</p>` : ''}
+    <div id="cMsg" aria-live="assertive"></div><div class="dlgacts">${run.k === 'intervals' && !any ? '' : '<button class="btn go" type="submit">Save result</button>'}<button class="btn" type="button" id="cQuit">Discard</button></div><div id="cAsk"></div></form>`;
+  d.scrollTop = 0; $(run.k === 'dist' && r.whole ? '#cDist' : '#condSave [type=submit]')?.focus();
+}
+function condSaveIt() {
+  const { a, k, r } = run, no = m => { $('#cMsg').innerHTML = `<p class="note">${m}</p>`; }, v = Object.fromEntries(['cLast', 'cStop', 'c60', 'cAvg', 'cPeak'].map(i => [i, readNum('#' + i)])), rows = [], typed = (...ids) => ids.some(i => $('#' + i).value.trim() !== $('#' + i).dataset.was) ? 'typed' : 'strap';
+  for (const [i, x] of Object.entries(v)) if ($('#' + i)?.value.trim() || $('#' + i)?.validity.badInput) if (!hrOk(x)) return no(`Heart rates should be from ${COND.bpm.join(' to ')}.`);
+  const row = (test, value, more) => rows.push({ test, date: TODAY(), value, proto: k, pace: run.pace, ...(run.mins ? { minutes: run.mins } : {}), ...more, verified: true });
+  if (isN(v.cLast)) row('subhr', Math.round(v.cLast), { hr_from: typed('cLast') });
+  if (k === 'dist' && r.whole) {
+    const dist = readNum('#cDist'), units = $('#cUnits').value, speed = dist * COND.units[units] / run.minutes;
+    if ($('#cDist').value.trim() || $('#cDist').validity.badInput) { if (!(dist > 0)) return no('Enter the distance as a number.'); if (speed < COND.speed[0] || speed > COND.speed[1]) return no('That distance does not fit the time. Check the number and the units.');
+      if (isN(v.cAvg) && isN(v.cPeak) && v.cPeak < v.cAvg) return no('Peak heart rate cannot be lower than the average.');
+      row('dist', dist, { units, ...(isN(v.cAvg) ? { avg_hr: v.cAvg } : {}), ...(isN(v.cPeak) ? { peak_hr: v.cPeak } : {}), hr_from: typed('cAvg', 'cPeak') }); }
+  }
+  if (isN(v.cStop) && isN(v.c60) ) { const drop = v.cStop - v.c60; if (drop < -20) return no('Heart rate at 60 seconds is far above the stop number. Check both.'); row('hrr60', drop, { hr_from: typed('cStop', 'c60') }); }
+  const any = run.samples.length > 0; if (!rows.length && !any) return no('Nothing to save yet. Fill in a result or discard the test.');
+  const all = store.get('results', {}); (all[a.id] ||= []).push(...rows); if (rows.length && !store.set('results', all)) return no('Not saved. This browser is blocking storage. Try a normal, not private, window.');
+  let kept = true;
+  if (any) { const t = hrStore('hrTraces'); t[a.id] = [...hrTraces(a), { date: TODAY(), proto: k, pace: run.pace, bpm: hrSeconds(run.samples, run.t0, run.end), stop: k === 'intervals' ? null : Math.round((run.stop - run.t0) / 1000), ...(r.rounds ? { rounds: r.rounds } : {}) }].slice(-COND.keep); kept = store.set('hrTraces', t); }
+  if (r.peak >= COND.maxRange[0] && r.peak <= COND.maxRange[1] && r.peak > (run.max || 0) && (run.max || $('#cAll')?.checked)) { const m = hrStore('hrMax'); m[a.id] = { bpm: r.peak, from: 'test', date: TODAY() }; store.set('hrMax', m); }
+  run.saved = true; loadRoster(); ui.id = a.id; renderAll();
+  $('#testDlg').innerHTML = `<h2 id="testTitle">Saved</h2><div class="verdict fine"><b>${esc(a.name)}</b>${rows.map(x => `<p>${{ subhr: 'Last minute average', dist: 'Distance', hrr60: '60 second drop' }[x.test]}: ${x.value} ${x.units || 'bpm'}</p>`).join('') || '<p>The heart rate chart is saved.</p>'}${kept ? '' : '<p>There was no room for the chart. The numbers are safe.</p>'}</div><div class="dlgacts"><button class="btn go" type="button" id="cNext">Test another</button><button class="btn" type="button" data-close>Close</button></div>`; $('#cNext').focus(); run = null;
+}
+const condOpen = () => !!(run && run.t0 && !run.saved);
+document.addEventListener('click', e => {
+  const id = e.target.closest?.('button')?.id;
+  if (id === 'openCond') openCond(); else if (id === 'cPick') hrPick(); else if (id === 'cAgain') hrStart(); else if (id === 'cMain') condMain(); else if (id === 'cKeep') { $('#cAsk').innerHTML = ''; $('#cMain')?.focus(); }
+  else if (id === 'cQuit') condOpen() ? condAsk() : openCond(run?.a.id, run?.k); else if (id === 'cUndo') { run.stop = null; run.pressed = false; condTick(); $('#cMain').focus(); } else if (id === 'cEnd') { run.stop = run.end = Date.now(); condTick(); } else if (id === 'cDrop') { run = null; $('#testDlg').close(); } else if (id === 'cNext') openCond();
+  else if (id === 'cWipe' && confirm('Delete the saved heart rate charts for this athlete? Results stay.')) { const t = hrStore('hrTraces'); delete t[current().id]; store.set('hrTraces', t); renderProfile(); }
+});
+document.addEventListener('change', e => { if (e.target.id === 'cA') openCond(e.target.value, 'pace'); if (e.target.id === 'cP') openCond($('#cA').value, e.target.value); });
+document.addEventListener('submit', e => { if (e.target.id === 'condForm') { e.preventDefault(); condReady(); } if (e.target.id === 'condSave') { e.preventDefault(); condSaveIt(); } });
+document.addEventListener('keydown', e => { if (e.key === ' ' && $('#cLive') && $('#testDlg').open && !e.target.closest?.('button,input,select')) { e.preventDefault(); if (!e.repeat) $('#cMain').click(); } });
+$('#testDlg').addEventListener('cancel', e => { if (condOpen()) { e.preventDefault(); condAsk(); } });
+$('#testDlg').addEventListener('close', () => {      // some browsers close on a second Escape no matter what, so a running test opens itself again
+  if (condOpen()) { $('#testDlg').showModal(); return condAsk(); }
+  if ($('#cLive') || $('#condForm') || $('#condSave') || HRM.want) { clearInterval(condTimer); hrOff(); condSleep(); run = null; $('#testDlg').classList.remove('liveDlg'); $('#testDlg').innerHTML = ''; }
+});
+document.addEventListener('visibilitychange', () => { condAwake(); condTick(); });
+addEventListener('beforeunload', e => { if (condOpen()) e.preventDefault(); });
+
 /* ============================ events ============================ */
 document.addEventListener('click', e => {
   const zone = e.target.closest('[data-zone]'); if (zone) return tapZone(zone);
@@ -2362,7 +2665,7 @@ document.addEventListener('click', e => {
   else if (b.id === 'dlCsv') download(`teamwork-results-${TODAY()}.csv`, resultsCsv(), 'text/csv');
   else if (b.id === 'clearBody') { if (confirm('Remove every body check on this device? This cannot be undone.')) { store.del('bodyChecks'); renderAll(); $('#dataDlg').close(); openData(); dMsg('Body checks removed.', true); } }
   else if (b.id === 'dlBody') download(`teamwork-body-checks-${TODAY()}.csv`, bodyCsv(), 'text/csv');
-  else if (b.id === 'clearRes') { if (confirm('Remove every result typed in on this device? Download them first if you need them.')) { store.del('results'); loadRoster(); renderAll(); dMsg('Typed results removed.', true); } }
+  else if (b.id === 'clearRes') { if (confirm('Remove every result, heart rate chart and saved highest heart rate on this device? Download results first if you need them. Charts are not in the download.')) { ['results', 'hrTraces', 'hrMax'].forEach(k => store.del(k)); loadRoster(); renderAll(); dMsg('Typed results and heart rate charts removed.', true); } }
   else if (b.id === 'dropRoster') { store.del('roster'); ui.id = null; loadRoster(); renderAll(); $('#dataDlg').close(); }
 });
 /* Changing a filter also moves the profile to someone in the filtered list. */

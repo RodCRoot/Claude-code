@@ -9,6 +9,7 @@ Open `index.html` in any browser. The eight athletes in it are made up.
 | Button | What it does |
 |---|---|
 | Testing day | One athlete, or **Enter a whole group** for everyone in the current filter. Both use the same outlier check. |
+| Conditioning test | Live heart rate from one Bluetooth strap, or typed from a watch. Four tests, compared only with the same test at the same pace. See [CONDITIONING.md](CONDITIONING.md). |
 | Team view | New bests, rankings and a sortable table. Follows the search, group and coach filters. |
 | Plan today's group | In Team view. Tick who is here and get 3 versions of each move, weights and last-block stations. |
 | Parent report | One page per athlete. **All in this filter** prints a stack. |
@@ -98,6 +99,7 @@ The sync also writes `hub_metrics.csv` (one row per number) and `hub_attendance.
 
 ```
 node tests/checklist.js                  # acceptance checks and extras, needs Playwright
+node tests/checklist.js shots a          # or run parts a, b and c side by side to finish sooner
 python3 -m unittest discover -s tests    # weekly sync
 ```
 

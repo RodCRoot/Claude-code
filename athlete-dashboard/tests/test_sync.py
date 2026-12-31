@@ -216,6 +216,14 @@ class SyncTest(unittest.TestCase):
         self.edit(0, level_power="", level_squat="", level_hinge="2.5", focus="abs", focus_2=""); a = self.run_sync("--no-hawkin")["pat-sample"]
         self.assertNotIn("levels", a); self.assertNotIn("focus", a); self.assertTrue(any("focus is not usable" in x["problem"] for x in self.reviews())); self.assertIn("clubspeed", ts.TESTS)
 
+    def test_conditioning(self):
+        cols = [*ts.RESULT_COLS, "proto", "pace", "minutes", "units", "avg_hr", "peak_hr", "hr_from"]; R = lambda **k: {**dict.fromkeys(cols, ""), "athlete": "Pat Sample", "date": iso(2), "minutes": 4, "hr_from": "strap", **k}
+        self.w("conditioning-results.csv", cols, [R(test="subhr", value=151, proto="pace", pace="Zebra bike, 100 watts"), R(test="subhr", value=151, proto="pace", pace="Row, 120 watts"), R(test="dist", value=2400, proto="dist", pace="Run", minutes=12, units="meters", avg_hr=171, peak_hr=188), R(test="hrr60", value="", proto="pace", pace="x")])
+        t = self.run_sync("--no-hawkin")["pat-sample"]["tests"]; self.assertEqual(len(t["subhr"]), 2); self.assertNotIn("hrr60", t)
+        self.assertEqual({k: t["dist"][0][k] for k in ("value", "pace", "minutes", "units", "avg_hr", "peak_hr", "hr_from")}, dict(value=2400, pace="Run", minutes=12, units="meters", avg_hr=171, peak_hr=188, hr_from="strap"))
+        self.assertIn("Zebra bike", (self.d / "out/dashboard.html").read_text())
+        for f in ("dashboard-shared.html", "hub_metrics.csv"): text = (self.d / "out" / f).read_text(); self.assertNotIn("Zebra bike", text); self.assertNotIn("|subhr|", text); self.assertNotIn('"subhr": [', text)
+
     def test_checkin_times(self):
         for v, want in [("9/5/2026 15:04:05", "2026-09-05T15:04:05"), ("2026/09/05 3:04:05 PM EST", "2026-09-05T15:04:05"), ("2026-09-05 15:04:05", "2026-09-05T15:04:05"), ("9/5/2026", "2026-09-05"), ("2026-09-05", "2026-09-05"), ("soon", None), ("", None)]: self.assertEqual(ts.stamp(v), want)
         if ts.TZ: self.assertEqual(ts.stamp("2026-09-05T02:00:00Z"), "2026-09-04T22:00:00")
