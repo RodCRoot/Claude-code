@@ -1266,7 +1266,8 @@ function groupMark(el) {
   if (r.half) { m.className = 'gm'; m.textContent = 'Keep going'; return; }
   const { c } = r;
   m.className = 'gm ' + (c.stop ? 'bad' : c.outlier || c.warn.length ? 'warn' : c.best ? 'ok' : '');
-  m.innerHTML = c.stop ? esc(c.stop) : esc([...c.warn, ...c.lines].at(c.warn.length ? 0 : -1)) + (c.outlier ? '<label><input type="checkbox" class="sure">I checked it, count it</label>' : '');
+  const T = TEST_TYPES[c.row?.test], show1 = c.stop || c.warn[0] || (!['lift', 'splits'].includes(T.kind) ? c.lines.at(-1) || 'Ready to save.' : `${c.lines[0].replace(/^(Estimated max: ).* = /, '$1')}. ${c.lines.find(l => l.startsWith('New best')) || ''}`);
+  m.innerHTML = c.stop && $('#gSame') && !$('#gSame').checked && c.stop.startsWith('Say') ? 'Tick “one run and one start” above, or leave this row out.' : esc(show1) + (c.outlier ? '<label><input type="checkbox" class="sure">I checked it, count it</label>' : '');
 }
 const unreview = () => { if ($('#gSave')) { $('#gV').innerHTML = ''; $('#gB').innerHTML = '<button class="btn go" type="button" id="gReview">Review results</button><button class="btn" type="button" data-close>Close</button>'; } };
 function groupResults() { return [...document.querySelectorAll('#gRows .gr')].map(el => { const r = groupRow(el); return r && { ...r, sure: !!el.querySelector('.sure')?.checked }; }).filter(Boolean); }

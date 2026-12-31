@@ -44,7 +44,7 @@ python3 sync/teamwork_sync.py --init     # once: makes ~/teamwork-data
 python3 sync/teamwork_sync.py            # every week
 ```
 
-1. Build the roster. Drop a ZenPlanner people export in the inbox and run with `--add-members` (the double-click files do this). It adds members aged 10 to 23 and fills blank cells. It never changes a filled-in cell, and it keeps a backup. Or fill in `~/teamwork-data/athletes.csv` by hand. Separate aliases and groups with `;`.
+1. Build the roster. Drop a ZenPlanner people export in the inbox and run with `--add-members` (the double-click files do this). It adds members aged 10 to 23 and fills blank cells. It never changes a filled-in cell, and it keeps a backup. To drop someone, set `active` to `no`. If you delete the row, the next run adds them back. Or fill in `~/teamwork-data/athletes.csv` by hand. Separate aliases and groups with `;`.
 2. Drop exports in `~/teamwork-data/inbox`. File names do not matter; columns are recognised.
 3. Run it. Open `out/dashboard.html`, then read `out/review.csv`.
 
