@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import type { MemberRequestType } from "@/db/schema";
@@ -201,6 +203,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
     for (const [k, val] of Object.entries({ view, type, owner: sp.owner, ...patch })) if (val) p.set(k, val);
     return `/people/requests?${p}`;
   };
+  const shown = pageOf(rows, sp.page, 25);
   const breached = rows.filter((r) => r.sla === "breach").length;
 
   return (
@@ -260,11 +263,12 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
               </div>
             ) : (
               <ul className="divide-y divide-edge">
-                {rows.map((r) => (
+                {shown.rows.map((r) => (
                   <RequestItem key={r.id} r={r} today={today} opts={opts} />
                 ))}
               </ul>
             )}
+            <Pager p={shown} href={qs({})} noun="requests" />
           </Card>
         </div>
         <div className="space-y-5">

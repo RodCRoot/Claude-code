@@ -1,13 +1,14 @@
 import Link from "next/link";
-import { and, asc, eq } from "drizzle-orm";
+import { PersonPicker } from "@/components/person-lookup";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { ClipCard } from "@/components/newswatch/clip";
 import { WinsStaffTabs } from "@/components/wins/staff";
 import { Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, Select, Textarea } from "@/components/ui";
-import { athletes, people, SUBMITTABLE_WIN_TYPES } from "@/db/schema";
+import { SUBMITTABLE_WIN_TYPES } from "@/db/schema";
 import { getOrg, requireCap } from "@/lib/auth/viewer";
-import { accessibleAthleteIds, athleteScopeFilter } from "@/lib/authz/policy";
 import { fmt, todayLocal } from "@/lib/time";
 import { listClips } from "@/lib/newswatch/clips";
 import { canApproveNews } from "@/lib/newswatch/settings";
@@ -20,29 +21,20 @@ import { addManualClipAction } from "../news-actions";
 
 export const metadata = { title: "Leads to check" };
 
-export default async function WinLeadsPage() {
+export default async function WinLeadsPage({ searchParams }: { searchParams: Promise<{ clips?: string; leads?: string }> }) {
+  const sp = await searchParams;
   const v = await requireCap("wins.review");
   const tz = (await getOrg(v.orgId))?.timezone;
   const today = todayLocal(tz);
   const leads = await listLeads(db, v, { status: "open" });
   const clips = await listClips(db, v, { statuses: ["suggested", "confirmed"] });
+  const clipPage = pageOf(clips, sp.clips, 25);
+  const leadPage = pageOf(leads, sp.leads, 25);
   const approver = await canApproveNews(db, v);
   const watchOptions = [
     ...(await athleteWatchList(db, v)).filter((a) => a.optedIn).map((a) => ({ value: `athlete:${a.athleteId}`, label: a.name })),
     ...(await listAlumni(db, v)).filter((a) => a.watch && a.active).map((a) => ({ value: `alumni:${a.id}`, label: `${a.firstName} ${a.lastName} (alumni)` })),
   ];
-  const scope = await accessibleAthleteIds(db, v, "profile.read");
-  const roster = await db
-    .select({ id: athletes.id, first: people.firstName, preferred: people.preferredName, last: people.lastName, sport: athletes.sport })
-    .from(athletes)
-    .innerJoin(people, eq(people.id, athletes.personId))
-    .where(and(eq(athletes.orgId, v.orgId), eq(athletes.active, true), athleteScopeFilter(scope, athletes.id)))
-    .orderBy(asc(people.firstName), asc(people.lastName));
-  const options = roster.map((a) => (
-    <option key={a.id} value={a.id}>
-      {a.preferred ?? a.first} {a.last}
-    </option>
-  ));
   return (
     <div className="mx-auto max-w-6xl">
       <ModuleHero kicker="Wins" title="Leads to check" description="Heard something at the front desk, or saw a write-up? Note it here. A lead becomes a draft win only the family sees until they confirm it." />
@@ -70,10 +62,11 @@ export default async function WinLeadsPage() {
               </p>
               {clips.length === 0 ? <p className="text-sm text-ink-3">No news clips to check right now.</p> : null}
               <ul className="divide-y divide-edge">
-                {clips.map((c) => (
+                {clipPage.rows.map((c) => (
                   <ClipCard key={c.id} c={c} tz={tz} mode="triage" />
                 ))}
               </ul>
+              <Pager p={clipPage} href="/wins/leads" param="clips" noun="clips" />
             </CardBody>
           </Card>
           <Card id="leads-open">
@@ -81,7 +74,7 @@ export default async function WinLeadsPage() {
             <CardBody>
               {leads.length === 0 ? <EmptyState title="No open leads">Add one with the form on this page.</EmptyState> : null}
               <ul className="divide-y divide-edge">
-                {leads.map((l) => (
+                {leadPage.rows.map((l) => (
                   <li key={l.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
                     <p className="font-medium">{l.note}</p>
                     <p className="text-xs text-ink-3">
@@ -104,12 +97,7 @@ export default async function WinLeadsPage() {
                         <input type="hidden" name="leadId" value={l.id} />
                         <div className="grid gap-3 sm:grid-cols-2">
                           <Field label="Athlete" htmlFor={`la-${l.id}`} required>
-                            <Select id={`la-${l.id}`} name="athleteId" required defaultValue={l.athleteId ?? ""}>
-                              <option value="" disabled>
-                                Choose an athlete
-                              </option>
-                              {options}
-                            </Select>
+                            <PersonPicker id={`la-${l.id}`} name="athleteId" kind="athletes" required initial={l.athleteId ? [{ id: l.athleteId, label: l.athleteName ?? "Chosen athlete" }] : []} />
                           </Field>
                           <Field label="Kind of win" htmlFor={`lt-${l.id}`} required>
                             <Select id={`lt-${l.id}`} name="type" required defaultValue="placing">
@@ -142,6 +130,7 @@ export default async function WinLeadsPage() {
                   </li>
                 ))}
               </ul>
+              <Pager p={leadPage} href="/wins/leads" param="leads" noun="leads" />
             </CardBody>
           </Card>
         </div>
@@ -191,10 +180,7 @@ export default async function WinLeadsPage() {
                   <Input id="lead-link" name="sourceUrl" type="url" inputMode="url" placeholder="https://" autoComplete="off" />
                 </Field>
                 <Field label="Athlete (optional)" htmlFor="lead-athlete">
-                  <Select id="lead-athlete" name="athleteId" defaultValue="">
-                    <option value="">Not sure yet</option>
-                    {options}
-                  </Select>
+                  <PersonPicker id="lead-athlete" name="athleteId" kind="athletes" placeholder="Type a name, or leave empty if not sure" />
                 </Field>
                 <SubmitButton>Add lead</SubmitButton>
               </ActionForm>

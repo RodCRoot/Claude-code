@@ -1,3 +1,4 @@
+import { PersonPicker } from "@/components/person-lookup";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
@@ -94,20 +95,9 @@ export default async function TeamSchedulesPage() {
                   </summary>
                   <ActionForm action={setTeamAthletesAction} className="space-y-3">
                     <input type="hidden" name="teamId" value={t.id} />
-                    <fieldset>
-                      <legend className="sr-only">Athletes on {t.name}</legend>
-                      <div className="grid gap-x-4 sm:grid-cols-2">
-                        {roster.map((a) => (
-                          <label key={a.id} className="flex min-h-11 items-center gap-3 text-sm">
-                            <input type="checkbox" name="athleteIds" value={a.id} defaultChecked={t.athleteIds.includes(a.id)} className="size-5 shrink-0 accent-brand" />
-                            <span>
-                              {a.preferred ?? a.first} {a.last}
-                              {a.sport ? <span className="text-ink-3"> · {a.sport}</span> : null}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
+                    <Field label="Athletes" htmlFor={`ta-${t.id}`} hint="Type a name to add someone. Remove a name to take them off the team.">
+                      <PersonPicker id={`ta-${t.id}`} name="athleteIds" kind="athletes" multiple initial={roster.filter((a) => t.athleteIds.includes(a.id)).map((a) => ({ id: a.id, label: `${a.preferred ?? a.first} ${a.last}` }))} />
+                    </Field>
                     <SubmitButton>
                       Save athletes<span className="sr-only"> for {t.name}</span>
                     </SubmitButton>

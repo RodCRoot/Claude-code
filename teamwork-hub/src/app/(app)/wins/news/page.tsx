@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { ClipCard } from "@/components/newswatch/clip";
@@ -13,7 +15,8 @@ import { bulkApproveClipsAction } from "../news-actions";
 
 export const metadata = { title: "News clips to approve" };
 
-export default async function NewsApprovalPage() {
+export default async function NewsApprovalPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  const sp = await searchParams;
   const v = await requireCap("wins.review");
   const tz = (await getOrg(v.orgId))?.timezone;
   const approver = await canApproveNews(db, v);
@@ -21,6 +24,7 @@ export default async function NewsApprovalPage() {
   const pending = await listClips(db, v, { statuses: ["suggested", "confirmed"] });
   const approved = (await listClips(db, v, { statuses: ["approved"], limit: 40 })).filter((c) => c.status === "approved");
   const selectable = pending.filter((c) => !c.blockedTopic && c.watched && c.shownAs !== null).length;
+  const toCheck = pageOf(pending, sp.page, 30);
   return (
     <div className="mx-auto max-w-6xl">
       <ModuleHero kicker="Wins" title="News clips to approve" description="Headlines that News watch matched to a watched athlete or alumnus. Nothing here is shown to anyone until it is approved on this page." />
@@ -52,10 +56,11 @@ export default async function NewsApprovalPage() {
             </ActionForm>
           ) : null}
           <ul className="divide-y divide-edge">
-            {pending.map((c) => (
+            {toCheck.rows.map((c) => (
               <ClipCard key={c.id} c={c} tz={tz} mode={approver ? "approve" : "none"} bulkFormId="bulk-approve" />
             ))}
           </ul>
+              <Pager p={toCheck} href="/wins/news" noun="clips" />
         </CardBody>
       </Card>
 

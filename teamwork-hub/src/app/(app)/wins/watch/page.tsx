@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { WinsStaffTabs } from "@/components/wins/staff";
@@ -13,7 +15,8 @@ import { createAlumnusAction, requestNewsOptInAction, setAlumniActiveAction, set
 
 export const metadata = { title: "News watch list" };
 
-export default async function NewsWatchListPage() {
+export default async function NewsWatchListPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  const sp = await searchParams;
   const v = await requireCap("wins.review");
   const tz = (await getOrg(v.orgId))?.timezone;
   const manage = can(v, "people.manage");
@@ -21,6 +24,7 @@ export default async function NewsWatchListPage() {
   const alumni = await listAlumni(db, v);
   const on = athletes.filter((a) => a.optedIn);
   const rest = athletes.filter((a) => !a.optedIn);
+  const others = pageOf(rest, sp.page, 30);
   return (
     <div className="mx-auto max-w-6xl">
       <ModuleHero kicker="Wins" title="News watch list" description="Whose names News watch looks for. Current athletes are watched only when their family switched it on. Alumni are added by staff with a recorded reason." />
@@ -87,7 +91,7 @@ export default async function NewsWatchListPage() {
             <CardHeader title="Not watched" kicker={`${rest.length} athletes`} />
             <CardBody>
               <ul className="divide-y divide-edge">
-                {rest.map((a) => (
+                {others.rows.map((a) => (
                   <li key={a.athleteId} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
                     <span className="text-sm">
                       <Link href={`/people/${a.personId}`} className="font-semibold hover:underline">
@@ -106,6 +110,7 @@ export default async function NewsWatchListPage() {
                   </li>
                 ))}
               </ul>
+              <Pager p={others} href="/wins/watch" noun="athletes" />
             </CardBody>
           </Card>
         </div>

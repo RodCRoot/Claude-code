@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Pager } from "@/components/pager";
+import { pageOf } from "@/lib/paging";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, Callout, EmptyState, Textarea } from "@/components/ui";
@@ -13,7 +15,7 @@ import { finalizeRecapAction, saveCoachNoteAction } from "./actions";
 
 export const metadata = { title: "Monthly recaps" };
 
-export default async function CoachRecapQueuePage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+export default async function CoachRecapQueuePage({ searchParams }: { searchParams: Promise<{ month?: string; page?: string }> }) {
   const v = await requireCap("training.manage");
   const sp = await searchParams;
   const org = await getOrg(v.orgId);
@@ -21,6 +23,7 @@ export default async function CoachRecapQueuePage({ searchParams }: { searchPara
   const current = monthOf(todayLocal(tz));
   const month = isMonth(sp.month) && sp.month <= current ? sp.month : current;
   const queue = await coachRecapQueue(db, v, month);
+  const shown = pageOf(queue.rows, sp.page, 30);
   const open = queue.rows.filter((r) => r.state === "open");
   const withNote = queue.rows.filter((r) => r.note).length;
   const trained = queue.rows.filter((r) => r.attended + r.workouts > 0).length;
@@ -63,8 +66,9 @@ export default async function CoachRecapQueuePage({ searchParams }: { searchPara
       {queue.rows.length === 0 ? (
         <EmptyState title="No athletes in your coaching scope">Recaps appear for athletes assigned to you.</EmptyState>
       ) : (
+        <>
         <ul className="grid gap-3 lg:grid-cols-2">
-          {queue.rows.map((r) => {
+          {shown.rows.map((r) => {
             const id = `note-${r.athleteId}`;
             return (
               <li key={r.athleteId} className="rounded-md border border-edge bg-surface p-4 shadow-[0_1px_3px_rgb(16_24_40/0.06)]">
@@ -115,6 +119,8 @@ export default async function CoachRecapQueuePage({ searchParams }: { searchPara
             );
           })}
         </ul>
+        <Pager p={shown} href={`/training/recaps?month=${month}`} noun="athletes" />
+        </>
       )}
       {open.length ? <p className="mt-4 text-xs text-ink-3">Recaps never include wellness or health information. No email or text is sent: families see the recap in the Hub.</p> : null}
     </>
