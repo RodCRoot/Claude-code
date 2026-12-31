@@ -19,6 +19,8 @@
    Leave out anything you do not have. A missing number shows as "not tested yet", never 0.
    ===================================================================================== */
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+/* High school graduation year for someone in this grade right now. Real athletes: just type the year, like gradYear: 2028. */
+const classOf = grade => { const d = new Date(); return d.getFullYear() + (d.getMonth() >= 6 ? 1 : 0) + 12 - grade; };
 const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return ymd(d); };
 
 /* Sample-only shortcuts. Real data can list the rows directly:
@@ -45,6 +47,7 @@ const ATHLETES = [
   {
     id: 'marcus-bell', name: 'Marcus Bell', age: 17, sex: 'M', sport: 'Football', position: 'Linebacker',
     school: 'Northside High (sample)', group: ['High School'], coach: 'Rod', memberSince: '2024-06-10',
+    gradYear: classOf(12), schoolTeams: ['Football (varsity)', 'Track'], clubTeams: [],
     phase: 'Combine Prep', nextTest: ago(-10),
     goals: { sprint40: 4.60, sprint10: 1.60, sprint25: 3.08, vertical: 19.5, standvert: 25, broad: 114, weight: 210 },
     tests: {
@@ -77,6 +80,7 @@ const ATHLETES = [
   {
     id: 'ava-lind', name: 'Ava Lind', age: 16, sex: 'F', sport: 'Volleyball', position: 'Outside hitter',
     school: 'Lakeview High (sample)', group: ['High School', 'All Girls'], coach: 'Madde', memberSince: '2025-01-13',
+    gradYear: classOf(11), schoolTeams: ['Volleyball (varsity)'], clubTeams: ['Volleyball, Southside Club (sample)'],
     phase: 'In-Season', nextTest: ago(-16),
     goals: { sprint10: 1.85, sprint25: 3.60, vertical: 14.5, broad: 84, weight: 146 },
     tests: {
@@ -100,6 +104,7 @@ const ATHLETES = [
   {
     id: 'dylan-reyes', name: 'Dylan Reyes', age: 17, sex: 'M', sport: 'Baseball', position: 'Shortstop',
     school: 'Northside High (sample)', group: ['High School'], coach: 'Seth', memberSince: '2023-11-06',
+    gradYear: classOf(11), schoolTeams: ['Baseball (varsity)', 'Basketball (JV)'], clubTeams: ['Baseball, Limestone Travel (sample)'],
     phase: 'Winter Strength', nextTest: ago(-6),
     goals: { sprint10: 1.66, sprint25: 3.18, vertical: 18.5, broad: 108, weight: 182 },
     tests: {
@@ -125,6 +130,7 @@ const ATHLETES = [
   {
     id: 'owen-park', name: 'Owen Park', age: 12, sex: 'M', sport: 'Basketball', position: '',
     school: 'Creekside Middle (sample)', group: ['Middle School'], coach: 'Seth', memberSince: '2025-08-18',
+    gradYear: classOf(6), schoolTeams: ['Basketball'], clubTeams: ['Soccer, Creekside FC (sample)'],
     phase: 'Winter Strength', nextTest: ago(-13),
     goals: { sprint10: 2.00, sprint25: 3.95, vertical: 12.0, broad: 74 },
     tests: {
@@ -146,6 +152,9 @@ const ATHLETES = [
   {
     id: 'jordan-hayes', name: 'Jordan Hayes', age: 20, sex: 'M', sport: 'Soccer', position: 'Winger',
     school: 'State College (sample)', group: ['College'], coach: 'Rod', memberSince: '2022-05-23',
+    gradYear: classOf(15), schoolTeams: ['Soccer'], clubTeams: [],
+    // Coach only. Hidden until a coach taps, never on the parent report or gym TV.
+    history: [{ type: 'surgery', what: 'Knee ligament repair', side: 'left', date: '2024-02-12', status: 'cleared', train: 'Match left and right on single-leg work. Build jump volume slowly.' }],
     phase: 'Winter Strength', nextTest: ago(-4),
     goals: { sprint40: 4.60, sprint10: 1.62, sprint25: 3.10, vertical: 19.0, broad: 112, weight: 168 },
     tests: {
@@ -170,6 +179,7 @@ const ATHLETES = [
   {
     id: 'maya-torres', name: 'Maya Torres', age: 14, sex: 'F', sport: 'Softball', position: 'Catcher',
     school: 'Lakeview High (sample)', group: ['High School', 'All Girls'], coach: 'Madde', memberSince: '2025-03-03',
+    gradYear: classOf(9), schoolTeams: ['Softball (JV)', 'Cross country'], clubTeams: ['Softball, Lakeview Travel (sample)'],
     phase: 'Winter Strength', nextTest: ago(-12),
     goals: { sprint10: 1.85, sprint25: 3.62, vertical: 12.0, broad: 80, weight: 134 },
     tests: {
@@ -193,6 +203,10 @@ const ATHLETES = [
   {
     id: 'eli-navarro', name: 'Eli Navarro', age: 16, sex: 'M', sport: 'Basketball', position: 'Guard',
     school: 'Northside High (sample)', group: ['High School'], coach: 'Seth', memberSince: '2024-09-09',
+    gradYear: classOf(10), schoolTeams: ['Basketball (JV)'], clubTeams: ['Basketball, Northside AAU (sample)'],
+    // Coach only. Hidden until a coach taps, never on the parent report or gym TV.
+    history: [{ type: 'injury', what: 'Ankle sprain', side: 'right', date: ago(26), status: 'active', train: 'No depth jumps yet. Trap bar is fine. Ask how it feels before sprinting.' },
+               { type: 'injury', what: 'Wrist fracture', side: 'left', date: '2025-03-20', status: 'cleared', train: 'Straps are fine on front squat.' }],
     phase: 'In-Season', nextTest: ago(-8),
     goals: { sprint10: 1.68, sprint25: 3.22, vertical: 18.0, broad: 104, weight: 165 },
     tests: {
@@ -216,6 +230,7 @@ const ATHLETES = [
   {
     id: 'tyrese-cole', name: 'Tyrese Cole', age: 18, sex: 'M', sport: 'Football', position: 'Receiver',
     school: 'Eastfield High (sample)', group: ['High School'], coach: 'Rod', memberSince: '2023-06-05',
+    gradYear: classOf(12), schoolTeams: ['Football (varsity)', 'Basketball (varsity)'], clubTeams: [],
     phase: 'Combine Prep', nextTest: ago(-10),
     goals: { sprint40: 4.60, sprint10: 1.61, sprint25: 3.09, vertical: 20.0, broad: 118, weight: 184 },
     tests: {
@@ -347,6 +362,8 @@ const SPORT_PRIORITIES = {
 const CONFIG = {
   coaches: ['Rod', 'Seth', 'Madde'],
   groups: ['High School', 'Middle School', 'College', 'All Girls'],
+  // Groups follow the grade, and the grade follows gradYear. Everyone moves up on July 1. Last grade in each group:
+  gradeGroups: [['Youth', 5], ['Middle School', 8], ['High School', 12], ['College', 99]],
   outlierPct: 8,                 // entry form warns above this
   missedLimit: 2, missedWindowDays: 14,
   asymLimit: 10,                 // percent. A prompt to look closer, not an injury prediction.
@@ -504,6 +521,11 @@ th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--
 
 .btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#0a0d0b}
 
+.priv{margin-top:1.1rem}.btn.now{border-color:var(--volt)}
+.privbox{margin-top:.9rem;background:var(--panel2);border:1px solid var(--line2);border-radius:.9rem;padding:1rem 1.1rem}
+.privbox h3{font:600 1.05rem var(--txt);margin:.2rem 0 .3rem}.privbox ul{list-style:none;margin:0 0 1rem;padding:0}.privbox li{border-top:1px solid var(--line2);padding:.65rem 0}
+.privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem}.privbox .do{color:var(--ink)}
+
 /* team view */
 .teamgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1.25rem;margin:1.25rem 0}
 .rank{list-style:none;margin:.8rem 0 0;padding:0}
@@ -639,6 +661,14 @@ const ord = n => { const r = Math.round(n), t = r % 100; return r + (t > 10 && t
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const first = a => a.name.split(' ')[0];
 const initials = a => a.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const gradeOf = a => isN(a.gradYear) ? 12 - (a.gradYear - (new Date().getFullYear() + (new Date().getMonth() >= 6 ? 1 : 0))) : null;
+const gradeText = a => { const g = gradeOf(a); return g === null ? '' : g > 12 ? `Finished high school ${a.gradYear}` : `${a.gradEstimated ? 'About ' : ''}${g < 1 ? 'kindergarten or younger' : ord(g) + ' grade'}`; };
+/* Age groups are worked out from the grade. Any other group, like All Girls, stays as typed. */
+function liveGroups(a) {
+  const g = gradeOf(a), typed = [].concat(a.group || []); if (g === null) return typed;
+  const ageNames = CONFIG.gradeGroups.map(x => x[0]);
+  return [CONFIG.gradeGroups.find(x => g <= x[1])[0], ...typed.filter(x => !ageNames.includes(x))];
+}
 const groupsOf = a => [].concat(a.group || []);
 const level = age => age <= 13 ? 'ms' : age <= 18 ? 'hs' : 'college';
 const LEVEL = { ms: 'middle school', hs: 'high school', college: 'college' };
@@ -662,7 +692,8 @@ function cleanAthlete(a, i) {                       // tolerate missing pieces, 
     if (Array.isArray(rows)) tests[k] = rows.filter(r => r && validDate(r.date)).map(r => ({ ...r }));
   const dated = x => (Array.isArray(x) ? x : []).filter(r => r && validDate(r.date)).sort((p, q) => p.date < q.date ? -1 : 1);
   return { goals: {}, membership: {}, ...a, id: String(a.id || a.name || i), name: String(a.name || 'No name'),
-    tests, attendance: dated(a.attendance), recovery: dated(a.recovery), body: dated(a.body).map(b => a.bodyOptIn === true ? b : { ...b, lean: null }), goals: a.goals || {}, membership: a.membership || {} };
+    tests, attendance: dated(a.attendance), recovery: dated(a.recovery), body: dated(a.body).map(b => a.bodyOptIn === true ? b : { ...b, lean: null }), goals: a.goals || {}, membership: a.membership || {},
+    group: liveGroups(a), schoolTeams: [].concat(a.schoolTeams || []), clubTeams: [].concat(a.clubTeams || []), history: Array.isArray(a.history) ? a.history : [] };
 }
 function loadRoster() {
   let list = ATHLETES;
@@ -1147,13 +1178,13 @@ function progressCard(a) {
 }
 
 /* ============================ page ============================ */
-const ui = { id: null, q: '', group: 'All', coach: 'All' };
+const ui = { id: null, q: '', group: 'All', coach: 'All', private: false };
 const current = () => ROSTER.find(a => a.id === ui.id) || ROSTER[0];
-const visible = () => ROSTER.filter(a => (ui.group === 'All' || groupsOf(a).includes(ui.group)) && (ui.coach === 'All' || a.coach === ui.coach) && (a.name + ' ' + a.sport + ' ' + a.school).toLowerCase().includes(ui.q.toLowerCase().trim()));
+const visible = () => ROSTER.filter(a => (ui.group === 'All' || groupsOf(a).includes(ui.group)) && (ui.coach === 'All' || a.coach === ui.coach) && [a.name, a.sport, a.school, ...a.schoolTeams, ...a.clubTeams].join(' ').toLowerCase().includes(ui.q.toLowerCase().trim()));
 
 function renderShell() {
   $('#today').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  $('#groups').innerHTML = ['All', ...CONFIG.groups].map(x => `<button class="chip" data-group="${esc(x)}" aria-pressed="${ui.group === x}">${esc(x)}</button>`).join('');
+  $('#groups').innerHTML = ['All', ...(ROSTER.some(a => groupsOf(a).includes('Youth')) && !CONFIG.groups.includes('Youth') ? ['Youth'] : []), ...CONFIG.groups].map(x => `<button class="chip" data-group="${esc(x)}" aria-pressed="${ui.group === x}">${esc(x)}</button>`).join('');
   const coaches = [...new Set([...CONFIG.coaches, ...ROSTER.map(a => a.coach).filter(Boolean)])];
   $('#coach').innerHTML = `<option value="All">All coaches</option>` + coaches.map(c => `<option${ui.coach === c ? ' selected' : ''}>${esc(c)}</option>`).join('');
   const stale = SOURCE.generatedAt && (Date.now() - new Date(SOURCE.generatedAt)) / 864e5 > CONFIG.staleDays;
@@ -1172,19 +1203,28 @@ function renderAttention() {
   $('#attn').innerHTML = `<h2>Needs attention</h2><p class="big">${list.length ? `${plural(list.length, 'athlete')} to check today` : blank ? 'No flags today' : visible().length ? 'Everyone is on track today' : 'No athletes in this filter'}</p>${blank ? `<p>${plural(blank, 'athlete')} ${blank === 1 ? 'has' : 'have'} no recent data, so we can’t say how they are doing.</p>` : ''}` +
     list.flatMap(({ a, fl }) => fl.slice().sort((x, y) => (y.sev === 'bad') - (x.sev === 'bad')).map(x => `<div class="flag"><div class="hd"><button class="name" data-id="${esc(a.id)}">${esc(a.name)}</button>${dot(x.sev)}</div><p>${esc(x.reason)}</p><p>Next: ${esc(x.next)}</p>${x.key ? `<div class="acts"><button class="btn sm" data-review="accept" data-key="${esc(x.key)}">Accept as real</button><button class="btn sm" data-review="discard" data-key="${esc(x.key)}">Discard</button></div>` : ''}</div>`)).join('');
 }
+/* Injury history, surgeries and coach notes. Closed every time an athlete is opened, so the athlete is not looking at it.
+   The button says the same thing for everyone. A number means there is something to read; the bright edge means it affects training now. */
+const activeCare = a => a.history.filter(x => x.status !== 'cleared');
+function privatePanel(a) {
+  const n = a.history.length + (a.notes ? 1 : 0), now = activeCare(a).length;
+  const list = a.history.slice().sort((x, y) => (x.status === 'cleared') - (y.status === 'cleared') || (x.date < y.date ? 1 : -1));
+  const row = x => `<li><div class="hd"><b>${esc([x.side ? x.side[0].toUpperCase() + x.side.slice(1) + ' side' : '', x.what].filter(Boolean).join(', '))}</b>${dot(x.status === 'cleared' ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${x.status === 'cleared' ? 'Cleared' : 'Watch now'}</span>`)}</div><p>${esc(x.type === 'surgery' ? 'Surgery' : x.type === 'injury' ? 'Injury' : 'Note')}${validDate(x.date) ? `, ${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}</p>${x.train ? `<p class="do"><b>In training:</b> ${esc(x.train)}</p>` : ''}</li>`;
+  return `<div class="priv"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
+}
 function renderProfile() {
   const a = current();
   if (!a) { $('#profile').innerHTML = '<p class="empty">No athletes loaded.</p>'; return; }
   const h40 = hist(a, 'sprint40'), sk = h40.best !== null ? 'sprint40' : 'sprint10', hs = hist(a, sk), hv = hist(a, 'vertical'), sq = squat(a), at = attendance(a), fl = flags(a);
   const kpi = (l, v, u, d) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}${u ? `<small>${u}</small>` : ''}</div><div class="d">${d}</div></div>`;
   const fact = (k, v) => `<div><dt>${k}</dt><dd>${esc(v || 'Not set')}</dd></div>`;
-  $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
-    <dl class="facts">${fact('School', a.school)}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
-    <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Force plate jump', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div></section>
-    <div class="grid"><div class="col">${speedCard(a)}${sprintCard(a)}${jumpCard(a)}${a.notes ? `<section class="card"><h2>Coach notes</h2><p class="say" style="font:500 1.15rem/1.45 var(--txt)">${esc(a.notes)}</p><p class="key">Staff only. Never printed on the parent report.</p></section>` : ''}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${recoveryCard(a)}${sizeCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
+  $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, gradeText(a), a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
+    <dl class="facts">${fact('School', a.school)}${fact('Grade', gradeText(a))}${fact('School teams', a.schoolTeams.join(', '))}${fact('Club teams', a.clubTeams.join(', ') || (a.schoolTeams.length ? 'None listed' : ''))}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
+    <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Force plate jump', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div>${privatePanel(a)}</section>
+    <div class="grid"><div class="col">${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${recoveryCard(a)}${sizeCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
 }
 function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); renderTeam(); }
-function pick(id, scroll) { ui.id = id; if (!$('#team').hidden) setView(false); setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
+function pick(id, scroll) { ui.id = id; ui.private = false; if (!$('#team').hidden) setView(false); setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
 function setHash(id) { try { window.history.replaceState(null, '', '#' + encodeURIComponent(id)); } catch {} }
 
 /* ============================ testing day ============================ */
@@ -1212,6 +1252,7 @@ function testFields() {
   else html = n('tVal', `Result${T.unit ? ` (${T.unit === 'in' ? 'inches' : T.unit === 's' ? 'seconds' : T.unit})` : ''}`, 'any');
   const b = T.kind === 'splits' ? ['sprint10', 'sprint25'].map(t => hist(a, t).best).map(v => f(v, 2)).join(' and ') : hist(a, k).best;
   html += `<p class="key">${T.how ? `Method: ${T.how}. ` : ''}${T.better === 'zero' ? 'Use a minus sign when the right side does more.' : b === null ? 'No result on file yet. This sets the baseline.' : `Best on file: ${T.kind === 'splits' ? b : f(b, T.dec)}${T.kind === 'lift' ? ' lb estimated max' : T.unit ? ' ' + T.unit : ''}`}</p>`;
+  if (activeCare(a).length) html += '<p class="note">Read Coach only on this athlete before testing.</p>';
   $('#tF').innerHTML = html; $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; draft = null;
 }
 const readNum = id => { const v = $(id)?.value.trim(); return v ? Number(v) : NaN; };
@@ -1287,7 +1328,7 @@ function openGroup(test = 'vertical', date = TODAY()) {
     ${T.kind === 'splits' ? `<label class="check"><input type="checkbox" id="gSame">Both splits in each row are from one run and one start</label><label class="check" style="margin-top:0"><input type="checkbox" id="gGate" checked>Electronic gates</label>
       <div class="field"><label for="gStart">Start</label><select id="gStart"><option>2-point</option><option>3-point</option></select></div>` : ''}
     <div class="gt" id="gRows">${list.map(a => { const b = T.kind === 'splits' ? ['sprint10', 'sprint25'].map(t => f(hist(a, t).best, 2)).join(' / ') : f(hist(a, test).best, T.dec);
-      return `<div class="gr" data-a="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${T.better === 'zero' ? 'Minus = more on the right' : 'Best ' + b}</small></div><div class="gi">${cols(a)}</div><div class="gm" aria-live="polite"></div></div>`; }).join('') || '<p class="empty">No athletes in this filter.</p>'}</div>
+      return `<div class="gr" data-a="${esc(a.id)}"><div><b>${esc(a.name)}</b><small>${T.better === 'zero' ? 'Minus = more on the right' : 'Best ' + b}${activeCare(a).length ? '. <b style="color:var(--warn)">Check Coach only</b>' : ''}</small></div><div class="gi">${cols(a)}</div><div class="gm" aria-live="polite"></div></div>`; }).join('') || '<p class="empty">No athletes in this filter.</p>'}</div>
     <div id="gV" aria-live="polite"></div><div class="dlgacts" id="gB"><button class="btn go" type="button" id="gReview">Review results</button><button class="btn" type="button" id="toSingle">One athlete</button><button class="btn" type="button" data-close>Close</button></div>`;
   if (!d.open) d.showModal();
 }
@@ -1488,6 +1529,7 @@ document.addEventListener('click', e => {
   else if ('edit' in b.dataset) { $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; $('#tF input')?.focus(); }
   else if ('close' in b.dataset) b.closest('dialog').close();
   else if (b.dataset.sort) { team.dir = team.sort === b.dataset.sort ? -team.dir : ['name', 'status', 'sprint40', 'sprint10'].includes(b.dataset.sort) ? 1 : -1; team.sort = b.dataset.sort; renderTeam(); $(`[data-sort="${team.sort}"]`).focus(); }
+  else if (b.id === 'privBtn') { ui.private = !ui.private; renderProfile(); $('#privBtn').focus(); }
   else if (b.id === 'toggleTeam') setView($('#team').hidden); else if (b.id === 'openTv') openTv(); else if (b.id === 'allReports') openReport(true);
   else if (b.id === 'toGroup') openGroup(); else if (b.id === 'toSingle') openTest(); else if (b.id === 'gReview') reviewGroup(); else if (b.id === 'gSave') saveGroup(); else if (b.id === 'gBack') unreview();
   else if (b.id === 'openTest') openTest(); else if (b.id === 'openReport') openReport(); else if (b.id === 'openData') openData();
@@ -1497,7 +1539,7 @@ document.addEventListener('click', e => {
   else if (b.id === 'dropRoster') { store.del('roster'); ui.id = null; loadRoster(); renderAll(); $('#dataDlg').close(); }
 });
 /* Changing a filter also moves the profile to someone in the filtered list. */
-function afterFilter() { const v = visible(); if (v.length && !v.some(a => a.id === current()?.id)) ui.id = v[0].id; renderAll(); }
+function afterFilter() { const v = visible(); if (v.length && !v.some(a => a.id === current()?.id)) ui.id = v[0].id; ui.private = false; renderAll(); }
 $('#q').addEventListener('input', e => { ui.q = e.target.value; afterFilter(); });
 $('#coach').addEventListener('change', e => { ui.coach = e.target.value; afterFilter(); });
 document.addEventListener('change', e => { if (e.target.id === 'tT' || e.target.id === 'tA') testFields(); if (e.target.id === 'gT') openGroup(e.target.value, $('#gD').value);

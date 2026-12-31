@@ -73,6 +73,13 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
   const own = 205 / 2.2046226218 * Math.sqrt(2 * 9.80665 * 18.1 * .0254), ath = Object.values(bz).filter(x => x && typeof x === 'object');
   ok(Math.abs(bz.mom - own) < .05 && !bz.typed && !bz.board && ath.every(x => x.opt === x.body) && ath.filter(x => !x.opt).every(x => !x.leak), `Momentum ${bz.mom.toFixed(1)} matches ${own.toFixed(1)}; body composition shows for ${ath.filter(x => x.body).length} opted-in athletes only ${JSON.stringify(Object.entries(bz).filter(([, x]) => x?.leak && !x.opt).map(x => x[0]))}`);
 
+  // Coach only panel: closed on open, closes when switching, never on reports or TV. Grades drive groups.
+  await p.evaluate(() => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); pick('eli-navarro'); }); const seesAnkle = () => p.evaluate(() => /ankle/i.test(document.body.innerText)); const shut = await seesAnkle(); await p.click('#privBtn'); const openNow = await seesAnkle();
+  await p.evaluate(() => { pick('marcus-bell'); pick('eli-navarro'); }); const shutAgain = await seesAnkle();
+  const elsewhere = await p.evaluate(() => ROSTER.map(paper).join('') + JSON.stringify(tvSlides()));
+  ok(!shut && openNow && !shutAgain && !/ankle|wrist|ligament|depth jumps/i.test(elsewhere), 'Injury history opens only on tap, closes on switching, and is not on reports or TV');
+  const gr = await p.evaluate(() => [5, 6, 8, 9, 12, 13].map(g => liveGroups({ gradYear: classOf(g), group: ['High School', 'All Girls'] }).join('+'))); ok(gr.join() === 'Youth+All Girls,Middle School+All Girls,Middle School+All Girls,High School+All Girls,High School+All Girls,College+All Girls', 'Groups follow the grade');
+
   // Extras: group sheet, team view, batch reports, gym TV
   p = await open(); await p.click('#toggleTeam'); ok(await p.locator('#team .big-table tbody tr').count() === 8, 'Team view lists all 8');
   await p.click('.chip[data-group="All Girls"]'); ok(await p.locator('#team .big-table tbody tr').count() === 2, 'Team view follows the group filter'); await p.click('.chip[data-group="All"]');

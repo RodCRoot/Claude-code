@@ -47,13 +47,20 @@ HAWKIN = {
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
 TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean"} | {k for k, _ in LIFTS}
 UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
-ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "groups", "coach", "member_since", "phase", "next_test",
+ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "grad_year", "school_teams", "club_teams", "groups", "coach", "member_since", "phase", "next_test",
                "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "notes", "parent_note", "active"]
+INJURY_COLS = ["athlete", "type", "what", "side", "date", "status", "in_training"]      # injuries.csv: type injury or surgery, status active or cleared
+GRADE_GROUPS = [("Youth", 5), ("Middle School", 8), ("High School", 12), ("College", 99)]   # last grade in each. Keep the same as CONFIG.gradeGroups
+SCHOOL_CUTOFF = (8, 1)                              # must be 5 by this date to start kindergarten. Used only to estimate a missing grad_year
 RESULT_COLS = ["athlete_id", "athlete", "date", "test", "value", "weight", "reps", "t10", "t25", "run10", "run25", "start", "timing", "review"]
 # ---------------------------------------------------------------------------------------------------
 
 squash = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 today = lambda: datetime.now(TZ).date()
+school_year = lambda d: d.year + (d.month >= 7)     # the year this school year ends; everyone moves up on July 1
+def grade_group(grad):
+    grade = 12 - (grad - school_year(today()))
+    return grade, next(g for g, last in GRADE_GROUPS if grade <= last)
 plural = lambda n, w: f"{n} {w}{'' if n == 1 else 's'}"
 
 def name_key(s):
@@ -98,7 +105,7 @@ class Sync:
           create table if not exists raw(source text, key text, person text, person_id text, date text, kind text, data text, primary key(source, key));
           create table if not exists meta(k text primary key, v text);""")
         self.review, self.errors, self.counts, self.unmapped, self.metric_labels = [], [], {}, {}, set()
-        self.members = {}
+        self.members, self.guessed = {}, 0
 
     def put(self, source, key, person, person_id, d, kind, data):
         self.db.execute("insert or replace into raw values(?,?,?,?,?,?,?)", (source, "|".join(map(str, key)), person, person_id or "", d, kind, json.dumps(data)))
@@ -269,7 +276,7 @@ class Sync:
             if twins[k] > 1 or k in by_name:
                 self.flag("zenplanner", m["name"], "", "Two people share this name", "Add this one to athletes.csv by hand with a middle initial and the ZenPlanner ID"); continue
             words = m["groups"].lower()
-            groups = ["Middle School" if age < 14 else "High School" if age < 19 else "College"] + (["All Girls"] if "girl" in words else [])
+            groups = ["All Girls"] if "girl" in words else []         # the age group is worked out from the grade every week
             coach = next((c for c in COACHES if m["coach"].lower().startswith(c.lower())), "")
             new.append({"name": m["name"], "zenplanner_id": m["zenplanner_id"], "birth_date": m["birth_date"], "member_since": m["member_since"], "waiver": m["waiver"], "coach": coach,
                         "sport": next((s for s in SPORTS if s.lower() in words), ""), "sex": "F" if "girl" in words else "", "groups": ";".join(groups)})
@@ -370,6 +377,15 @@ class Sync:
                            "group": [g.strip() for g in pick(r, "groups").split(";") if g.strip()], "coach": pick(r, "coach"), "memberSince": day(pick(r, "member_since")), "phase": pick(r, "phase"), "nextTest": day(pick(r, "next_test")),
                            "goals": {k: v for k, v in goals.items() if v is not None}, "membership": {"status": pick(r, "membership").lower(), "waiver": pick(r, "waiver").lower()},
                            "notes": pick(r, "notes"), "parentNote": pick(r, "parent_note"), "tests": {}, "attendance": [], "recovery": [], "body": []}
+            p, grad = people[aid], num(pick(r, "grad_year"))
+            if grad and not today().year - 40 < grad < today().year + 20:
+                self.flag("athletes.csv", name, "", "grad_year does not look right", "Use the high school graduation year, like 2028"); grad = None
+            if not grad and born:
+                grad = b.year + (18 if (b.month, b.day) <= SCHOOL_CUTOFF else 19); p["gradEstimated"] = True; self.guessed += 1
+            if grad:
+                names = [g for g, _ in GRADE_GROUPS]; grade, now = grade_group(int(grad))
+                p["gradYear"] = int(grad); p["group"] = [now] + [g for g in p["group"] if g not in names]
+            p["schoolTeams"], p["clubTeams"] = ([x.strip() for x in pick(r, c).split(";") if x.strip()] for c in ("school_teams", "club_teams"))
             opted = pick(r, "body_opt_in").lower() in ("yes", "y", "true", "1")
             if opted: people[aid]["bodyOptIn"] = True
             else: people[aid]["goals"].pop("weight", None)
@@ -378,6 +394,33 @@ class Sync:
             if pick(r, "zenplanner_id"): ids.setdefault(pick(r, "zenplanner_id"), set()).add(aid)
         self.zen_ids = {next(iter(v)): k for k, v in ids.items() if len(v) == 1}
         return people, keys, ids
+
+    def injuries(self, people, keys):
+        """injuries.csv goes to the coach dashboard only. It is never put in the database, the Hub files or the shared page."""
+        path = self.dir / "injuries.csv"
+        if not path.exists(): return
+        for line, r in read_csv(path):
+            who, hits = pick(r, "athlete"), keys.get(name_key(pick(r, "athlete")), set())
+            if not who: continue
+            if len(hits) != 1:
+                self.flag("injuries.csv", who, "", f"Row {line}: name not matched to one athlete, so it is NOT showing", "Fix the spelling to match athletes.csv"); continue
+            status, kind = pick(r, "status").lower(), pick(r, "type").lower()
+            people[next(iter(hits))].setdefault("history", []).append({"type": kind, "what": pick(r, "what"), "side": pick(r, "side").lower(), "date": day(pick(r, "date")) or "",
+                "status": "cleared" if status in ("cleared", "healed", "done") else "active", "train": pick(r, "in_training")})    # blank or unknown stays active, to be safe
+
+    def group_moves(self, athletes):
+        """Who changed age group lately, so someone can move them in Hawkin."""
+        self.db.execute("create table if not exists age_groups(athlete_id text primary key, grp text, was text, moved text)")
+        rows, names = [], [g for g, _ in GRADE_GROUPS]
+        for a in athletes:
+            now = next((g for g in a["group"] if g in names), None)
+            if not now: continue
+            old = self.db.execute("select grp, was, moved from age_groups where athlete_id=?", (a["id"],)).fetchone() or (now, "", "")
+            row = (now, old[0], today().isoformat()) if old[0] != now else old
+            self.db.execute("insert or replace into age_groups values(?,?,?,?)", (a["id"], *row))
+            recent = row[2] and row[2] >= (today() - timedelta(days=60)).isoformat()
+            rows.append((a["name"], a.get("gradYear", ""), 12 - (a["gradYear"] - school_year(today())) if "gradYear" in a else "", now, row[1] if recent else "", row[2] if recent else ""))
+        return sorted(rows, key=lambda x: (not x[5], names.index(x[3]), x[0]))
 
     def build(self):
         people, keys, ids = self.roster()
@@ -393,6 +436,8 @@ class Sync:
                 n, latest = lost.get(k, (0, "")); lost[k] = (n + 1, max(latest, d))
         for (source, person, why), (n, latest) in sorted(lost.items()):
             self.flag(source, person, latest, f"{why} ({n} rows held back)", "Add to athletes.csv, or add this spelling to the athlete's aliases")
+        if self.guessed: self.flag("athletes.csv", plural(self.guessed, "athlete"), "", "Grade is estimated from the birthday", "Enter grad_year for anyone who was held back, moved up or home schooled")
+        self.injuries(people, keys)
         for aid, a in people.items():
             self.fill(a, rows.get(aid, []))
         for ex, n in sorted(self.unmapped.items(), key=lambda x: -x[1]):
@@ -482,16 +527,25 @@ class Sync:
         table("review.csv", ["source", "who", "date", "problem", "what to do"], self.review)
         keep = (today() - timedelta(days=120)).isoformat()          # the page needs recent days only; the database keeps everything
         slim = [{**a, "attendance": [v for v in a["attendance"] if v["date"] >= keep], "recovery": [v for v in a["recovery"] if v["date"] >= keep]} for a in athletes]
-        blob = json.dumps({"generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "athletes": slim}, indent=1, ensure_ascii=False)
+        moves = self.group_moves(athletes)
+        table("age_groups.csv", ["athlete", "grad_year", "grade", "group_now", "moved_from", "moved_on"], moves)
+        moved = sum(1 for m in moves if m[5])
+        if moved: print(f"{plural(moved, 'athlete')} changed age group in the last 60 days. They are at the top of out/age_groups.csv.")
+        pack = lambda people: json.dumps({"generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "athletes": people}, indent=1, ensure_ascii=False)
+        blob = pack(slim)
         save("athletes.json", blob)
         page, slot = (HERE.parent / "index.html").read_text(encoding="utf-8"), '<script type="application/json" id="synced-data">'
         if page.count(slot) != 1: raise RuntimeError("index.html has no synced-data slot")
         save("dashboard.html", page.replace(slot, slot + blob.replace("<", "\\u003c")))
+        # Same page for the gym TV or a shared tablet, with the coach-only parts taken out of the file itself
+        hide = ("history", "notes", "bodyOptIn")
+        shared = [{**{k: v for k, v in a.items() if k not in hide}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
+        save("dashboard-shared.html", page.replace(slot, slot + pack(shared).replace("<", "\\u003c")))
 
 
 def init(folder):
     root = Path(folder).expanduser(); (root / "inbox").mkdir(parents=True, exist_ok=True); os.chmod(root, 0o700)
-    for name, cols in (("athletes.csv", ROSTER_COLS), ("inbox/tests.csv", RESULT_COLS)):
+    for name, cols in (("athletes.csv", ROSTER_COLS), ("injuries.csv", INJURY_COLS), ("inbox/tests.csv", RESULT_COLS)):
         if not (root / name).exists():
             (root / name).write_text(",".join(cols) + "\n", encoding="utf-8")
     print(f"Ready: {root}\n1. Drop your exports in inbox. A ZenPlanner people export can build the roster for you.\n2. Run this again with --add-members instead of --init\n3. Check athletes.csv and fill in what is missing")

@@ -60,6 +60,10 @@ python3 sync/teamwork_sync.py            # every week
 - Names match on exact name, a listed alias or ZenPlanner ID. The rest wait in `review.csv`. Add an alias and past rows fill in on the next run.
 - Sprints count as electronic gates unless `timing` says `hand`.
 - Weight and lean mass show only for athletes with `yes` under `body_opt_in`. The force plates still record weight for the strength math, and it is stored in the data files, so keep that folder private.
+- **Grades and groups update themselves.** Enter the high school `grad_year` once. Grade and age group move up every July 1 (Youth to 5th, Middle School 6 to 8, High School 9 to 12, then College). Without `grad_year`, the grade is estimated from the birthday and shown as "About". `out/age_groups.csv` lists who to move in Hawkin, newest moves first.
+- **Teams:** `school_teams` and `club_teams`, separated with `;`. `sport` is the main sport and picks the benchmarks.
+- **Injuries and surgeries:** one row each in `injuries.csv`, next to `athletes.csv`. Blank status counts as active. Write only what a coach needs to train the athlete.
+- **Two pages.** `out/dashboard.html` is for coaches. `out/dashboard-shared.html` is for the gym TV or a shared tablet: injuries, coach notes, lean mass and weight goals are removed from the file. Neither page has a password, so do not send either one out.
 - If Hawkin fails, the run says so and keeps the old data.
 - ZenPlanner does not export sex, so fill that column in. Without it, that athlete gets no percentiles. Group comes from age until you change it.
 - Membership status comes from the roster file.

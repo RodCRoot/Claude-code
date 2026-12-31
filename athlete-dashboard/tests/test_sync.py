@@ -102,15 +102,39 @@ class SyncTest(unittest.TestCase):
         c = ["First Name", "Last Name", "Birth Date", "Status", "Medications", "Primary Instructor", "Signup Date", "Signed Documents", "Groups", "Bar Code"]
         by = lambda years: (ts.today() - timedelta(days=int(years * 365.25))).strftime("%m/%d/%Y")
         P = lambda *v: dict(zip(c, v))
-        self.w("people.csv", c, [P("Pat", "Sample", by(17.2), "Member", "secret", "", "01/05/2026", "Waiver", "", "101"), P("Nova", "Madeup", by(13.5), "Member", "secret", "Seth Coach", "02/01/2026", "Waiver", "Soccer; All Girls", "201"),
+        self.w("people.csv", c, [P("Pat", "Sample", by(17.2), "Member", "secret", "", "01/05/2026", "Waiver", "", "101"), P("Nova", "Madeup", by(12.5), "Member", "secret", "Seth Coach", "02/01/2026", "Waiver", "Soccer; All Girls", "201"),
             P("Grown", "Up", by(45), "Member", "", "", "", "", "", "202"), P("Old", "Friend", by(18), "Alumni", "", "", "", "", "", "203"), P("Twin", "Name", by(15), "Member", "", "", "", "", "", "204"), P("Twin", "Name", by(16), "Member", "", "", "", "", "", "205")])
         a = self.run_sync("--no-hawkin"); self.assertEqual(len(a), 3); self.assertTrue(any("--add-members" in x["what to do"] for x in self.reviews()))
         a = self.run_sync("--no-hawkin", "--add-members"); self.assertEqual(set(a), {"pat-sample", "jo-demo", "joan-demo", "nova-madeup"}); n = a["nova-madeup"]
-        self.assertEqual((n["age"], n["sex"], n["sport"], n["coach"], n["group"], n["membership"]["waiver"]), (13, "F", "Soccer", "Seth", ["Middle School", "All Girls"], "signed"))
+        self.assertEqual((n["age"], n["sex"], n["sport"], n["coach"], n["group"], n["membership"]["waiver"]), (12, "F", "Soccer", "Seth", ["Middle School", "All Girls"], "signed"))
         self.assertEqual(a["pat-sample"]["memberSince"], "2026-01-05"); self.assertEqual(a["pat-sample"]["goals"], {"sprint40": 4.6})
         before = (self.d / "athletes.csv").read_text(); self.run_sync("--no-hawkin", "--add-members"); self.assertEqual(before, (self.d / "athletes.csv").read_text())
         for f in self.d.glob("*.csv"): self.assertNotIn("secret", f.read_text())
         self.assertNotIn(b"secret", (self.d / "teamwork.db").read_bytes()); self.assertTrue(any("share this name" in x["problem"] for x in self.reviews()))
+
+    def edit(self, i, **k):
+        rows = list(csv.DictReader(open(self.d / "athletes.csv"))); rows[i].update(k)
+        with open(self.d / "athletes.csv", "w", newline="") as fh: w = csv.DictWriter(fh, list(rows[0])); w.writeheader(); w.writerows(rows)
+
+    def test_grades_and_groups_move_up_alone(self):
+        real = ts.today
+        try:
+            ts.today = lambda: ts.date(2027, 6, 30); self.edit(1, grad_year="2031", school_teams="Softball (JV); Track", club_teams="Softball, Made Up Travel"); self.edit(2, birth_date="2012-09-15", age="")
+            a = self.run_sync("--no-hawkin"); self.assertEqual((a["jo-demo"]["group"], a["jo-demo"]["schoolTeams"], a["jo-demo"]["clubTeams"]), (["Middle School", "All Girls"], ["Softball (JV)", "Track"], ["Softball, Made Up Travel"]))
+            self.assertEqual((a["joan-demo"]["gradYear"], a["joan-demo"]["gradEstimated"]), (2031, True))          # turned 5 after August 1, 2017, so 2012 + 19
+            self.assertEqual(a["pat-sample"]["group"], ["High School"])                    # no birthday or grad year: what was typed stays
+            ts.today = lambda: ts.date(2027, 7, 1); self.assertEqual(self.run_sync("--no-hawkin")["jo-demo"]["group"], ["High School", "All Girls"])
+            top = list(csv.DictReader(open(self.d / "out/age_groups.csv")))[0]; self.assertEqual((top["athlete"], top["grade"], top["moved_from"], top["group_now"]), ("Jo Demo", "9", "Middle School", "High School"))
+            ts.today = lambda: ts.date(2027, 7, 8); self.run_sync("--no-hawkin"); self.assertEqual(list(csv.DictReader(open(self.d / "out/age_groups.csv")))[0]["moved_on"], "2027-07-01")
+        finally: ts.today = real
+
+    def test_injuries_stay_with_coaches(self):
+        self.fill(); self.edit(0, notes="private words")
+        with open(self.d / "injuries.csv", "w", newline="") as fh: w = csv.writer(fh); w.writerow(ts.INJURY_COLS); w.writerows([["Pat Sample", "Surgery", "Zebra repair", "Left", "3/4/2025", "", "Go easy"], ["Nobody Known", "injury", "Zebra", "", "", "", ""]])
+        h = self.run_sync("--no-hawkin")["pat-sample"]["history"]; self.assertEqual(h, [{"type": "surgery", "what": "Zebra repair", "side": "left", "date": "2025-03-04", "status": "active", "train": "Go easy"}])
+        self.assertTrue(any("NOT showing" in x["problem"] for x in self.reviews())); out = self.d / "out"
+        for f in ("dashboard-shared.html", "hub_metrics.csv", "hub_attendance.csv", "age_groups.csv"): self.assertNotIn("Zebra", (out / f).read_text()); self.assertNotIn("private words", (out / f).read_text())
+        self.assertNotIn(b"Zebra", (self.d / "teamwork.db").read_bytes()); self.assertIn("Zebra", (out / "dashboard.html").read_text())
 
     def test_page_is_safe_and_folder_guard(self):
         t = (self.d / "athletes.csv").read_text().replace("Softball", "</script><b>x"); (self.d / "athletes.csv").write_text(t); self.run_sync("--no-hawkin")
