@@ -6,12 +6,13 @@
     python3 teamwork_sync.py --add-members   also add new ZenPlanner members to the roster
 
 What a run does
-  1. Reads every CSV in the inbox (TeamBuildr, ZenPlanner, Hawkin, typed-in results) and, when a key
-     is set, pulls new jumps straight from Hawkin Cloud.
+  1. Reads every CSV in the inbox (TeamBuildr, ZenPlanner, Hawkin, typed-in results, athlete check-ins)
+     and, when a key is set, pulls new jumps straight from Hawkin Cloud.
   2. Stores raw rows in teamwork.db. Running twice never makes duplicates.
   3. Matches names to your roster. Exact name, listed alias or ZenPlanner ID only. Anything else goes
      to review.csv for a person to sort out. Names are never guessed.
-  4. Writes out/dashboard.html (open it), out/athletes.json, and two CSVs for the Teamwork Hub.
+  4. Writes out/dashboard.html (open it), out/athletes.json, two CSVs for the Teamwork Hub,
+     and out/sports.csv (head count per sport, no names).
 
 The data folder holds minors' records. It lives outside this code folder and is never uploaded.
 """
@@ -29,7 +30,9 @@ KG_LB, N_PER_KG = 2.2046226218, 9.80665
 
 # ---- Things you may need to edit ------------------------------------------------------------------
 COACHES = ["Rod", "Seth", "Madde"]
-SPORTS = ["Football", "Volleyball", "Baseball", "Softball", "Basketball", "Soccer", "Track", "Cross Country", "Swimming", "Wrestling", "Tennis", "Golf", "Lacrosse", "Hockey", "Gymnastics", "Cheer", "Dance", "Rowing"]
+# First match in the ZenPlanner groups wins, so the narrow track events sit before Track, and General Fitness is last.
+SPORTS = ["Football", "Volleyball", "Baseball", "Softball", "Basketball", "Soccer", "Cross Country", "Distance", "Throws", "Track", "Swimming", "Wrestling", "Tennis", "Golf", "Lacrosse", "Hockey", "Gymnastics", "Cheer", "Dance", "Rowing",
+          "Figure Skating", "Roller Derby", "HYROX", "General Fitness"]
 MEMBER_AGES = (10, 23)                              # ZenPlanner members outside these ages are not athletes to track
 # Exercise names in TeamBuildr -> dashboard lift. SKIP words keep variations from counting as the main lift.
 LIFTS = [("frontsquat", r"\bfront squat"), ("gobletsquat", r"\bgoblet squat"), ("backsquat", r"\b(back|barbell) squat|^squat$"),
@@ -47,18 +50,41 @@ HAWKIN = {
     "bw_lb": ["Body Weight(lb)"], "bw_kg": ["Body Weight(kg)"], "bw_n": ["System Weight(N)", "Body Weight(N)"],
 }
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
-TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean", "height"} | {k for k, _ in LIFTS}
-UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "height": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
+TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean", "height",
+         "cod505", "proagility", "medball", "calfraise", "hop105", "run3015", "erg2k"} | {k for k, _ in LIFTS}
+UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "height": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%",
+         "cod505": "s", "proagility": "s", "calfraise": "reps", "run3015": "km/h", "erg2k": "s"}      # type erg2k in seconds
 ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "grad_year", "school_teams", "club_teams", "groups", "coach", "member_since", "phase", "next_test",
-               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "pick_test", "pick_target", "pick_by", "pick_why", "notes", "parent_note", "active"]
+               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "checkin_ok", "pick_test", "pick_target", "pick_by", "pick_why", "notes", "parent_note", "active"]
 INJURY_COLS = ["athlete", "type", "what", "side", "date", "status", "in_training"]      # injuries.csv: type injury or surgery, status active or cleared
 GRADE_GROUPS = [("Youth", 5), ("Middle School", 8), ("High School", 12), ("College", 99)]   # last grade in each. Keep the same as CONFIG.gradeGroups
 SCHOOL_CUTOFF = (8, 1)                              # must be 5 by this date to start kindergarten. Used only to estimate a missing grad_year
 RESULT_COLS = ["athlete_id", "athlete", "date", "test", "value", "weight", "reps", "t10", "t25", "run10", "run25", "start", "timing", "review"]
+# Athlete check-ins: key -> (exact question, kind of answer, lowest, highest). The same titles are in make_forms.gs and the dashboard.
+# On every 1 to 5 question, 5 is the good end.
+CHECKINS = {
+    "daily": {
+        "sleep": ("How many hours did you sleep last night?", "number", 0, 16), "quality": ("How well did you sleep?", "scale", 1, 5), "energy": ("How is your energy?", "scale", 1, 5),
+        "soreness": ("How do your muscles feel?", "scale", 1, 5), "mood": ("How is your mood?", "scale", 1, 5), "stress": ("How stressed do you feel?", "scale", 1, 5),
+        "hurt": ("Does anything hurt? Pain, not just sore.", "yesno", 0, 1)},
+    "weekly": {
+        "sleep": ("On a normal night this week, how many hours did you sleep?", "number", 0, 16), "practices": ("How many team practices did you have?", "number", 0, 20),
+        "games": ("How many games, meets, matches or performances?", "number", 0, 20), "hours": ("About how many hours did you train or play in total, counting Teamwork?", "number", 0, 60),
+        "effort": ("How hard was your week?", "scale", 0, 10), "rest": ("How many full rest days did you take?", "number", 0, 7), "fuel": ("Did you eat and drink enough to train well?", "scale", 1, 5),
+        "recover": ("How recovered do you feel now?", "scale", 1, 5), "fun": ("How much did you enjoy your sport?", "scale", 1, 5), "life": ("How were things outside sport, like school, work, home or friends?", "scale", 1, 5),
+        "mood": ("How did you feel overall this week?", "scale", 1, 5), "health": ("Did pain or illness change your training?", "scale", 0, 3),
+        "talk": ("Would you like a coach to check in with you?", "yesno", 0, 1), "note": ("Anything you want your coach to know? (optional)", "text", 0, 300)},
+    "block": {                                      # end of a training block
+        "block": ("Which training block is this? (optional)", "text", 0, 60), "enjoy": ("How much did you enjoy this block?", "scale", 1, 5), "better": ("Is this block making you better?", "scale", 1, 5),
+        "level": ("How hard was the training?", "scale", 0, 2), "loved": ("Which exercises did you love?", "text", 0, 300), "hated": ("Which exercises did you not like?", "text", 0, 300),
+        "helping": ("Which exercises do you feel are helping you most?", "text", 0, 300), "next": ("What would you like more of next block?", "text", 0, 300)}}
+CHOICES = {"health": ["No", "It bothered me, but I did it all", "I cut back", "I missed training"], "level": ["Too easy", "About right", "Too hard"]}      # 0, 1, 2..., when the words come without the number
+CHECKIN_AGE = 13                                    # younger than this needs checkin_ok = yes in athletes.csv
 # ---------------------------------------------------------------------------------------------------
 
 squash = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 today = lambda: datetime.now(TZ).date()
+ASK = {squash(q[0]): (kind, key) for kind, qs in CHECKINS.items() for key, q in qs.items()}
 school_year = lambda d: d.year + (d.month >= 7)     # the year this school year ends; everyone moves up on July 1
 def grade_group(grad):
     grade = 12 - (grad - school_year(today()))
@@ -87,6 +113,39 @@ def day(v):
                 pass
     return None
 
+def stamp(v):
+    """Date and time as sortable text. Just the date when there is no time, which sorts before any time that day."""
+    v = re.sub(r"\s+(GMT\S*|[A-Z]{3,4})$", "", str(v or "").strip())
+    if len(v) > 10:
+        try:
+            t = datetime.fromisoformat(re.sub(r"[Zz]$", "+00:00", v))
+            return (t.astimezone(TZ) if t.tzinfo else t).replace(tzinfo=None).isoformat(timespec="seconds")
+        except ValueError:
+            pass
+        for fmt in (f"{d} {t}" for d in ("%m/%d/%Y", "%Y/%m/%d") for t in ("%H:%M:%S", "%I:%M:%S %p", "%H:%M", "%I:%M %p")):
+            try:
+                return datetime.strptime(v, fmt).isoformat(timespec="seconds")
+            except ValueError:
+                pass
+    return day(v)
+
+def answer(kind, key, v):
+    """One check-in answer as a number, True/False or text. None when it cannot be read or is out of range."""
+    _, what, low, top = CHECKINS[kind][key]
+    if what == "text":
+        return " ".join(re.sub(r"^'(?=[=+@-])", "", v).split())[:top]
+    if what == "yesno":
+        m = re.match(r"(?:(yes|y|true|1)|no|n|false|0)\b", v, re.I)
+        return bool(m[1]) if m else None
+    words = [squash(c) for c in CHOICES.get(key, [])]
+    if squash(v) in words:
+        return words.index(squash(v))
+    m = re.fullmatch(r"'?\s*(\d+\.?\d*|\.\d+)(?!\s*min)\D*", v, re.I)      # "4", "4 - Good", "7.5 hours". Not "7-8", "7:30" or "30 min"
+    n = float(m[1]) if m else -1
+    if not low <= n <= top or (what == "scale" and n != int(n)):
+        return None
+    return int(n) if n == int(n) else n
+
 def pick(row, *names):
     for n in names:
         if row.get(squash(n)) not in (None, ""):
@@ -103,6 +162,7 @@ class Sync:
     def __init__(self, folder):
         self.dir = Path(folder).expanduser().resolve()
         self.db = sqlite3.connect(self.dir / "teamwork.db")
+        self.db.execute("pragma secure_delete=on")                 # removed check-ins are wiped from the file, not just unlisted
         self.db.executescript("""
           create table if not exists raw(source text, key text, person text, person_id text, date text, kind text, data text, primary key(source, key));
           create table if not exists meta(k text primary key, v text);""")
@@ -122,7 +182,9 @@ class Sync:
         for path in sorted((self.dir / "inbox").rglob("*.csv")):
             with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
                 cols = {squash(c) for c in next(csv.reader(fh), [])}
-            reader = (self.typed if {"athlete", "test", "date"} <= cols else
+            reader = (self.checkin_form if {"timestamp", "yourfullname"} <= cols and cols & set(ASK) else
+                      self.checkin_rows if {"athlete", "date", "kind"} <= cols and "test" not in cols else
+                      self.typed if {"athlete", "test", "date"} <= cols else
                       self.hawkin_csv if {"testid", "testtype", "timestamp"} <= cols else
                       self.maxes if {"athlete", "exercise", "max"} <= cols else
                       self.log if {"athlete", "exercise", "reps", "weight"} <= cols else
@@ -176,9 +238,60 @@ class Sync:
             seen[base] = seen.get(base, 0) + 1
             self.put("teambuildr_log", base + (pick(r, "Set") or f"n{seen[base]}",), who, "", d, "lift", {"test": lift, "weight": round(w, 1), "reps": int(reps)})
 
+    # ---- Check-ins. PRIVACY: most of these athletes are minors. Answers go in the private raw table, out/dashboard.html and
+    # out/athletes.json, and nowhere else: not the Hub files, the shared page, the results or athletes tables, review.csv or
+    # the screen. Flags may name the question, never the answer.
+    def checkin(self, path, line, who, pid, at, kind, given):
+        """Keep one filled-in form. Same person, day and kind: the latest one replaces the earlier one whole."""
+        given = {k: v for k, v in given.items() if v}
+        if not (who or pid or given): return
+        if not (who or pid): self.bad_row(path, line, "", "check-in has no name"); return
+        if not at: self.bad_row(path, line, who, "check-in date not readable"); return
+        if at[:10] > today().isoformat(): self.bad_row(path, line, who, "check-in date is in the future"); return
+        if not given: return
+        data = {k: answer(kind, k, v) for k, v in given.items()}
+        lost = [CHECKINS[kind][k][0] for k, v in data.items() if v is None]
+        if lost: self.bad_row(path, line, who, "check-in answer not readable or out of range, left out: " + " / ".join(lost))
+        if any(CHECKINS[kind][k][1] == "text" and len(v) > CHECKINS[kind][k][3] for k, v in given.items()): self.bad_row(path, line, who, "check-in text was too long, so the end is cut off")
+        key = (pid or name_key(who) or who, at[:10], kind)
+        old = self.db.execute("select data from raw where source='checkin' and key=?", ("|".join(key),)).fetchone()
+        if not old or json.loads(old[0])["at"] <= at:
+            self.put("checkin", key, who, pid, at[:10], "checkin", {"at": at, "kind": kind, "answers": {k: v for k, v in data.items() if v is not None}})
+
+    def checkin_form(self, path):
+        """Responses sheet from the Google Forms that make_forms.gs builds. The headings say which form it is."""
+        for line, r in read_csv(path):
+            for kind, qs in CHECKINS.items():
+                missing = [q[0] for q in qs.values() if squash(q[0]) not in r]
+                if len(missing) == len(qs): continue
+                if missing and line == 2: self.flag(path.name, "", "", f"Question missing or reworded in the {kind} form: " + " / ".join(missing), "Put the exact wording back. See CHECKINS.md")
+                self.checkin(path, line, pick(r, "Your full name"), "", stamp(pick(r, "Timestamp")), kind, {k: pick(r, q[0]) for k, q in qs.items()})
+
+    def checkin_rows(self, path):
+        """The dashboard's own check-in download."""
+        for line, r in read_csv(path):
+            who, pid, kind = pick(r, "athlete"), pick(r, "athlete_id"), pick(r, "kind").lower()
+            if kind in CHECKINS: self.checkin(path, line, who, pid, stamp(pick(r, "date")), kind, {k: pick(r, k) for k in CHECKINS[kind]})
+            elif who or pid or kind: self.bad_row(path, line, who, "kind must be daily, weekly or block")
+
+    def checkin_answers(self, path, asked):
+        """TeamBuildr has one row per question, so put each athlete's day back together first."""
+        for (_, d, kind), rows in asked.items():
+            rows.sort(key=lambda x: x[0])                           # by time when there is one, otherwise the file's order stays
+            order = [list(CHECKINS[kind]).index(x[3]) for x in rows]
+            at, line, who = rows[-1][:3]
+            if len(set(order)) < len(order):                        # sent more than once that day: keep only the last set
+                if order != sorted(order): rows = rows[max(i for i in range(1, len(order)) if order[i] <= order[i - 1]):]
+                if len(at) == 10: self.flag(path.name, who, d, "Check-in sent more than once this day, the last one is used", "Fine to ignore")
+            self.checkin(path, line, who, "", at, kind, {x[3]: x[4] for x in rows})
+
     def questions(self, path):
+        asked = {}
         for line, r in read_csv(path):
             who, d, q, v = pick(r, "Athlete"), day(pick(r, "Date")), pick(r, "Question"), num(pick(r, "Response"))
+            if squash(q) in ASK:                                    # one of our check-in questions, so the looser matching below must not see it
+                kind, key = ASK[squash(q)]; at = stamp(pick(r, "Date")) or ""
+                asked.setdefault((name_key(who), at[:10], kind), []).append((at, line, who, key, pick(r, "Response"))); continue
             low = q.lower()
             field = ("weight" if re.search(r"body ?weight|weigh", low) else "soreness" if "sore" in low else "strain" if "strain" in low else
                      "recovery" if re.search(r"recover|readiness", low) else "sleep" if "sleep" in low and re.search(r"hour|hrs|how (long|much)", low) else None)
@@ -194,6 +307,7 @@ class Sync:
             if not 0 <= v <= top or (field == "recovery" and v <= 10 and not (five or ten)):
                 self.bad_row(path, line, who, f"\"{q}\" = {v:g} does not fit the expected scale"); continue
             self.put("teambuildr_checkin", (name_key(who), d, field), who, "", d, "body" if field == "weight" else "recovery", {field: v})
+        self.checkin_answers(path, asked)
 
     def visit(self, who, zid, d, t, session, status):
         if status != "attended" and d >= today().isoformat():       # not over yet, so nobody has missed it
@@ -281,7 +395,7 @@ class Sync:
             groups = ["All Girls"] if "girl" in words else []         # the age group is worked out from the grade every week
             coach = next((c for c in COACHES if m["coach"].lower().startswith(c.lower())), "")
             new.append({"name": m["name"], "zenplanner_id": m["zenplanner_id"], "birth_date": m["birth_date"], "member_since": m["member_since"], "waiver": m["waiver"], "coach": coach,
-                        "sport": next((s for s in SPORTS if s.lower() in words), ""), "sex": "F" if "girl" in words else "", "groups": ";".join(groups)})
+                        "sport": next((s for s in SPORTS if re.search(r"\b" + s.lower(), words)), ""), "sex": "F" if "girl" in words else "", "groups": ";".join(groups)})
         gone = {i: m for i, m in self.members.items() if m["zenplanner_id"] in by_id and m["status"].lower() == "alumni"}
         for i, m in gone.items():
             if (by_id[m["zenplanner_id"]].get("active") or "").lower() not in ("no", "n", "false", "0"):
@@ -399,6 +513,8 @@ class Sync:
             opted = pick(r, "body_opt_in").lower() in ("yes", "y", "true", "1")
             if opted: people[aid]["bodyOptIn"] = True
             else: people[aid]["goals"].pop("weight", None)
+            ok = pick(r, "checkin_ok").lower()                      # anything other than a clear yes counts as no
+            if ok: p["checkinOk"] = ok in ("yes", "y", "true", "1")
             for n in [name, *pick(r, "aliases").split(";")]:
                 if name_key(n): keys.setdefault(name_key(n), set()).add(aid)
             if pick(r, "zenplanner_id"): ids.setdefault(pick(r, "zenplanner_id"), set()).add(aid)
@@ -434,16 +550,21 @@ class Sync:
 
     def build(self):
         people, keys, ids = self.roster()
-        lost, rows = {}, {}
-        for source, person, pid, d, kind, data in self.db.execute("select source, person, person_id, date, kind, data from raw where date <= ? order by date", (today().isoformat(),)):
-            hits = ids.get(pid) or ({pid} & set(people) if source == "typed" else set()) or keys.get(name_key(person), set())
+        lost, rows, barred, ask = {}, {}, [], set()
+        for rid, source, person, pid, d, kind, data in self.db.execute("select rowid, source, person, person_id, date, kind, data from raw where date <= ? order by date, rowid", (today().isoformat(),)):
+            hits = ids.get(pid) or ({pid} & set(people) if source in ("typed", "checkin") else set()) or keys.get(name_key(person), set())
             aid = next(iter(hits)) if len(hits) == 1 else None
             if aid and source == "zenplanner" and pid and self.zen_ids.get(aid, pid) != pid:
                 aid = None                                          # same name, different ZenPlanner person
-            if aid: rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
+            if aid and kind == "checkin" and not people[aid].get("checkinOk", people[aid]["age"] >= CHECKIN_AGE):
+                barred.append((rid,))                               # no parent OK, or someone said no: not shown and not kept
+                if "checkinOk" not in people[aid]: ask.add(people[aid]["name"])
+            elif aid: rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
             else:
                 k = (source, person, "Name matches more than one athlete" if len(hits) > 1 else "Name or ID not matched to the roster")
                 n, latest = lost.get(k, (0, "")); lost[k] = (n + 1, max(latest, d))
+        self.db.executemany("delete from raw where rowid=?", barred)
+        for name in sorted(ask): self.flag("checkin", name, "", "Parent OK needed", "Ask a parent, then enter yes or no under checkin_ok in athletes.csv")
         for (source, person, why), (n, latest) in sorted(lost.items()):
             self.flag(source, person, latest, f"{why} ({n} rows held back)", "Add to athletes.csv, or add this spelling to the athlete's aliases")
         if self.guessed: self.flag("athletes.csv", plural(self.guessed, "athlete"), "", "Grade is estimated from the birthday", "Enter grad_year for anyone who was held back, moved up or home schooled")
@@ -459,7 +580,7 @@ class Sync:
         return list(people.values())
 
     def fill(self, a, rows):
-        tests, lifts, jumps, visits, rec, body, calls, every = {}, {}, {}, {}, {}, {}, {}, {}
+        tests, lifts, jumps, visits, rec, body, calls, every, checks = {}, {}, {}, {}, {}, {}, {}, {}, {}
         for source, d, kind, v in rows:
             if kind == "jump":
                 every.setdefault(d, []).append(v)
@@ -468,6 +589,8 @@ class Sync:
                 rank = ["excused", "missed", "makeup", "attended"]
                 if d not in visits or rank.index(v["status"]) > rank.index(visits[d]): visits[d] = v["status"]
             elif kind == "recovery": rec.setdefault(d, {}).update(v)
+            elif kind == "checkin":                                 # one per day and kind, even when sent under two spellings of the name
+                if v["at"] >= checks.get((d, v["kind"]), v)["at"]: checks[(d, v["kind"])] = v
             elif kind == "body": body.setdefault(d, {}).update(v)
             else:
                 v = dict(v); test = v.pop("test"); review = v.pop("review", None)
@@ -502,6 +625,7 @@ class Sync:
             if out: a["tests"][test] = out
         a["attendance"] = [{"date": d, "status": s} for d, s in sorted(visits.items())]
         a["recovery"] = [{"date": d, **{k: v.get(k) for k in ("sleep", "recovery", "soreness", "strain")}} for d, v in sorted(rec.items())]
+        a["checkins"] = [{"date": d, "kind": k, **v["answers"]} for (d, k), v in sorted(checks.items()) if v["answers"]]
         lean = a.get("bodyOptIn")                                    # lean mass leaves the database only with an opt-in
         if not lean and any(v.get("lean") for v in body.values()): self.flag("athletes.csv", a["name"], "", "Lean mass is on file but body_opt_in is not yes, so it is left out", "Ask the athlete and a parent, then enter yes")
         a["body"] = [{"date": d, "weight": v.get("weight"), "lean": v.get("lean") if lean else None} for d, v in sorted(body.items()) if v.get("weight") or lean]
@@ -520,9 +644,10 @@ class Sync:
           create table athletes(id text primary key, name text, age int, sex text, sport text, coach text, groups text);
           create table results(athlete_id text, date text, metric text, value real, unit text, detail text);
           create table attendance(athlete_id text, date text, status text);""")
-        hub, visits = [], []
+        hub, visits, sports = [], [], {}                            # a["checkins"] is left out of every table and Hub file on purpose
         for a in athletes:
             self.db.execute("insert into athletes values(?,?,?,?,?,?,?)", (a["id"], a["name"], a["age"], a["sex"], a["sport"], a["coach"], ";".join(a["group"])))
+            sports[a["sport"]] = sports.get(a["sport"], 0) + 1
             facts = []
             for test, rows in a["tests"].items():
                 for r in rows:
@@ -538,9 +663,10 @@ class Sync:
             visits += [(a["name"], self.zen_ids.get(a["id"], ""), v["date"], "", "", {"attended": "Attended", "makeup": "Attended", "missed": "No Show", "excused": "Canceled"}[v["status"]]) for v in a["attendance"]]
         table("hub_metrics.csv", ["record_id", "athlete_id", "athlete_name", "metric", "value", "unit", "recorded_at"], hub)
         table("hub_attendance.csv", ["Name", "Member ID", "Date", "Time", "Class", "Status"], visits)
+        table("sports.csv", ["sport", "athletes"], sorted(sports.items(), key=lambda x: (-x[1], x[0])))
         table("review.csv", ["source", "who", "date", "problem", "what to do"], self.review)
         keep = (today() - timedelta(days=120)).isoformat()          # the page needs recent days only; the database keeps everything
-        slim = [{**a, "attendance": [v for v in a["attendance"] if v["date"] >= keep], "recovery": [v for v in a["recovery"] if v["date"] >= keep]} for a in athletes]
+        slim = [{**a, "attendance": [v for v in a["attendance"] if v["date"] >= keep], "recovery": [v for v in a["recovery"] if v["date"] >= keep], "checkins": [v for v in a["checkins"] if v["date"] >= keep]} for a in athletes]
         moves = self.group_moves(athletes)
         table("age_groups.csv", ["athlete", "grad_year", "grade", "group_now", "moved_from", "moved_on"], moves)
         moved = sum(1 for m in moves if m[5])
@@ -552,7 +678,7 @@ class Sync:
         if page.count(slot) != 1: raise RuntimeError("index.html has no synced-data slot")
         save("dashboard.html", page.replace(slot, slot + blob.replace("<", "\\u003c")))
         # Same page for the gym TV or a shared tablet, with the coach-only parts taken out of the file itself
-        hide = ("history", "notes", "bodyOptIn", "jumpDays")
+        hide = ("history", "notes", "bodyOptIn", "jumpDays", "checkins", "checkinOk")
         shared = [{**{k: v for k, v in a.items() if k not in hide}, "tests": {k: v for k, v in a["tests"].items() if k != "height"}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
         save("dashboard-shared.html", page.replace(slot, slot + pack(shared).replace("<", "\\u003c")))
 

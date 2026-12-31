@@ -1,5 +1,5 @@
 """python3 -m unittest discover -s athlete-dashboard/tests     All people here are made up."""
-import csv, json, os, sqlite3, sys, tempfile, threading, unittest
+import contextlib, csv, io, json, os, re, sqlite3, sys, tempfile, threading, unittest
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -163,6 +163,92 @@ class SyncTest(unittest.TestCase):
         self.assertAlmostEqual(next(x["value"] for x in a["tests"]["vertical"] if x["date"] == iso(3)), .44 / .0254, 1)       # tests keep the best jump, the jump check uses the average
         rows = lambda f: (self.d / "out" / f).read_text().count('"brakeVel": 1.45') + (self.d / "out" / f).read_text().count('"brakeVel":1.45')
         self.assertEqual((rows("dashboard.html") > 0, rows("dashboard-shared.html")), (True, 0))                             # coaches only
+
+    # ---- check-ins
+    def form(self, name, kind, rows):
+        """A Google Form responses file. Each row: (timestamp, name, {key: answer})."""
+        qs = ts.CHECKINS[kind]; cols = ["Timestamp", "Your full name", *(q[0] for q in qs.values())]
+        self.w(name, cols, [{"Timestamp": t, "Your full name": who, **{qs[k][0]: v for k, v in a.items()}} for t, who, a in rows])
+    def build(self, name, rows): self.w(name, "Athlete,Email,Date,Questionnaire,Question,Response".split(","), [dict(Athlete=who, Date=d, Question=q, Response=v) for who, d, q, v in rows])
+    def gform(self, n, clock="15:04:05"): return f"{D(n).month}/{D(n).day}/{D(n).year} {clock}"          # 9/5/2026 15:04:05, no leading zeros
+    DAILY = dict(sleep="7.5 hours", quality="4", energy="4 - Good", soreness="2", mood="5", stress="3", hurt="No")
+    WEEKLY = dict(sleep="8", practices="3", games="1", hours="9.5", effort="0", rest="2", fuel="4", recover="3", fun="5", life="4", mood="4", health="I cut back", talk="Yes", note="Zebra words")
+    BLOCK = dict(block="Fall 1", enjoy="4", better="5", level="About right", loved="Zebra squats", hated="Zebra runs", helping="Sleds", next="More jumps")
+
+    def test_checkins_from_all_three_sources(self):
+        self.form("d.csv", "daily", [(self.gform(2), "pat sample", self.DAILY)]); self.form("w.csv", "weekly", [(iso(3) + "T20:00:00", "Patrick Sample", self.WEEKLY)]); self.form("b.csv", "block", [(self.gform(4), "Pat Sample", self.BLOCK)])
+        self.w("tablet.csv", ["athlete_id", "athlete", "date", "kind", "sleep", "mood", "hurt", "talk", "note", "level", "next"], [dict(athlete_id="jo-demo", athlete="Jo Demo", date=iso(1), kind="daily", sleep="8", mood="4", hurt="yes"),
+            dict(athlete_id="jo-demo", athlete="Jo Demo", date=iso(1), kind="weekly", mood="3", talk="no", note="'-ok"), dict(athlete_id="jo-demo", athlete="Jo Demo", date=iso(1), kind="block", level="0", next="Sleds")])
+        q = ts.CHECKINS; self.build("tb.csv", [("Joan Demo", us(1), q["daily"]["sleep"][0].upper(), "7.5 hours"), ("Joan Demo", us(1), q["daily"]["soreness"][0], "4 - Good"), ("Joan Demo", us(1), q["weekly"]["recover"][0], "3"),
+            ("Joan Demo", us(1), q["weekly"]["health"][0], "1 It bothered me, but I did it all"), ("Joan Demo", us(1), q["block"]["level"][0], "2 - Too hard"), ("Joan Demo", us(1), "How many hours did you sleep?", "6")])
+        a = self.run_sync("--no-hawkin"); self.assertEqual(a, self.run_sync("--no-hawkin"))
+        self.assertEqual(a["pat-sample"]["checkins"], [dict(date=iso(4), kind="block", block="Fall 1", enjoy=4, better=5, level=1, loved="Zebra squats", hated="Zebra runs", helping="Sleds", next="More jumps"),
+            dict(date=iso(3), kind="weekly", sleep=8, practices=3, games=1, hours=9.5, effort=0, rest=2, fuel=4, recover=3, fun=5, life=4, mood=4, health=2, talk=True, note="Zebra words"),
+            dict(date=iso(2), kind="daily", sleep=7.5, quality=4, energy=4, soreness=2, mood=5, stress=3, hurt=False)])
+        self.assertEqual(a["jo-demo"]["checkins"], [dict(date=iso(1), kind="block", level=0, next="Sleds"), dict(date=iso(1), kind="daily", sleep=8, mood=4, hurt=True), dict(date=iso(1), kind="weekly", mood=3, talk=False, note="-ok")])
+        self.assertEqual(a["joan-demo"]["checkins"], [dict(date=iso(1), kind="block", level=2), dict(date=iso(1), kind="daily", sleep=7.5, soreness=4), dict(date=iso(1), kind="weekly", recover=3, health=1)])
+        self.assertEqual(a["joan-demo"]["recovery"], [{"date": iso(1), "sleep": 6, "recovery": None, "soreness": None, "strain": None}])      # only the other wording lands here
+        self.assertEqual(a["pat-sample"]["recovery"], []); self.assertFalse([x for x in self.reviews() if "check-in" in x["problem"]])
+
+    def test_latest_checkin_wins_whole(self):
+        self.form("a.csv", "daily", [(self.gform(2, "16:00:00"), "Pat Sample", dict(sleep="9", mood="2")), (self.gform(2, "9:30:00"), "Pat Sample", self.DAILY)])             # later row, earlier time
+        self.form("z.csv", "daily", [(self.gform(2, "8:00:00 AM"), "Patrick Sample", self.DAILY)]); self.build("tb.csv", [("Joan Demo", us(1), ts.CHECKINS["weekly"][k][0], v) for k, v in
+            [("sleep", "8"), ("mood", "1"), ("note", "stale"), ("sleep", "7"), ("mood", "4")]])
+        self.w("jo.csv", ["athlete_id", "athlete", "date", "kind", "sleep", "mood"], [dict(athlete="Jo Demo", date=iso(1), kind="daily", sleep=8, mood=1), dict(athlete_id="jo-demo", athlete="Jo Demo", date=iso(1), kind="daily", sleep=6)])
+        for _ in range(2):
+            a = self.run_sync("--no-hawkin"); self.assertEqual(a["pat-sample"]["checkins"], [dict(date=iso(2), kind="daily", sleep=9, mood=2)])
+            self.assertEqual(a["joan-demo"]["checkins"], [dict(date=iso(1), kind="weekly", sleep=7, mood=4)]); self.assertEqual(a["jo-demo"]["checkins"], [dict(date=iso(1), kind="daily", sleep=6)])
+
+    def test_bad_checkin_answers_are_dropped_and_flagged_quietly(self):
+        self.form("w.csv", "weekly", [(self.gform(2), "Pat Sample", {**self.WEEKLY, "mood": "Zebra", "sleep": "17", "effort": "3.5", "talk": "maybe"}), (self.gform(-2), "Pat Sample", self.WEEKLY), (self.gform(2), "Pat Sampel", self.WEEKLY),
+            ("soon", "Jo Demo", self.WEEKLY), (self.gform(2), "", self.WEEKLY), ("", "", {})])
+        self.form("b.csv", "block", [(self.gform(2), "Pat Sample", {**self.BLOCK, "level": "3", "loved": "Zebra " * 90})])
+        b, w = self.run_sync("--no-hawkin")["pat-sample"]["checkins"]; self.assertEqual((set(ts.CHECKINS["weekly"]) - set(w), w["fun"]), ({"mood", "sleep", "effort", "talk"}, 5)); self.assertEqual((len(b["loved"]) <= 300, "level" in b), (True, False))
+        text = (self.d / "out/review.csv").read_text(); self.assertNotIn("Zebra", text); self.assertNotIn("maybe", text)
+        for words in ("out of range", "in the future", "not matched", "date not readable", "no name", "too long"): self.assertIn(words, text)
+        for kind, key, v in [("daily", "sleep", x) for x in ("7-8", "7:30", "-3", "30 min", "lots")] + [("daily", "mood", x) for x in ("0", "6", "45")] + [("weekly", "health", "4"), ("daily", "hurt", "Not sure")]: self.assertIsNone(ts.answer(kind, key, v), v)
+        cols = ["Timestamp", "Your full name", ts.CHECKINS["daily"]["sleep"][0]]; self.w("odd.csv", cols, [dict(zip(cols, [self.gform(1), "Jo Demo", "8"]))])
+        self.assertEqual(self.run_sync("--no-hawkin")["jo-demo"]["checkins"], [dict(date=iso(1), kind="daily", sleep=8)]); self.assertTrue(any("missing or reworded" in x["problem"] for x in self.reviews()))
+
+    def test_checkin_times(self):
+        for v, want in [("9/5/2026 15:04:05", "2026-09-05T15:04:05"), ("2026/09/05 3:04:05 PM EST", "2026-09-05T15:04:05"), ("2026-09-05 15:04:05", "2026-09-05T15:04:05"), ("9/5/2026", "2026-09-05"), ("2026-09-05", "2026-09-05"), ("soon", None), ("", None)]: self.assertEqual(ts.stamp(v), want)
+        if ts.TZ: self.assertEqual(ts.stamp("2026-09-05T02:00:00Z"), "2026-09-04T22:00:00")
+
+    def test_checkins_stay_private(self):
+        self.form("w.csv", "weekly", [(self.gform(2), "Pat Sample", self.WEEKLY)]); self.form("b.csv", "block", [(self.gform(2), "Pat Sample", self.BLOCK)]); self.edit(0, checkin_ok="yes"); said = io.StringIO()
+        with contextlib.redirect_stdout(said): a = self.run_sync("--no-hawkin")
+        self.assertIs(a["pat-sample"]["checkinOk"], True); self.assertNotIn("checkinOk", a["jo-demo"]); self.assertNotIn("Zebra", said.getvalue())
+        for f in (self.d / "out").iterdir():
+            coach = f.name in ("dashboard.html", "athletes.json"); self.assertEqual("Zebra" in f.read_text(), coach, f.name)
+            if not coach: self.assertNotIn('"checkins": [', f.read_text()); self.assertNotIn('"checkinOk": ', f.read_text())
+        self.assertNotIn("sleep", (self.d / "out/hub_metrics.csv").read_text()); db = sqlite3.connect(self.d / "teamwork.db")
+        for (t,) in db.execute("select name from sqlite_master where type='table'").fetchall(): self.assertEqual("Zebra" in str(db.execute(f"select * from {t}").fetchall()), t == "raw", t)
+        self.assertEqual(db.execute("select count(*) from results").fetchone()[0], 0); db.close()
+
+    def test_parent_ok_for_checkins(self):
+        young = dict(birth_date=(ts.today() - timedelta(days=int(12.5 * 365.25))).isoformat(), age=""); self.edit(1, **young); self.edit(0, checkin_ok="no"); f = self.d / "inbox/w.csv"
+        self.form("w.csv", "weekly", [(self.gform(2), who, self.WEEKLY) for who in ("Pat Sample", "Jo Demo", "Joan Demo")]); a = self.run_sync("--no-hawkin")
+        self.assertEqual([len(a[k]["checkins"]) for k in ("pat-sample", "jo-demo", "joan-demo")], [0, 0, 1]); self.assertIs(a["pat-sample"]["checkinOk"], False)
+        self.assertEqual([(x["who"], x["date"]) for x in self.reviews() if x["problem"] == "Parent OK needed"], [("Jo Demo", "")])
+        self.assertEqual(sqlite3.connect(self.d / "teamwork.db").execute("select count(*) from raw").fetchone()[0], 1)                  # not kept in the database either
+        self.edit(1, checkin_ok="Yes"); self.assertEqual(len(self.run_sync("--no-hawkin")["jo-demo"]["checkins"]), 1)
+        self.edit(1, checkin_ok="no"); f.unlink(); self.assertEqual(self.run_sync("--no-hawkin")["jo-demo"]["checkins"], []); self.assertEqual((self.d / "teamwork.db").read_bytes().count(b"Zebra words"), 1)      # only Joan's is left in the file
+
+    def test_new_tests_sports_and_head_count(self):
+        new = ["cod505", "proagility", "medball", "calfraise", "hop105", "run3015", "erg2k"]; self.w("tests.csv", ts.RESULT_COLS, [dict(athlete="Pat Sample", date=iso(2), test=t, value=20) for t in new])
+        self.assertEqual(set(self.run_sync("--no-hawkin")["pat-sample"]["tests"]), set(new)); c = ["First Name", "Last Name", "Birth Date", "Status", "Groups", "Bar Code"]
+        groups = {"Cross Country; Track": "Cross Country", "Track and Field": "Track", "Track - Throws": "Throws", "Figure Skating": "Figure Skating", "Roller Derby": "Roller Derby", "Hyrox": "HYROX", "General Fitness, Dance": "Dance", "Attendance": "Not set", "Track": "Track"}
+        self.w("people.csv", c, [dict(zip(c, ["Made", f"Up{chr(97 + i)}", "2011-01-01" if ts.today().year < 2033 else iso(5000), "Member", g, str(500 + i)])) for i, g in enumerate(groups)])
+        a = self.run_sync("--no-hawkin", "--add-members"); self.assertEqual([a[f"made-up{chr(97 + i)}"]["sport"] for i in range(len(groups))], list(groups.values()))
+        rows = list(csv.reader(open(self.d / "out/sports.csv"))); self.assertEqual(rows[:2], [["sport", "athletes"], ["Track", "2"]]); self.assertEqual(sum(int(n) for _, n in rows[1:]), 12); self.assertNotIn("Up", str(rows))
+
+    def test_forms_script_matches_the_sync(self):
+        text = (ts.HERE / "make_forms.gs").read_text(); part = lambda k: re.search(rf"var {k.upper()} = \[(.*?)\n\];", text, re.S)[1]
+        for kind, qs in ts.CHECKINS.items():
+            asked = re.findall(r"^  \['([^']+)', '(\w+)', (.*)\],?$", part(kind), re.M); self.assertEqual([x[0] for x in asked], [q[0] for q in qs.values()])
+            for (key, (_, what, low, top)), (_, shape, rest) in zip(qs.items(), asked):
+                if shape == "choice": self.assertEqual([ts.answer(kind, key, c) for c in re.findall(r"'([^']+)'", rest)], [False, True] if what == "yesno" else list(range(top + 1)))
+                else: self.assertEqual((shape, rest.split(", ")[:2 if what != "text" else 1]), (what, [str(low), str(top)] if what != "text" else [str(top)]))
 
 
 if __name__ == "__main__": unittest.main()

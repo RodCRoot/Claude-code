@@ -100,6 +100,9 @@ const ATHLETES = [
       trapbar:    [{ date: ago(65), weight: 185, reps: 5 }, { date: ago(7), weight: 215, reps: 5 }],
     },
     attendance: trainDays([1, 3], 12, { missed: [9], makeups: [25] }),
+    checkins: [...[[4, 4, 3, 4, 3], [4, 3, 3, 4, 4], [3, 4, 3, 4, 3], [4, 4, 4, 5, 4], [4, 4, 3, 4, 3], [4, 3, 4, 4, 4], [5, 4, 4, 4, 4], [4, 4, 4, 5, 4]].map(([quality, energy, soreness, mood, stress], i) => ({ date: ago(17 - 2 * i), kind: 'daily', quality, energy, soreness, mood, stress, hurt: false })),
+      { date: ago(4), kind: 'weekly', sleep: 8, practices: 4, games: 2, hours: 11, effort: 7, rest: 1, fuel: 4, recover: 3, fun: 5, life: 4, mood: 4, health: 0, talk: false, note: 'Two finals next week.' },
+      { date: ago(6), kind: 'block', block: 'Fall strength', enjoy: 4, better: 5, level: 1, loved: 'Trap bar jumps, sled push', hated: 'Split squats, planks', helping: 'Trap bar jumps, split squats', next: 'More jumping' }],
     recovery: nights([[7.2, 61, 4, 10.1], [7.5, 63, 4, 12.6], [7.0, 58, 5, 8.4], [7.8, 67, 3, 13.1], [7.1, 60, 4, 9.6], [7.9, 69, 3, 11.8], [7.6, 66, 3, null]]),
     jumpDays: jumpDays([[30,12.7,.91,11.2,186,1.28],[23,12.8,.92,11.4,184,1.3],[16,13.0,.90,11.3,188,1.29],[9,13.1,.90,11.1,189,1.31]]),
     goalCard: { test: 'vertical', target: 14.5, by: ago(-60), set: ago(70), why: 'Hit over the block.' },
@@ -549,10 +552,10 @@ th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--
 
 .btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#0a0d0b}
 
-.priv{margin-top:1.1rem}.btn.now{border-color:var(--volt)}
+.priv{margin-top:1.1rem;min-width:0}.btn.now{border-color:var(--volt)}
 .privbox{margin-top:.9rem;background:var(--panel2);border:1px solid var(--line2);border-radius:.9rem;padding:1rem 1.1rem}
 .privbox h3{font:600 1.05rem var(--txt);margin:.2rem 0 .3rem}.privbox ul{list-style:none;margin:0 0 1rem;padding:0}.privbox li{border-top:1px solid var(--line2);padding:.65rem 0}
-.privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem}.privbox .do{color:var(--ink)}.privbox .jc{margin:.5rem 0}.privbox .jc th{white-space:normal}.privbox .jc :is(th,td)+:is(th,td){padding-left:.5rem}@media(max-width:359px){.privbox .jc :is(th,td){font-size:.8rem}.privbox .jc :is(th,td)+:is(th,td){padding-left:.25rem}.privbox .jc .st{gap:.25rem}}
+.privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem;overflow-wrap:anywhere}.privbox .do{color:var(--ink)}.privbox .jc{margin:.5rem 0}.privbox .jc th{white-space:normal}.privbox .jc :is(th,td)+:is(th,td){padding-left:.5rem}@media(max-width:359px){.privbox .jc :is(th,td){font-size:.8rem}.privbox .jc :is(th,td)+:is(th,td){padding-left:.25rem}.privbox .jc .st{gap:.25rem}}
 
 .jc{width:100%;border-collapse:collapse;margin:1rem 0 .4rem;font-size:1rem}.jc th,.jc td{text-align:right;padding:.5rem .2rem;border-top:1px solid var(--line2);font-variant-numeric:tabular-nums}.jc th:first-child{text-align:left;font-weight:500}.jc thead th{border:0;color:var(--ink2);font-weight:500;font-size:.9rem}.jc small{color:var(--ink2)}.jc th:first-child small{display:block}.jc .st{justify-content:flex-end;white-space:nowrap}@media(max-width:420px){.jc th,.jc td{padding:.45rem .1rem;font-size:.95rem}}
 .jc .good{color:var(--volt)}.start th:first-child{white-space:normal}.due{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:0 1.5rem}.startrow{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem}.startrow div{display:grid}.startrow span{font-size:.85em}
@@ -618,6 +621,17 @@ dialog::backdrop{background:rgba(3,5,4,.78)}
 dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
 .field{display:grid;gap:.3rem;margin-top:.9rem}.field label,.field legend{color:var(--ink2);font-size:.95rem}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+/* check-ins */
+.ckkind{display:flex;flex-wrap:wrap;gap:.5rem;margin:.9rem 0 .2rem}.ckkind .btn[aria-pressed=true]{background:var(--volt);color:var(--bg);border-color:var(--volt)}
+.ck{border:0;padding:0;margin:1.15rem 0 0;min-width:0}.ck legend,.ck>label{display:block;color:var(--ink);font-size:1.05rem;font-weight:600;padding:0;margin-bottom:.45rem}
+.ck .o{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.4rem}.ck .o.e{grid-template-columns:repeat(auto-fit,minmax(2.7rem,1fr))}.ck .o.w{grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr))}
+.ck .o label{position:relative;display:block}.ck .o input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.ck .o span{display:flex;align-items:center;justify-content:center;text-align:center;min-height:3rem;padding:.3rem .5rem;border:1px solid var(--line2);border-radius:.7rem;font-weight:600}
+.ck .o input:checked+span{background:var(--volt);color:var(--bg);border-color:var(--volt)}.ck .o input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
+.ck .ends{display:flex;justify-content:space-between;color:var(--ink2);font-size:.9rem;margin-top:.25rem}.ck input[type=number]{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line2);border-radius:.7rem;padding:.6rem;min-height:3rem}.ck textarea{width:100%;min-height:3.6rem;resize:vertical;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line2);border-radius:.7rem;padding:.6rem}
+#feedback li,#testDlg .verdict{overflow-wrap:anywhere}
+.cklist{display:grid;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr));gap:.5rem;margin-top:1rem}.cklist .btn{justify-content:space-between;text-align:left;display:flex;gap:.5rem;min-height:3.2rem;align-items:center}.cklist small{color:var(--ink2);font-weight:400}
+.cktab{border-collapse:collapse;font-size:.95rem;margin:.4rem 0 .8rem}.cktab th,.cktab td{padding:.3rem .55rem;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}.cktab th:first-child,.cktab td:first-child{text-align:left;padding-left:0}.cktab th{color:var(--ink2);font-weight:500}
 .dlgacts{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.25rem}
 .verdict{margin-top:1rem;padding:.9rem 1rem;border-radius:.8rem;border:1px solid var(--line2);background:var(--panel2)}
 .verdict.stop{border-color:var(--warn)}.verdict.fine{border-color:var(--ok)}
@@ -663,6 +677,7 @@ dialog h2{font:700 1.9rem/1 var(--num);margin-bottom:.3rem}
     <div class="brand"><h1>Teamwork Athlete Dashboard</h1><p id="today"></p></div>
     <div class="actions">
       <button class="btn go" id="openTest">Testing day</button>
+      <button class="btn" id="openCheck">Check-in</button>
       <button class="btn" id="toggleTeam" aria-pressed="false">Team view</button>
       <button class="btn" id="openReport">Parent report</button>
       <button class="btn" id="openTv">Gym TV</button>
@@ -724,7 +739,8 @@ const LEVEL = { ms: 'middle school', hs: 'high school', college: 'college' };
      tw.results  results typed in on testing day
      tw.review   "accept" or "discard" decisions on held results
      tw.roster   a roster file loaded with the Data button
-     tw.bodyChecks  sore and pain marks from the body check, one per athlete per day */
+     tw.bodyChecks  sore and pain marks from the body check, one per athlete per day
+     tw.checkins    daily, weekly and end of block answers. tw.checkinOk, tw.checkinSeen and tw.blockReplies go with them */
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('tw.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('tw.' + k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -899,7 +915,7 @@ function attendance(a) {
 
 /* ============================ recovery ============================ */
 function recovery(a) {
-  const rows = a.recovery.filter(r => daysAgo(r.date) >= 0 && daysAgo(r.date) < 28), last = rows.at(-1);
+  const rows = withSleep(a).filter(r => daysAgo(r.date) >= 0 && daysAgo(r.date) < 28), last = rows.at(-1);
   if (!last) return null;
   const n = CONFIG.recoveryDownDays, before = rows.slice(0, -1);
   const avgSleep = mean(before.map(r => r.sleep).filter(isN));
@@ -995,6 +1011,7 @@ function flags(a) {
     add('warn', 'jumpcheck', jc.state === 'low' ? `Jump is ${f(-jc.m.height.pct)}% under normal (${nice(jc.last.date)})${jc.how.length ? `, and ${listOf(jc.how)}` : ''}.` : jc.state === 'run' ? `Three jump days in a row off normal on ${listOf(jc.run.map(k => RUN_WORDS[k]))}.` : `Jump height looks normal, but the jump changed: ${listOf(jc.how)} (${nice(jc.last.date)}).`, (jc.soft ? 'The dip was slow, so check effort first. ' : '') + (jc.away >= CONFIG.jumpCheck.awayDays ? `First jump day in ${jc.away} days, so this may be time off, not tiredness. Ease back in and jump again next session.` : 'Ask about sleep, soreness and games. Retest three jumps. If it holds, cut jumps and sprints today.' + (jc.sparse ? ' They jump once a week or less, so trust how they feel over the numbers.' : '')));
   const bc = bodyNotes(a);                               // never name the body part here: other people can see this screen
   if (bc?.now) add('warn', 'bodycheck', `${bc.pain ? 'Marked pain' : 'The same spot keeps coming up'} on the body check (${nice(bc.last.date)}). Open Coach only.`, 'Ask about it before warm-up. If it changes how they move or does not settle, talk with a parent.');
+  if (ckNotes(a).now.length) add('warn', 'checkin', 'A check-in needs a look. Open Coach only.', 'Talk one on one, away from the group.');
   const r = recovery(a);
   if (r && (r.sleepDown || r.recDown))
     add('warn', 'recovery', `${r.sleepDown && r.recDown ? 'Sleep and recovery are' : r.sleepDown ? 'Sleep is' : 'Recovery is'} down ${CONFIG.recoveryDownDays} days in a row. Last night: ${f(r.last.sleep, 1)} h, recovery ${f(r.last.recovery)}%.`, 'Keep technique, cut volume today, and talk about bedtime.');
@@ -1158,7 +1175,7 @@ function attendanceCard(a) {
 
 function recoveryCard(a) {
   const r = recovery(a);
-  if (!r) return card('Recovery', 'No recovery data yet.', 'A morning check-in in TeamBuildr is enough to start.');
+  if (!r) return card('Recovery', 'No recovery data yet.', 'Use the Check-in button. It takes about 30 seconds.');
   const d = isN(r.avgSleep) && isN(r.last.sleep) ? r.last.sleep - r.avgSleep : null;
   const say = r.sleepDown || r.recDown ? `${r.sleepDown && r.recDown ? 'Sleep and recovery have' : r.sleepDown ? 'Sleep has' : 'Recovery has'} been down three days. Go lighter today.` : d === null ? (isN(r.last.recovery) ? `Recovery is at ${f(r.last.recovery)}%.` : isN(r.last.sleep) ? `You slept ${f(r.last.sleep, 1)} hours. A few more check-ins and we can compare.` : 'Check-in is logged. Add sleep to see more.') : d >= 0.25 ? 'You slept better than usual. Good day to push.' : d <= -0.5 ? 'Short night. Move well today and get to bed early.' : 'You are recovering well. Train as planned.';
   const more = d === null ? '' : `${f(r.last.sleep, 1)} hours ${r.fresh ? 'last night' : 'on ' + nice(r.last.date)}, ${Math.abs(d) < 0.05 ? 'right at your average' : `${f(Math.abs(d), 1)} ${d > 0 ? 'over' : 'under'} your ${f(r.avgSleep, 1)} average`}.`;
@@ -1457,6 +1474,162 @@ function bodyCsv() {
   return rows.join('\n');
 }
 
+/* ============================ check-ins ============================
+   Daily (about 30 seconds), weekly (about 2 minutes) and end of block. Same keys, titles and answers as the weekly sync and the forms
+   it makes, so change them in both places. On every 1 to 5 question, 5 is the good end.
+   Coaches only: never on the parent report, gym TV, rankings or the shared page. Only sleep hours reach the recovery card.
+   Types: s = 1 to 5, e = 0 to 10, n = number [min, max], y = yes or no, o = pick one, t = text [longest]. */
+const CHECKS = {
+  daily: { name: 'Today', intro: 'About 30 seconds. Skip anything you like.', q: [
+    ['sleep', 'How many hours did you sleep last night?', 'n', 0, 16], ['quality', 'How well did you sleep?', 's', 'Very badly', 'Very well'], ['energy', 'How is your energy?', 's', 'Worn out', 'Full of energy'],
+    ['soreness', 'How do your muscles feel?', 's', 'Very sore', 'Fresh'], ['mood', 'How is your mood?', 's', 'Very low', 'Great'], ['stress', 'How stressed do you feel?', 's', 'Very stressed', 'Relaxed'], ['hurt', 'Does anything hurt? Pain, not just sore.', 'y']] },
+  weekly: { name: 'My week', intro: 'About 2 minutes. Think about the last 7 days. Skip anything you like.', q: [
+    ['sleep', 'On a normal night this week, how many hours did you sleep?', 'n', 0, 16], ['practices', 'How many team practices did you have?', 'n', 0, 20], ['games', 'How many games, meets, matches or performances?', 'n', 0, 20],
+    ['hours', 'About how many hours did you train or play in total, counting Teamwork?', 'n', 0, 60], ['effort', 'How hard was your week?', 'e', 'Easy', 'Hardest ever'], ['rest', 'How many full rest days did you take?', 'n', 0, 7],
+    ['fuel', 'Did you eat and drink enough to train well?', 's', 'Hardly ever', 'Every day'], ['recover', 'How recovered do you feel now?', 's', 'Not at all', 'Fully'], ['fun', 'How much did you enjoy your sport?', 's', 'Not at all', 'A lot'],
+    ['life', 'How were things outside sport, like school, work, home or friends?', 's', 'Very hard', 'Great'], ['mood', 'How did you feel overall this week?', 's', 'Very low', 'Great'],
+    ['health', 'Did pain or illness change your training?', 'o', ['No', 'It bothered me, but I did it all', 'I cut back', 'I missed training']], ['talk', 'Would you like a coach to check in with you?', 'y'], ['note', 'Anything you want your coach to know? (optional)', 't', 300]] },
+  block: { name: 'End of block', intro: 'You help shape the next block. Your coach makes the final call and will tell you why.', q: [
+    ['block', 'Which training block is this? (optional)', 't', 60], ['enjoy', 'How much did you enjoy this block?', 's', 'Not at all', 'Loved it'], ['better', 'Is this block making you better?', 's', 'Not at all', 'A lot'],
+    ['level', 'How hard was the training?', 'o', ['Too easy', 'About right', 'Too hard']], ['loved', 'Which exercises did you love?', 't', 300], ['hated', 'Which exercises did you not like?', 't', 300],
+    ['helping', 'Which exercises do you feel are helping you most?', 't', 300], ['next', 'What would you like more of next block?', 't', 300]] },
+};
+const CK_KEEP = 200, CK_ITEMS = [['quality', 'Slept well'], ['energy', 'Energy'], ['soreness', 'Muscles'], ['mood', 'Mood'], ['stress', 'Stress']];
+const HELP_LINE = 'If you are in danger or thinking about hurting yourself, call 911, or call or text 988 any time.';
+const plain = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, ckStore = k => plain(store.get(k, {}));
+/* Under 13 needs a parent's OK, from the roster file or marked by a coach here. An unknown age counts as under 13. A "no" on the roster always wins. */
+const ckAllowed = a => a.checkinOk !== false && ((isN(a.age) && a.age >= 13) || a.checkinOk === true || ckStore('checkinOk')[a.id] === true);
+const ckGood = ([, , type, lo, hi], v) => type === 'y' ? typeof v === 'boolean' : type === 't' ? typeof v === 'string' && v.trim() !== '' : isN(v) && (type === 'n' ? v >= lo && v <= hi : Number.isInteger(v) && (type === 's' ? v >= 1 && v <= 5 : type === 'e' ? v >= 0 && v <= 10 : v >= 0 && v < lo.length));
+function ckClean(r) {
+  if (!r || !validDate(r.date) || !Object.hasOwn(CHECKS, r.kind)) return null;
+  const hit = CHECKS[r.kind].q.filter(q => ckGood(q, r[q[0]])).map(q => [q[0], q[2] === 't' ? r[q[0]].trim().slice(0, q[3]) : r[q[0]]]);
+  return hit.length ? { date: r.date, kind: r.kind, ...Object.fromEntries(hit) } : null;
+}
+const ckList = v => (Array.isArray(v) ? v : []).map(ckClean).filter(Boolean);
+/* Synced answers plus the ones typed here. One per kind per day; the one typed here wins. */
+function ckRows(a, kind) {
+  if (!ckAllowed(a)) return [];
+  const by = {}; for (const r of [...ckList(a.checkins), ...ckList(ckStore('checkins')[a.id])]) if (daysAgo(r.date) >= 0) by[r.date + r.kind] = r;
+  return Object.values(by).filter(r => !kind || r.kind === kind).sort((x, y) => x.date < y.date ? -1 : 1);
+}
+/* Typed sleep fills the recovery card only when no watch or TeamBuildr sleep is there, so two kinds of sleep numbers never mix. */
+function withSleep(a) {
+  if (a.recovery.some(r => isN(r.sleep) && daysAgo(r.date) >= 0 && daysAgo(r.date) < 28)) return a.recovery;
+  const typed = ckRows(a, 'daily').filter(r => isN(r.sleep)); if (!typed.length) return a.recovery;
+  const by = Object.fromEntries(a.recovery.map(r => [r.date, r])); for (const r of typed) by[r.date] = { ...by[r.date], date: r.date, sleep: r.sleep };
+  return Object.values(by).sort((x, y) => x.date < y.date ? -1 : 1);
+}
+const ckMean = r => { const v = CK_ITEMS.map(([k]) => r[k]).filter(isN); return v.length >= 3 ? mean(v) : null; };
+/* What a coach should act on. Compared with the athlete's own normal, never with teammates. These are reasons to talk, not a diagnosis. */
+function ckNotes(a) {
+  const D = ckRows(a, 'daily'), W = ckRows(a, 'weekly'), d = D.at(-1), w = W.at(-1), w2 = W.at(-2), items = [], tips = [];
+  const add = (type, date, text, act) => items.push({ key: type + ':' + date, text, act });
+  const two = k => w && w2 && daysAgo(w.date) <= 10 && dayNo(w.date) - dayNo(w2.date) <= 14 && w[k] <= 2 && w2[k] <= 2;
+  if (w?.talk && daysAgo(w.date) <= 14) add('talk', w.date, 'Asked for a coach to check in.', 'Talk today if you can, in private.');
+  if (d?.hurt && daysAgo(d.date) <= 2) add('hurt', d.date, `Something hurt on ${nice(d.date)}.`, 'Ask where before warm-up. Use the body check.');
+  if (w?.health >= 2 && daysAgo(w.date) <= 7) add('health', w.date, w.health === 3 ? 'Missed training because of pain or illness.' : 'Cut back training because of pain or illness.', 'Ask what happened and what they can do today.');
+  const near = D.filter(r => daysAgo(r.date) <= 10).slice(-5), low = near.filter(r => r.mood <= 2 || r.stress <= 2);
+  if (low.length >= 3 || two('mood') || two('life')) add('low', (low.length >= 3 ? low.at(-1) : w).date, low.length >= 3 ? `Low mood or high stress in ${low.length} of the last ${near.length} check-ins.` : 'Two hard weeks in a row.', 'Check in privately and listen. If it goes on, or you are worried, talk with a parent and point them to a professional. If you think they are in danger, call 911 or 988 and stay with them.');
+  const now = d && daysAgo(d.date) <= 2 ? ckMean(d) : null, was = d ? D.filter(r => r !== d && dayNo(d.date) - dayNo(r.date) <= 28).map(ckMean).filter(isN) : [];
+  if (now !== null && was.length >= 7 && mean(was) - now >= 1) add('down', d.date, `Feeling worse than usual: ${f(now, 1)} out of 5. Their normal is ${f(mean(was), 1)}.`, 'Cut volume today and ask how things are going.');
+  if (w && daysAgo(w.date) <= 10) {
+    const need = a.age <= 12 ? 9 : a.age <= 18 ? 8 : 7;
+    if (isN(w.sleep) && isN(a.age) && w.sleep < need) tips.push(`Sleeps about ${f(w.sleep, 1)} hours. At this age, ${need} or more is the advice.`);
+    if (w.rest === 0) tips.push('Took no full rest day. Aim for at least one a week.');
+    if (isN(w.hours) && a.age < 18 && w.hours > a.age) tips.push(`Trained ${f(w.hours, w.hours % 1 ? 1 : 0)} hours, more than their age in years. That is a common upper limit for kids.`);
+    if (two('fuel')) tips.push('Not eating or drinking enough two weeks in a row. Ask about breakfast and snacks. Do not bring up weight.');
+    if (two('fun')) tips.push('Not enjoying their sport two weeks in a row. Ask what would make it more fun.');
+  }
+  const seen = Object.keys(plain(ckStore('checkinSeen')[a.id])); return { D, W, B: ckRows(a, 'block'), items, tips, was: was.length >= 7 ? mean(was) : null, now: items.filter(x => !seen.includes(x.key)) };
+}
+/* Exercise lists are free text. Split on commas, semicolons, new lines and "and", so "RDLs and sleds" is two. */
+const exSplit = t => [...new Map(String(t || '').split(/[,;\n]|\band\b/i).map(x => x.trim().replace(/[.!]+$/, '')).filter(x => x.length > 1 && x.length <= 40 && !/^(none|nothing|n\/a|all|everything|idk)$/i.test(x)).map(x => [exKey(x), x])).values()];
+const exKey = x => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/(ss|sh|ch|x)es\b/g, '$1').replace(/([^s])s\b/g, '$1');   // presses = press, jumps = jump
+function blockSort(r) {
+  const [L, H, U] = ['loved', 'hated', 'helping'].map(k => exSplit(r[k])), has = (l, x) => l.some(y => exKey(y) === exKey(x));
+  return { keep: L.filter(x => has(U, x)), explain: H.filter(x => has(U, x)), swap: H.filter(x => !has(U, x) && !has(L, x)) };
+}
+function blockView(a, r) {
+  const q = CHECKS.block.q, s = blockSort(r), li = (l, t) => l.length ? `<li><p style="color:var(--ink)"><b>${t}:</b> ${l.map(esc).join(', ')}</p></li>` : '', say = (k, t) => r[k] ? `<li><p style="color:var(--ink)"><b>${t}:</b> ${esc(r[k])}</p></li>` : '';
+  const reply = plain(ckStore('blockReplies')[a.id])[r.date];
+  return `<li><b>${esc(r.block || 'Block')}, ${nice(r.date)}</b><p style="color:var(--ink)">${[isN(r.enjoy) && `Enjoyed it ${r.enjoy} of 5`, isN(r.better) && `Feels it is working ${r.better} of 5`, isN(r.level) && q[3][3][r.level]].filter(Boolean).join('. ')}</p></li>
+    ${say('loved', 'Loved')}${say('hated', 'Did not like')}${say('helping', 'Feels it helps')}${say('next', 'Wants more')}${li(s.keep, 'Easy to keep, loved and helping')}${li(s.explain, 'Not liked but feels it helps, so say thanks and keep it')}${li(s.swap, 'Not liked, so explain why it is there or swap it')}
+    <li><label for="ckReply"><b>Your answer to ${esc(first(a))}</b></label><p>What stays, what changes, and why. They see it at the next check-in.</p><div class="ck"><textarea id="ckReply" maxlength="300">${esc(typeof reply === 'string' ? reply : '')}</textarea></div><button class="btn sm" id="ckReplySave" data-date="${r.date}">Save answer</button> <span id="ckReplyM" aria-live="polite"></span></li>`;
+}
+function ckPanel(a) {
+  if (!ckAllowed(a)) return `<h3>Check-ins</h3><p style="margin-bottom:.6rem">${a.checkinOk === false ? 'A parent said no to check-ins.' : 'Off. Under 13 needs a parent’s OK first.'}</p>${a.checkinOk === false ? '' : '<p style="margin-bottom:1rem"><button class="btn sm" id="ckOk">A parent said yes</button></p>'}`;
+  const n = ckNotes(a), w = n.W.at(-1), b = n.B.at(-1), cell = v => isN(v) ? v : '–';
+  if (!n.D.length && !w && !b) return '<h3>Check-ins</h3><p style="margin-bottom:1rem">None yet.</p>';
+  const act = n.items.map(x => `<li><p style="color:var(--ink)">${x.text}${n.now.includes(x) ? '' : ' (followed up)'}</p><p class="do"><b>Do:</b> ${x.act}</p></li>`).join('') + n.tips.map(x => `<li><p style="color:var(--ink)">${x}</p></li>`).join('');
+  const W = (k, t, d = x => x) => w && w[k] !== undefined ? `<li><p style="color:var(--ink)"><b>${t}:</b> ${d(w[k])}</p></li>` : '', five = v => `${v} of 5`;
+  return `<h3>Check-ins</h3>${act ? `<ul>${act}</ul>` : `<p>Nothing to act on.</p>`}${n.now.length ? '<p style="margin-bottom:1rem"><button class="btn sm" id="ckSeen">I followed up</button></p>' : ''}
+    ${n.D.length ? `<div class="tablewrap" tabindex="0" role="region" aria-label="Daily check-ins"><table class="cktab"><thead><tr><th>Day</th><th>Sleep</th>${CK_ITEMS.map(x => `<th>${x[1]}</th>`).join('')}<th>Pain</th></tr></thead><tbody>${n.D.slice(-7).reverse().map(r => `<tr><td>${nice(r.date)}</td><td>${isN(r.sleep) ? f(r.sleep, 1) + ' h' : '–'}</td>${CK_ITEMS.map(x => `<td>${cell(r[x[0]])}</td>`).join('')}<td>${r.hurt === undefined ? '–' : r.hurt ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table></div><p class="key" style="margin-bottom:1rem">1 to 5, and 5 is always good. A 5 for stress means relaxed.${n.was === null ? '' : ` Their normal is ${f(n.was, 1)}.`}</p>` : ''}
+    ${w ? `<h3>Week, answered ${nice(w.date)}</h3><ul>${W('hours', 'Training', v => `${v} hours${isN(w.effort) ? `, effort ${w.effort} of 10` : ''}`)}${[W('practices', 'Practices'), W('games', 'Games'), W('rest', 'Rest days')].join('')}${W('sleep', 'Normal night', v => `${f(v, 1)} hours`)}${W('fuel', 'Food and drink', five)}${W('recover', 'Recovered', five)}${W('fun', 'Enjoyed sport', five)}${W('life', 'Life outside sport', five)}${W('mood', 'Overall', five)}${W('health', 'Pain or illness', v => CHECKS.weekly.q.find(q => q[0] === 'health')[3][v])}${W('note', 'Note', esc)}</ul>` : ''}
+    ${b ? `<h3>End of block</h3><ul>${blockView(a, b)}</ul>` : ''}`;
+}
+let ck = { id: null, kind: 'daily', many: false };
+const ckAthlete = () => ROSTER.find(a => a.id === ck.id);
+/* The gym tablet list. Each athlete taps their name, answers, and the next one starts clean. */
+function openCheckList() {
+  ck = { id: null, kind: 'daily', many: true }; const list = visible().slice().sort((x, y) => x.name.localeCompare(y.name));
+  ckShow(`<h2 id="testTitle">Check-in</h2><p style="color:var(--ink2)">Tap your name. Only your coaches read your answers.</p><div class="cklist">${list.map(a => `<button class="btn" data-ck="${esc(a.id)}">${esc(a.name)}<small>${ckAllowed(a) && ckRows(a, 'daily').at(-1)?.date === TODAY() ? 'Done today' : ''}</small></button>`).join('') || '<p>No athletes in this group.</p>'}</div><div class="dlgacts"><button class="btn" data-close>Close</button></div>`);
+}
+function ckShow(html) { const d = $('#testDlg'); d.classList.remove('wideDlg'); d.innerHTML = html; if (!d.open) d.showModal(); d.scrollTop = 0; }
+function openCheck(id, kind = 'daily', many = false) {
+  ck = { id, kind, many }; const a = ckAthlete(), C = CHECKS[kind]; if (!a) return;
+  const back = many ? '<button class="btn" type="button" id="ckBack">Back to names</button>' : '<button class="btn" type="button" data-close>Close</button>';
+  if (!ckAllowed(a)) return ckShow(`<h2 id="testTitle">Hi ${esc(first(a))}</h2><p>${a.checkinOk === false ? 'Check-ins are off for you. See a coach.' : 'We need a parent’s OK before your first check-in. See a coach.'}</p><div class="dlgacts">${back}</div>`);
+  const opts = (k, list, cls) => `<div class="o ${cls}">${list.map(([v, t]) => `<label><input type="radio" name="ck-${k}" value="${v}"><span>${t}</span></label>`).join('')}</div>`, upTo = (x, y) => Array.from({ length: y - x + 1 }, (_, i) => [x + i, x + i]);
+  const field = ([k, title, type, lo, hi]) => type === 'n' ? `<div class="ck"><label for="ck-${k}">${title}</label><input id="ck-${k}" type="number" inputmode="decimal" min="${lo}" max="${hi}" step="any" style="max-width:9rem"></div>` : type === 't' ? `<div class="ck"><label for="ck-${k}">${title}</label><textarea id="ck-${k}" maxlength="${lo}"></textarea></div>`
+    : `<fieldset class="ck"><legend>${title}</legend>${type === 'y' ? opts(k, [[0, 'No'], [1, 'Yes']], 'w') : type === 'o' ? opts(k, lo.map((t, i) => [i, t]), 'w') : opts(k, type === 's' ? upTo(1, 5) : upTo(0, 10), type) + `<div class="ends"><span>${lo}</span><span>${hi}</span></div>`}</fieldset>`;
+  const done = ckRows(a, kind).at(-1), last = kind === 'block' ? Object.entries(plain(ckStore('blockReplies')[id])).filter(([d, t]) => validDate(d) && typeof t === 'string' && t).sort().at(-1) : null;
+  ckShow(`<form id="ckForm" novalidate><h2 id="testTitle">Hi ${esc(first(a))}</h2><div class="ckkind" role="group" aria-label="Which check-in">${Object.entries(CHECKS).map(([k, x]) => `<button class="btn sm" type="button" data-kind="${k}" aria-pressed="${k === kind}">${x.name}</button>`).join('')}</div><p style="color:var(--ink2)">${C.intro} Be honest. Only your coaches read it.${kind === 'daily' ? ' Your sleep hours also show on your profile.' : ''}</p>
+    ${done?.date === TODAY() ? '<p class="note">You already answered today. Saving again replaces it.</p>' : ''}${last ? `<div class="verdict"><b>Your coach answered your last one</b>${esc(last[1])}</div>` : ''}${C.q.map(field).join('')}${kind === 'weekly' ? `<p class="key" style="margin-top:1rem">Coaches may not see this right away. ${HELP_LINE}</p>` : ''}<div id="ckM" aria-live="polite"></div><div class="dlgacts"><button class="btn go" type="submit">Save</button>${back}</div></form>`);
+}
+function saveCheck() {
+  const a = ckAthlete(), row = { date: TODAY(), kind: ck.kind }, no = m => { $('#ckM').innerHTML = `<p class="note">${m}</p>`; };
+  for (const q of CHECKS[ck.kind].q) {
+    const [k, , type, lo, hi] = q, el = $('#ck-' + k);
+    if (type === 'n') { if (el.validity.badInput || (el.value !== '' && !ckGood(q, +el.value))) { el.focus(); return no(`Enter a number from ${lo} to ${hi}, or leave it blank.`); } if (el.value !== '') row[k] = +el.value; }
+    else if (type === 't') row[k] = el.value;
+    else { const hit = document.querySelector(`#ckForm input[name="ck-${k}"]:checked`); if (hit) row[k] = type === 'y' ? hit.value === '1' : +hit.value; }
+  }
+  const c = ckClean(row); if (!c) return no('Answer at least one question first.');
+  const all = ckStore('checkins'); all[a.id] = [...ckList(all[a.id]).filter(r => !(r.date === c.date && r.kind === c.kind)), c].slice(-CK_KEEP);
+  if (!store.set('checkins', all)) return no('This browser would not save it. Tell a coach.');
+  renderAll();
+  ckShow(`<h2 id="testTitle">Thanks, ${esc(first(a))}</h2><p>${c.hurt ? 'Tell your coach what hurts before you warm up.' : c.kind === 'block' ? 'Your coach will read this before the next block.' : 'Saved.'}</p>${c.talk ? `<p style="margin-top:.8rem">Your coach will see that you want to talk. If it cannot wait, tell a coach now. ${HELP_LINE}</p>` : ''}<div class="dlgacts">${c.hurt ? '<button class="btn" id="ckBody">Show where it hurts</button>' : ''}${ck.many ? '<button class="btn go" id="ckBack">Next athlete</button>' : '<button class="btn go" data-close>Done</button>'}</div>`);
+}
+/* Group view: how many answer, and which exercises more than one athlete named. No names and no feelings. */
+function feedbackCard(list) {
+  const ok = list.filter(ckAllowed), week = ok.filter(a => ckRows(a).some(r => r.kind !== 'block' && daysAgo(r.date) <= 6)).length, B = ok.map(a => ckRows(a, 'block').filter(r => daysAgo(r.date) <= 60).at(-1)).filter(Boolean);
+  if (!week && !B.length) return '';
+  const top = k => { const m = new Map(); for (const r of B) for (const x of exSplit(r[k])) { const v = m.get(exKey(x)) || { x, n: 0 }; v.n++; m.set(exKey(x), v); } return [...m.values()].filter(v => v.n > 1).sort((p, q) => q.n - p.n).slice(0, 5); };
+  const row = (t, k) => { const l = top(k); return l.length ? `<li><b>${t}:</b> ${l.map(v => `${esc(v.x)} (${v.n})`).join(', ')}</li>` : ''; }, rows = row('Loved', 'loved') + row('Did not like', 'hated') + row('Feel it helps', 'helping');
+  return `<section class="card wide" id="feedback"><h2>Check-ins and feedback</h2><p class="say">${week} of ${plural(ok.length, 'athlete')} checked in this week.</p>${B.length ? `<p class="more">${plural(B.length, 'end of block review')} in the last 60 days.${rows ? '' : ' Exercises show here once two athletes name the same one.'}</p>${rows ? `<ul style="list-style:none;padding:0;margin-top:.6rem;display:grid;gap:.4rem">${rows}</ul>` : ''}` : ''}</section>`;
+}
+function ckCsv() {
+  const keys = [...new Set(Object.values(CHECKS).flatMap(c => c.q.map(q => q[0])))], rows = [['athlete_id', 'athlete', 'date', 'kind', ...keys].join(',')];
+  for (const [id, list] of Object.entries(ckStore('checkins'))) for (const r of ckList(list)) rows.push([id, ROSTER.find(a => a.id === id)?.name, r.date, r.kind, ...keys.map(k => typeof r[k] === 'boolean' ? (r[k] ? 'yes' : 'no') : r[k])].map(csvCell).join(','));
+  return rows.join('\n');
+}
+const ckPut = (key, id, sub, v) => { const all = ckStore(key); all[id] = { ...plain(all[id]), [sub]: v }; return store.set(key, all); };
+function ckClick(b) {
+  const a = current();
+  if (b.id === 'openCheck' || b.id === 'ckBack') openCheckList();
+  else if (b.id === 'ckBtn') openCheck(a.id);
+  else if (b.dataset.ck !== undefined) openCheck(b.dataset.ck, 'daily', true);
+  else if (b.dataset.kind) openCheck(ck.id, b.dataset.kind, ck.many);
+  else if (b.id === 'ckBody') { ui.id = ck.id; ui.private = false; renderAll(); openBody(); }
+  else if (b.id === 'ckSeen') { for (const x of ckNotes(a).now) ckPut('checkinSeen', a.id, x.key, TODAY()); renderAll(); $('#privBtn').focus(); }
+  else if (b.id === 'ckOk') { if (confirm(`Has a parent said yes to check-ins for ${first(a)}? Coaches only should press this.`)) { const all = ckStore('checkinOk'); all[a.id] = true; store.set('checkinOk', all); renderAll(); } }
+  else if (b.id === 'ckReplySave') $('#ckReplyM').textContent = ckPut('blockReplies', a.id, b.dataset.date, $('#ckReply').value.trim()) ? 'Saved.' : 'This browser would not save it.';
+  else if (b.id === 'dlCheck') download(`teamwork-check-ins-${TODAY()}.csv`, ckCsv(), 'text/csv');
+  else if (b.id === 'clearCheck') { if (confirm('Remove every check-in on this device? Download them first. This cannot be undone.')) { ['checkins', 'checkinSeen', 'blockReplies'].forEach(store.del); renderAll(); $('#dataDlg').close(); openData(); dMsg('Check-ins removed.', true); } }
+  else return false;
+  return true;
+}
+
 /* Injury history, surgeries and coach notes. Closed every time an athlete is opened, so the athlete is not looking at it.
    The button says the same thing for everyone. A number means there is something to read; the bright edge means it affects training now. */
 const activeCare = a => a.history.filter(x => x.status !== 'cleared');
@@ -1497,10 +1670,10 @@ function returnCheck(a, x) {
     line('This is not a clearance to play. That comes from their doctor or athletic trainer.');
 }
 function privatePanel(a) {
-  const grow = growthNotes(a), bc = bodyNotes(a), due = grow.filter(x => x.now).length + (bc?.now ? 1 : 0), n = a.history.length + (a.notes ? 1 : 0) + due, now = activeCare(a).length + due;
+  const grow = growthNotes(a), bc = bodyNotes(a), due = grow.filter(x => x.now).length + (bc?.now ? 1 : 0) + ckNotes(a).now.length, n = a.history.length + (a.notes ? 1 : 0) + due, now = activeCare(a).length + due;
   const list = a.history.slice().sort((x, y) => (x.status === 'cleared') - (y.status === 'cleared') || (x.date < y.date ? 1 : -1));
   const row = x => `<li><div class="hd"><b>${esc([x.what, x.side].filter(Boolean).join(', '))}</b>${dot(x.status === 'cleared' ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${x.status === 'cleared' ? 'Cleared' : 'Watch now'}</span>`)}</div><p>${esc(x.type === 'surgery' ? 'Surgery' : x.type === 'injury' ? 'Injury' : 'Note')}${validDate(x.date) ? `, ${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}</p>${x.train ? `<p class="do"><b>In training:</b> ${esc(x.train)}</p>` : ''}${returnCheck(a, x)}</li>`;
-  return `<div class="priv"><div class="privacts"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button><button class="btn sm" id="bodyBtn">Body check</button></div>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${grow.length ? `<h3>Growth</h3><ul>${grow.map(x => `<li><p style="color:var(--ink)">${x.text}</p>${x.do ? `<p class="do"><b>In training:</b> ${x.do}</p>` : ''}</li>`).join('')}</ul>` : ''}<h3>Body checks</h3>${bc ? `<ul><li><b>${nice(bc.last.date)}</b><p style="color:var(--ink)">${bodyMarked(bc.last.marks).join(', ') || 'Nothing sore'}</p></li>${bc.repeats.map(x => `<li><p style="color:var(--ink)">${x}</p></li>`).join('')}</ul>` : '<p style="margin-bottom:1rem">None saved yet.</p>'}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
+  return `<div class="priv"><div class="privacts"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button><button class="btn sm" id="ckBtn">Check-in</button><button class="btn sm" id="bodyBtn">Body check</button></div>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${grow.length ? `<h3>Growth</h3><ul>${grow.map(x => `<li><p style="color:var(--ink)">${x.text}</p>${x.do ? `<p class="do"><b>In training:</b> ${x.do}</p>` : ''}</li>`).join('')}</ul>` : ''}<h3>Body checks</h3>${bc ? `<ul><li><b>${nice(bc.last.date)}</b><p style="color:var(--ink)">${bodyMarked(bc.last.marks).join(', ') || 'Nothing sore'}</p></li>${bc.repeats.map(x => `<li><p style="color:var(--ink)">${x}</p></li>`).join('')}</ul>` : '<p style="margin-bottom:1rem">None saved yet.</p>'}${ckPanel(a)}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
 }
 function renderProfile() {
   const a = current();
@@ -1704,7 +1877,7 @@ function renderTeam() {
     <section class="card"><h2>Rankings</h2><div class="pickrow"${tests.length ? '' : ' hidden'}><select id="rkTest" aria-label="Test">${tests.map(k => `<option value="${k}"${k === team.test ? ' selected' : ''}>${TEST_TYPES[k].name}</option>`).join('')}</select><select id="rkBy" aria-label="Rank by"><option value="change"${team.by === 'change' ? ' selected' : ''}>Most improved</option><option value="best"${team.by === 'best' ? ' selected' : ''}>Best result</option></select></div>
       <ol class="rank">${rk.slice(0, 10).map((x, i) => `<li><span class="n">${i + 1}</span><button data-id="${esc(x.a.id)}">${esc(x.a.name)}</button><span class="v">${team.by === 'best' ? show(team.test, x.v) : '+' + f(x.pct, 1) + '%'}</span><p>${team.by === 'best' ? `Age ${x.a.age}, ${esc(x.a.sport)}` : `${show(team.test, x.base.v)} to ${show(team.test, x.v)} since ${nice(x.base.date)}`}</p>${team.by === 'best' && T.better === 'low' ? '' : `<div class="bar"><i style="width:${f((team.by === 'best' ? x.v : x.pct) / top * 100, 1)}%"></i></div>`}</li>`).join('') || '<li><span></span><span>No one has two results yet.</span></li>'}</ol>
       <p class="key">${team.by === 'best' ? 'Raw results. Ages and sexes are mixed unless you filter.' : 'Percent better than each athlete’s own first result, so a middle schooler can lead. Newer and younger athletes often improve fastest.'}</p></section></div>
-    ${retestCard(list)}
+    ${retestCard(list)}${feedbackCard(list)}
     <section class="card wide"><h2>Everyone</h2><p class="more">Tap a heading to sort. Tap a name to open the profile. Lifts are estimated maxes.</p><div class="tablewrap"><table class="big-table"><thead><tr>${cols.map(([k, l]) => `<th${team.sort === k ? ` aria-sort="${team.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}">${l}${team.sort === k ? (team.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(({ a }) => `<tr>${cols.map(([k]) => `<td>${cell(a, k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
 }
 function setView(on) { $('#team').hidden = !on; $('#solo').hidden = on; $('#toggleTeam').setAttribute('aria-pressed', on); $('#toggleTeam').textContent = on ? 'Athlete view' : 'Team view'; renderTeam(); }
@@ -1804,8 +1977,8 @@ function openData() {
   const n = Object.values(store.get('results', {})).flat().length;
   $('#dataDlg').innerHTML = `<h2 id="dataTitle">Data</h2><p>Showing: ${esc(SOURCE.label)}.</p>
     <div class="field"><label for="rosterFile">Load a roster file from the weekly sync (athletes.json)</label><input id="rosterFile" type="file" accept=".json,application/json" style="padding:.5rem"></div>
-    <p class="key">${plural(n, 'result')} typed in on this device. Download them each week so the sync can file them in the database. Body checks stay on this device.</p><div id="dMsg"></div>
-    <div class="dlgacts"><button class="btn go" id="dlCsv">Download results</button><button class="btn" id="clearRes">Clear typed results</button>${Object.values(bodyAll()).some(x => bodyClean(x).length) ? '<button class="btn" id="dlBody">Download body checks</button><button class="btn" id="clearBody">Clear body checks</button>' : ''}${store.get('roster', null) ? '<button class="btn" id="dropRoster">Back to built-in data</button>' : ''}<button class="btn" data-close>Close</button></div>`;
+    <p class="key">${plural(n, 'result')} typed in on this device. Download them each week so the sync can file them in the database. Body checks stay on this device. So do check-ins, until you download them for the sync.</p><div id="dMsg"></div>
+    <div class="dlgacts"><button class="btn go" id="dlCsv">Download results</button><button class="btn" id="clearRes">Clear typed results</button>${Object.values(bodyAll()).some(x => bodyClean(x).length) ? '<button class="btn" id="dlBody">Download body checks</button><button class="btn" id="clearBody">Clear body checks</button>' : ''}${Object.values(ckStore('checkins')).some(x => ckList(x).length) ? '<button class="btn" id="dlCheck">Download check-ins</button><button class="btn" id="clearCheck">Clear check-ins</button>' : ''}${store.get('roster', null) ? '<button class="btn" id="dropRoster">Back to built-in data</button>' : ''}<button class="btn" data-close>Close</button></div>`;
   $('#dataDlg').showModal();
 }
 const dMsg = (t, ok) => $('#dMsg').innerHTML = `<div class="verdict ${ok ? 'fine' : 'stop'}">${t}</div>`;
@@ -1823,6 +1996,7 @@ async function loadFile(file) {
 document.addEventListener('click', e => {
   const zone = e.target.closest('[data-zone]'); if (zone) return tapZone(zone);
   const b = e.target.closest('button'); if (!b) return;
+  if (ckClick(b)) return;
   if (b.dataset.id) pick(b.dataset.id, true);
   else if (b.dataset.group) { ui.group = b.dataset.group; afterFilter(); }
   else if (b.dataset.review) { const r = store.get('review', {}); r[b.dataset.key] = b.dataset.review; store.set('review', r); renderAll(); }
@@ -1859,7 +2033,7 @@ $('#tv').addEventListener('click', e => tvStep(e.clientX < innerWidth / 3 ? -1 :
 document.addEventListener('keydown', e => { if ($('#tv').open && ['ArrowRight', 'ArrowLeft', ' '].includes(e.key)) { e.preventDefault(); tvStep(e.key === 'ArrowLeft' ? -1 : 1); } });
 document.addEventListener('keydown', e => { const z = e.target.closest?.('[data-zone]'); if (z && ['Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) tapZone(z); } });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('#tv').open) $('#tv').close(); });
-document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } if (e.target.id === 'goalForm') { e.preventDefault(); saveGoal(); } });
+document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } if (e.target.id === 'goalForm') { e.preventDefault(); saveGoal(); } if (e.target.id === 'ckForm') { e.preventDefault(); saveCheck(); } });
 const tip = $('#tip');
 function showTip(e) { const t = e.target.closest?.('[data-tip]'); if (!t) return tip.classList.remove('on'); tip.textContent = t.dataset.tip; const r = t.getBoundingClientRect(), w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(6, r.top - tip.offsetHeight - 6) + 'px'; tip.classList.add('on'); }
 document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip); document.addEventListener('focusout', () => tip.classList.remove('on')); addEventListener('scroll', () => tip.classList.remove('on'), { passive: true });

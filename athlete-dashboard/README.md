@@ -22,6 +22,7 @@ Gym TV shows first name, last initial, results, sport and streaks. It never show
 - **Since you started** compares the first result of each test with the latest one, not the best. The parent report shows up to four gains the three wins do not already cover.
 - **Before vs since an injury** sits behind the coach-only button. It compares the best result in the year before with the latest one after. The 90% line is `returnPct` in `CONFIG`. It is a starting point, not a medical clearance.
 - **Body check** lets an athlete tap where it is sore (once) or painful (twice). Marks stay on that device, and coaches read them behind the coach-only button. The flag never names the body part. Download or clear them under Data.
+- **Check-ins** are three short forms: today (30 seconds), my week (2 minutes) and end of block (what they loved, what they did not, what they feel is helping). Press Check-in at the top for a list of names on the gym tablet. Answers sit behind the coach-only button, never on the parent report or gym TV. Under 13 needs a parent's OK first. How to collect them at home, and why each question is there: [CHECKINS.md](CHECKINS.md).
 - **Due for a retest** is in Team view: 8 weeks or more since the last jump, 10-yard sprint or squat. Change `retestDays` or `retestTests` in `CONFIG`.
 - **Growth notes** sit behind the coach-only button: height gained, a heads-up above 7.2 cm (2.8 in) a year, and weight changes of 5% or more. They are never flags. Measure standing height every 3 months.
 
@@ -70,7 +71,7 @@ python3 sync/teamwork_sync.py            # every week
 - Names match on exact name, a listed alias or ZenPlanner ID. The rest wait in `review.csv`. Add an alias and past rows fill in on the next run.
 - Sprints count as electronic gates unless `timing` says `hand`.
 - Weight and lean mass show only for athletes with `yes` under `body_opt_in`. The force plates still record weight for the strength math, and it is stored in the data files, so keep that folder private.
-- **Grades and groups update themselves.** Enter the high school `grad_year` once. Grade and age group move up every July 1 (Youth to 5th, Middle School 6 to 8, High School 9 to 12, then College). Without `grad_year`, the grade is estimated from the birthday and shown as "About". `out/age_groups.csv` lists who to move in Hawkin, newest moves first.
+- **Grades and groups update themselves.** Enter the high school `grad_year` once. Grade and age group move up every July 1 (Youth to 5th, Middle School 6 to 8, High School 9 to 12, then College). Without `grad_year`, the grade is estimated from the birthday and shown as "About". `out/age_groups.csv` lists who to move in Hawkin, newest moves first. `out/sports.csv` counts athletes per sport, with no names.
 - **Teams:** `school_teams` and `club_teams`, separated with `;`. `sport` is the main sport and picks the benchmarks.
 - **Injuries and surgeries:** one row each in `injuries.csv`, next to `athletes.csv`. Blank status counts as active. Write only what a coach needs to train the athlete.
 - **Two pages.** `out/dashboard.html` is for coaches. `out/dashboard-shared.html` is for the gym TV or a shared tablet: injuries, coach notes, lean mass and weight goals are removed from the file. Neither page has a password, so do not send either one out.
