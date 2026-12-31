@@ -5,6 +5,7 @@ import { exercises } from "@/db/schema";
 import { assertCan, AuthzError, isStaff, type Viewer } from "@/lib/authz/policy";
 import { audit } from "@/lib/audit";
 import { actor, TrainingError } from "./common";
+import { STARTER_EXERCISES } from "./starter-exercises";
 
 export const EXERCISE_CATEGORIES = ["Lower body", "Upper body", "Olympic", "Core", "Speed", "Plyometric", "Conditioning", "Mobility", "Accessory"] as const;
 export const MOVEMENT_PATTERNS = ["squat", "hinge", "lunge", "horizontal push", "horizontal pull", "vertical push", "vertical pull", "carry", "rotation", "anti-rotation", "jump", "sprint", "olympic"] as const;
@@ -82,6 +83,50 @@ export async function createExercise(tx: Tx, v: Viewer, raw: ExerciseInput) {
   const [row] = await tx.insert(exercises).values({ orgId: v.orgId, ...input }).returning();
   await audit(tx, actor(v), "training.exercise.create", "exercise", row.id, { summary: `Created exercise ${row.name}`, after: input });
   return row;
+}
+
+const key = (name: string) => name.trim().toLowerCase();
+
+/** Starter lifts the library does not have yet, whatever their letter case. */
+export function missingStarters(have: { name: string }[]) {
+  const names = new Set(have.map((e) => key(e.name)));
+  return STARTER_EXERCISES.filter((e) => !names.has(key(e.name)));
+}
+
+/** Adds the starter library. Exercises the gym already has, inactive ones included, are left alone. */
+export async function addStarterExercises(tx: Tx, v: Viewer) {
+  assertCan(v, "training.manage");
+  const have = await tx.select({ id: exercises.id, name: exercises.name }).from(exercises).where(eq(exercises.orgId, v.orgId));
+  const add = missingStarters(have);
+  if (!add.length) return 0;
+  const made = await tx
+    .insert(exercises)
+    .values(
+      add.map((e) => ({
+        orgId: v.orgId,
+        name: e.name,
+        category: e.category,
+        movementPattern: e.pattern ?? null,
+        equipment: e.equipment ?? [],
+        trackingType: e.tracking ?? ("weight_reps" as const),
+        defaultUnit: e.unit ?? ("lb" as const),
+        isUnilateral: !!e.uni,
+        bodyweightFactor: e.bw ?? null,
+        coachingNotes: e.notes ?? null,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: exercises.id, name: exercises.name });
+  const ids = new Map([...have, ...made].map((e) => [key(e.name), e.id]));
+  const added = new Map(made.map((e) => [key(e.name), e.id]));
+  for (const e of add) {
+    const id = added.get(key(e.name));
+    if (!id || !(e.maxFrom || e.subs)) continue;
+    const substitutionIds = (e.subs ?? []).flatMap((s) => ids.get(key(s)) ?? []);
+    await tx.update(exercises).set({ substitutionIds, maxSourceExerciseId: e.maxFrom ? (ids.get(key(e.maxFrom)) ?? null) : null }).where(eq(exercises.id, id));
+  }
+  await audit(tx, actor(v), "training.exercise.starters", "exercise", null, { summary: `Added ${made.length} starter exercises` });
+  return made.length;
 }
 
 export async function updateExercise(tx: Tx, v: Viewer, id: string, raw: ExerciseInput) {

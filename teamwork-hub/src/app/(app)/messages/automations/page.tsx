@@ -10,8 +10,9 @@ import { StaffTabs } from "../_components/shared";
 
 export const metadata = { title: "Automations" };
 
-export default async function AutomationsPage() {
+export default async function AutomationsPage({ searchParams }: { searchParams: Promise<{ added?: string | string[] }> }) {
   const v = await requireCap("crm.manage");
+  const added = Number((await searchParams).added) || 0;
   const rows = await listRules(db, v.orgId);
   const missing = STARTERS.filter((s) => !rows.some((r) => r.rule.trigger === s.trigger)).length;
   const starters = (
@@ -39,8 +40,13 @@ export default async function AutomationsPage() {
         }
       />
       <StaffTabs v={v} current="automations" />
+      {added > 0 ? (
+        <Callout tone="ok" className="mb-4">
+          Added {added} {added === 1 ? "rule" : "rules"}, all switched off. Read each template and untick sample before switching its rule on.
+        </Callout>
+      ) : null}
       <Callout tone="info" className="mb-4">
-        Rules run in the background job worker (<code>pnpm jobs:work</code>). Each (rule, record, recipient, period) sends at most once; consent, guardian routing and quiet hours always apply. Session
+        Rules run on their own in the background. Nobody gets the same message twice for the same thing, and consent, who the guardian is and quiet hours always apply. Session
         cancellations still send a plain in-app notice when no cancellation rule is enabled.
       </Callout>
       {rows.length === 0 ? (

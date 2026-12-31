@@ -137,6 +137,7 @@ Security review: see `docs/SECURITY-REVIEW.md` (10 findings fixed with regressio
 
 | Feature | Status | Test evidence | Gaps |
 |---|---|---|---|
+| Standard exercises: one button adds the common lifts, jumps, sprints and core work the gym does not have yet | verified locally | `training-starters.test.ts`, e2e `automations.spec.ts` | |
 | Exercise library (categories, equipment, units, video links, substitutions) | verified locally | `training.test.ts` | Licensed video library not copied (by design) |
 | Programs: phases, weeks/days, supersets/circuits, full prescriptions, progression; annual plan blocks | verified locally | `training.test.ts` | Week-view builder with drag-and-drop + keyboard reorder, copy day, bulk set scheme (`training-builder.test.ts`, builder Playwright test); no calendar-wide drag |
 | Versioned assignment snapshots (template edits never rewrite completed workouts) | verified locally | `training.test.ts` | — |

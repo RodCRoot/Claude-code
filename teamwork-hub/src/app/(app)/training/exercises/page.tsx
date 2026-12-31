@@ -2,8 +2,10 @@ import Link from "next/link";
 import { db } from "@/db";
 import { requireStaff } from "@/lib/auth/viewer";
 import { can } from "@/lib/authz/policy";
-import { EXERCISE_CATEGORIES, listExercises, MOVEMENT_PATTERNS } from "@/lib/training/exercises";
-import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui";
+import { EXERCISE_CATEGORIES, listExercises, missingStarters, MOVEMENT_PATTERNS } from "@/lib/training/exercises";
+import { Badge, Button, Callout, Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui";
+import { ActionForm, SubmitButton } from "@/components/forms";
+import { addStarterExercisesAction } from "../actions";
 import { TrainingNav } from "../_components/training-nav";
 import { ExerciseForm } from "../_components/exercise-form";
 import { sp } from "../_lib/helpers";
@@ -19,10 +21,24 @@ export default async function ExercisesPage({ searchParams }: { searchParams: Pr
   const byId = new Map(all.map((e) => [e.id, e.name]));
   const canEdit = can(viewer, "training.manage");
 
+  const missing = canEdit ? missingStarters(all).length : 0;
+  const starters = missing ? (
+    <ActionForm action={addStarterExercisesAction}>
+      <SubmitButton variant={all.length ? "outline" : "primary"} pendingText="Adding…">
+        Add {missing} standard {missing === 1 ? "exercise" : "exercises"}
+      </SubmitButton>
+    </ActionForm>
+  ) : null;
+
   return (
     <div>
-      <PageHeader kicker="Training" title="Exercise library" description={`${all.length} exercises. Video links point to media you own or are licensed to share; nothing is copied.`} />
+      <PageHeader kicker="Training" title="Exercise library" description={`${all.length} exercises. Video links point to media you own or are licensed to share; nothing is copied.`} actions={all.length ? starters : null} />
       <TrainingNav viewer={viewer} current="exercises" />
+      {Number(q.added) > 0 ? (
+        <Callout tone="ok" className="mb-4">
+          Added {Number(q.added)} {Number(q.added) === 1 ? "exercise" : "exercises"}. Open any one to change it.
+        </Callout>
+      ) : null}
       <form method="get" className="mb-4 grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto_auto] sm:items-end" role="search">
         <Field label="Search" htmlFor="ex-q">
           <Input id="ex-q" name="q" defaultValue={filters.q} placeholder="Name or coaching note" />
@@ -51,7 +67,11 @@ export default async function ExercisesPage({ searchParams }: { searchParams: Pr
         </Button>
       </form>
 
-      {list.length === 0 ? (
+      {all.length === 0 ? (
+        <EmptyState title="No exercises yet" action={starters}>
+          Start with the common lifts, jumps, sprints and core work, then add your own below.
+        </EmptyState>
+      ) : list.length === 0 ? (
         <EmptyState title="No exercises match">Try a different search or clear the filters.</EmptyState>
       ) : (
         <Card className="mb-6">

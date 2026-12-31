@@ -11,7 +11,7 @@ import { assertCan, type Viewer } from "@/lib/authz/policy";
 import { audit } from "@/lib/audit";
 import { actor, TrainingError } from "@/lib/training/common";
 import { setBodyWeight } from "@/lib/training/rel-strength";
-import { createExercise, updateExercise, type ExerciseInput } from "@/lib/training/exercises";
+import { addStarterExercises, createExercise, updateExercise, type ExerciseInput } from "@/lib/training/exercises";
 import {
   addDay,
   addItem,
@@ -78,6 +78,14 @@ function exerciseFromForm(fd: FormData): ExerciseInput {
     active: fd.has("active") ? fd.getAll("active").includes("on") : true,
   };
 }
+
+export const addStarterExercisesAction = safeAction(async () => {
+  const viewer = await requireViewer();
+  const n = await db.transaction((tx) => addStarterExercises(tx, viewer));
+  revalidatePath("/training", "layout");
+  // The button goes away once nothing is missing, so the page shows the result.
+  redirect(`/training/exercises?added=${n}`);
+});
 
 export const createExerciseAction = safeAction(async (_p: ActionState, fd: FormData) => {
   const ex = await run((tx, v) => createExercise(tx, v, exerciseFromForm(fd)));

@@ -332,3 +332,7 @@ Migration `0046_skill_checklist` (one column, one unique index). The feature lis
 Four new automation triggers, no migration: class reminder, camp sign-up received, camp payment due, waitlist spot offered. All rules start off. Sample wording is in the demo seed only; a real gym writes its own under Messages > Automations. The hourly worker scan picks them up, and each message is re-checked just before it is sent.
 
 Messages > Automations now has one button that adds a ready-made message for each trigger with no rule, all switched off. A rule can no longer be switched on while its wording is marked sample. Fixed: templates refused `{{restart_date}}` and `{{pause_kind}}`, so the membership restart message could not name the date.
+
+Empty gym check: started the app on a database with nothing but the owner, set the password through the invite link and opened 184 pages as the owner. No errors. It showed two empty starting points, now filled by one button each: automation messages and a standard exercise library (78 exercises). Browser suite on fresh data before these two buttons: 380 desktop and 377 mobile passed, 3 skipped (desktop only), 0 failed.
+
+After the two buttons: 1,995 unit tests in 124 files passed; the changed pages passed in the browser on desktop and mobile. The full browser suite was not rerun after them.

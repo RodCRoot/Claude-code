@@ -147,7 +147,8 @@ export const addStartersAction = domainAction(async (): Promise<ActionState> => 
   const v = await requireViewer();
   const n = await db.transaction((tx) => addStarters(tx, v));
   revalidatePath("/messages", "layout");
-  return { ok: true, message: n ? `Added ${n} rules, all switched off. Read each template and untick sample before switching its rule on.` : "You already have a rule for everything." };
+  // The button goes away once nothing is missing, so the page shows the result.
+  redirect(`/messages/automations?added=${n}`);
 });
 
 export const deleteRuleAction = domainAction(async (_p: ActionState, fd: FormData): Promise<ActionState> => {

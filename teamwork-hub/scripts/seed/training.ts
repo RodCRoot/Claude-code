@@ -17,9 +17,9 @@ import {
   workouts,
   type ProgressionRule,
   type SetPrescription,
-  type TrackingType,
 } from "../../src/db/schema";
 import { addDaysYmd, isoWeekday, localToUtc } from "../../src/lib/time";
+import { STARTER_EXERCISES as EXERCISES } from "../../src/lib/training/starter-exercises";
 import { instantiateAssignment } from "../../src/lib/training/assignments";
 import { expandSets, type ResolvedSetGroup } from "../../src/lib/training/formulas";
 import type { SeedCtx } from "./context";
@@ -36,65 +36,6 @@ function rand(key: string): number {
   h ^= h >>> 15;
   return (h >>> 0) / 4294967296;
 }
-
-type ExSeed = {
-  name: string;
-  category: string;
-  pattern?: string;
-  equipment?: string[];
-  tracking?: TrackingType;
-  unit?: "lb" | "kg" | "s" | "m" | "yd" | "reps";
-  uni?: boolean;
-  bw?: number;
-  notes?: string;
-  maxFrom?: string;
-  subs?: string[];
-};
-
-const EXERCISES: ExSeed[] = [
-  { name: "Back Squat", category: "Lower body", pattern: "squat", equipment: ["barbell", "rack"], notes: "Brace before descent; knees track over toes; drive up through mid-foot.", subs: ["Front Squat", "Goblet Squat"] },
-  { name: "Front Squat", category: "Lower body", pattern: "squat", equipment: ["barbell", "rack"], maxFrom: "Back Squat", notes: "Elbows high; % loads use the Back Squat max.", subs: ["Goblet Squat"] },
-  { name: "Goblet Squat", category: "Lower body", pattern: "squat", equipment: ["dumbbell"], notes: "Hold the bell at the chest; sit between the hips." },
-  { name: "Trap Bar Deadlift", category: "Lower body", pattern: "hinge", equipment: ["trap bar"], notes: "Push the floor away; hips and shoulders rise together.", subs: ["Romanian Deadlift"] },
-  { name: "Romanian Deadlift", category: "Lower body", pattern: "hinge", equipment: ["barbell"], notes: "Soft knees, hips back, bar close to legs." },
-  { name: "Rear-Foot Elevated Split Squat", category: "Lower body", pattern: "lunge", equipment: ["dumbbell", "bench"], uni: true, subs: ["Walking Lunge", "Step-Up"] },
-  { name: "Walking Lunge", category: "Lower body", pattern: "lunge", equipment: ["dumbbell"], uni: true },
-  { name: "Single-Leg RDL", category: "Lower body", pattern: "hinge", equipment: ["dumbbell"], uni: true },
-  { name: "Step-Up", category: "Lower body", pattern: "lunge", equipment: ["dumbbell", "box"], uni: true },
-  { name: "Hip Thrust", category: "Lower body", pattern: "hinge", equipment: ["barbell", "bench"] },
-  { name: "Nordic Hamstring Curl", category: "Lower body", pattern: "hinge", equipment: ["partner"], tracking: "bodyweight_reps", unit: "reps", bw: 0.6 },
-  { name: "Lateral Lunge", category: "Lower body", pattern: "lunge", equipment: ["dumbbell"], uni: true },
-  { name: "Bench Press", category: "Upper body", pattern: "horizontal push", equipment: ["barbell", "bench"], notes: "Feet planted, shoulder blades pinned, bar to lower chest.", subs: ["Incline Dumbbell Press", "Push-Up"] },
-  { name: "Incline Dumbbell Press", category: "Upper body", pattern: "horizontal push", equipment: ["dumbbell", "bench"] },
-  { name: "Push-Up", category: "Upper body", pattern: "horizontal push", tracking: "bodyweight_reps", unit: "reps", bw: 0.64 },
-  { name: "Pull-Up", category: "Upper body", pattern: "vertical pull", equipment: ["pull-up bar"], tracking: "bodyweight_reps", unit: "reps", bw: 1, subs: ["Chin-Up", "Inverted Row"] },
-  { name: "Chin-Up", category: "Upper body", pattern: "vertical pull", equipment: ["pull-up bar"], tracking: "bodyweight_reps", unit: "reps", bw: 1 },
-  { name: "Dumbbell Row", category: "Upper body", pattern: "horizontal pull", equipment: ["dumbbell", "bench"], uni: true },
-  { name: "Inverted Row", category: "Upper body", pattern: "horizontal pull", equipment: ["rack", "barbell"], tracking: "bodyweight_reps", unit: "reps", bw: 0.6 },
-  { name: "Overhead Press", category: "Upper body", pattern: "vertical push", equipment: ["barbell"] },
-  { name: "Landmine Press", category: "Upper body", pattern: "vertical push", equipment: ["landmine"], uni: true },
-  { name: "Face Pull", category: "Accessory", pattern: "horizontal pull", equipment: ["cable"] },
-  { name: "Power Clean", category: "Olympic", pattern: "olympic", equipment: ["barbell", "platform"], notes: "Jump and shrug, fast elbows, catch in a quarter squat.", subs: ["Hang Clean", "Box Jump"] },
-  { name: "Hang Clean", category: "Olympic", pattern: "olympic", equipment: ["barbell"], maxFrom: "Power Clean" },
-  { name: "Push Press", category: "Olympic", pattern: "vertical push", equipment: ["barbell"] },
-  { name: "Box Jump", category: "Plyometric", pattern: "jump", equipment: ["box"], tracking: "reps", unit: "reps", notes: "Land soft and tall; step down." },
-  { name: "Broad Jump", category: "Plyometric", pattern: "jump", tracking: "reps", unit: "reps" },
-  { name: "Single-Leg Hop", category: "Plyometric", pattern: "jump", tracking: "reps", unit: "reps", uni: true },
-  { name: "Depth Jump", category: "Plyometric", pattern: "jump", equipment: ["box"], tracking: "reps", unit: "reps" },
-  { name: "Med Ball Slam", category: "Plyometric", pattern: "rotation", equipment: ["medicine ball"], tracking: "reps", unit: "reps" },
-  { name: "Med Ball Rotational Throw", category: "Plyometric", pattern: "rotation", equipment: ["medicine ball", "wall"], tracking: "reps", unit: "reps", uni: true },
-  { name: "10-yd Sprint", category: "Speed", pattern: "sprint", tracking: "time", unit: "s", notes: "Full recovery between reps." },
-  { name: "A-Skip", category: "Speed", pattern: "sprint", tracking: "distance", unit: "yd" },
-  { name: "Pro Agility (5-10-5)", category: "Speed", pattern: "sprint", tracking: "time", unit: "s" },
-  { name: "Plank", category: "Core", pattern: "anti-rotation", tracking: "time", unit: "s" },
-  { name: "Side Plank", category: "Core", pattern: "anti-rotation", tracking: "time", unit: "s", uni: true },
-  { name: "Dead Bug", category: "Core", pattern: "anti-rotation", tracking: "reps", unit: "reps" },
-  { name: "Pallof Press", category: "Core", pattern: "anti-rotation", equipment: ["band"], tracking: "reps", unit: "reps", uni: true },
-  { name: "Farmer Carry", category: "Conditioning", pattern: "carry", equipment: ["dumbbell"], tracking: "distance", unit: "yd" },
-  { name: "Bear Crawl", category: "Conditioning", pattern: "carry", tracking: "distance", unit: "yd" },
-  { name: "Sled Push", category: "Conditioning", pattern: "sprint", equipment: ["sled"], tracking: "distance", unit: "yd" },
-  { name: "World's Greatest Stretch", category: "Mobility", tracking: "reps", unit: "reps", uni: true },
-];
 
 type ItemSeed = { ex: string; label: string; type?: "straight" | "superset" | "circuit"; rx: SetPrescription[]; prog?: ProgressionRule; notes?: string };
 
