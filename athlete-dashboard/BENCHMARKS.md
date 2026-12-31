@@ -66,6 +66,10 @@ Squat max divided by bodyweight is the main body-related number. In 492 elite yo
 
 Tables with only an average and spread give approximate percentiles, marked "~".
 
+## Tests we can now store
+
+Change of direction (5-0-5 and pro agility), med ball throw, single-leg calf raise, 10-5 hops, 30-15 run, 2000 m row and clubhead speed. They show only when someone has a result. They have no published norms here yet, so they compare an athlete with themselves. Clubhead speed is never ranked under 18, and adults 30 and up are never ranked with teens or held to the 1.4 squat standard.
+
 ## Gaps
 
 - No free, usable elite tables found for high school volleyball, baseball or basketball, or for high school RSI modified or braking impulse. The dashboard says so instead of guessing.

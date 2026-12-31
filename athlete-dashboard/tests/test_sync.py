@@ -210,6 +210,12 @@ class SyncTest(unittest.TestCase):
         cols = ["Timestamp", "Your full name", ts.CHECKINS["daily"]["sleep"][0]]; self.w("odd.csv", cols, [dict(zip(cols, [self.gform(1), "Jo Demo", "8"]))])
         self.assertEqual(self.run_sync("--no-hawkin")["jo-demo"]["checkins"], [dict(date=iso(1), kind="daily", sleep=8)]); self.assertTrue(any("missing or reworded" in x["problem"] for x in self.reviews()))
 
+    def test_levels_and_focus(self):
+        self.edit(0, level_power="3", level_squat="7", level_hinge="2", focus="Speed", focus_2="nonsense"); a = self.run_sync("--no-hawkin")["pat-sample"]
+        self.assertEqual((a["levels"], a["focus"]), ({"power": 3, "hinge": 2}, {"first": "speed", "second": None}))
+        self.edit(0, level_power="", level_squat="", level_hinge="2.5", focus="abs", focus_2=""); a = self.run_sync("--no-hawkin")["pat-sample"]
+        self.assertNotIn("levels", a); self.assertNotIn("focus", a); self.assertTrue(any("focus is not usable" in x["problem"] for x in self.reviews())); self.assertIn("clubspeed", ts.TESTS)
+
     def test_checkin_times(self):
         for v, want in [("9/5/2026 15:04:05", "2026-09-05T15:04:05"), ("2026/09/05 3:04:05 PM EST", "2026-09-05T15:04:05"), ("2026-09-05 15:04:05", "2026-09-05T15:04:05"), ("9/5/2026", "2026-09-05"), ("2026-09-05", "2026-09-05"), ("soon", None), ("", None)]: self.assertEqual(ts.stamp(v), want)
         if ts.TZ: self.assertEqual(ts.stamp("2026-09-05T02:00:00Z"), "2026-09-04T22:00:00")

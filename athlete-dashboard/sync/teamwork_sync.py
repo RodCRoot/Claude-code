@@ -51,11 +51,11 @@ HAWKIN = {
 }
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
 TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean", "height",
-         "cod505", "proagility", "medball", "calfraise", "hop105", "run3015", "erg2k"} | {k for k, _ in LIFTS}
+         "cod505", "proagility", "medball", "calfraise", "hop105", "clubspeed", "run3015", "erg2k"} | {k for k, _ in LIFTS}
 UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "height": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%",
          "cod505": "s", "proagility": "s", "calfraise": "reps", "run3015": "km/h", "erg2k": "s"}      # type erg2k in seconds
 ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "grad_year", "school_teams", "club_teams", "groups", "coach", "member_since", "phase", "next_test",
-               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "checkin_ok", "pick_test", "pick_target", "pick_by", "pick_why", "notes", "parent_note", "active"]
+               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "checkin_ok", "pick_test", "pick_target", "pick_by", "pick_why", "level_power", "level_squat", "level_hinge", "focus", "focus_2", "notes", "parent_note", "active"]
 INJURY_COLS = ["athlete", "type", "what", "side", "date", "status", "in_training"]      # injuries.csv: type injury or surgery, status active or cleared
 GRADE_GROUPS = [("Youth", 5), ("Middle School", 8), ("High School", 12), ("College", 99)]   # last grade in each. Keep the same as CONFIG.gradeGroups
 SCHOOL_CUTOFF = (8, 1)                              # must be 5 by this date to start kindergarten. Used only to estimate a missing grad_year
@@ -79,6 +79,7 @@ CHECKINS = {
         "level": ("How hard was the training?", "scale", 0, 2), "loved": ("Which exercises did you love?", "text", 0, 300), "hated": ("Which exercises did you not like?", "text", 0, 300),
         "helping": ("Which exercises do you feel are helping you most?", "text", 0, 300), "next": ("What would you like more of next block?", "text", 0, 300)}}
 CHOICES = {"health": ["No", "It bothered me, but I did it all", "I cut back", "I missed training"], "level": ["Too easy", "About right", "Too hard"]}      # 0, 1, 2..., when the words come without the number
+FOCUS = ("jump", "speed", "strength", "muscle", "engine", "healthy", "lean")   # same keys as FOCUS in index.html
 CHECKIN_AGE = 13                                    # younger than this needs checkin_ok = yes in athletes.csv
 # ---------------------------------------------------------------------------------------------------
 
@@ -513,6 +514,11 @@ class Sync:
             opted = pick(r, "body_opt_in").lower() in ("yes", "y", "true", "1")
             if opted: people[aid]["bodyOptIn"] = True
             else: people[aid]["goals"].pop("weight", None)
+            lv = {k: int(num(pick(r, "level_" + k))) for k in ("power", "squat", "hinge") if num(pick(r, "level_" + k)) in (1, 2, 3)}   # signed off by a coach
+            if lv: p["levels"] = lv
+            if pick(r, "focus").lower() in FOCUS:                    # the dashboard only shows "lean" for adults
+                p["focus"] = {"first": pick(r, "focus").lower(), "second": pick(r, "focus_2").lower() if pick(r, "focus_2").lower() in FOCUS else None}
+            elif pick(r, "focus"): self.flag("athletes.csv", name, "", "focus is not usable", "Use one of: " + ", ".join(FOCUS))
             ok = pick(r, "checkin_ok").lower()                      # anything other than a clear yes counts as no
             if ok: p["checkinOk"] = ok in ("yes", "y", "true", "1")
             for n in [name, *pick(r, "aliases").split(";")]:
@@ -678,7 +684,7 @@ class Sync:
         if page.count(slot) != 1: raise RuntimeError("index.html has no synced-data slot")
         save("dashboard.html", page.replace(slot, slot + blob.replace("<", "\\u003c")))
         # Same page for the gym TV or a shared tablet, with the coach-only parts taken out of the file itself
-        hide = ("history", "notes", "bodyOptIn", "jumpDays", "checkins", "checkinOk")
+        hide = ("history", "notes", "bodyOptIn", "jumpDays", "checkins", "checkinOk", "levels", "focus")
         shared = [{**{k: v for k, v in a.items() if k not in hide}, "tests": {k: v for k, v in a["tests"].items() if k != "height"}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
         save("dashboard-shared.html", page.replace(slot, slot + pack(shared).replace("<", "\\u003c")))
 

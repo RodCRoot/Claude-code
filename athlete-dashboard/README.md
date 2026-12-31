@@ -10,6 +10,7 @@ Open `index.html` in any browser. The eight athletes in it are made up.
 |---|---|
 | Testing day | One athlete, or **Enter a whole group** for everyone in the current filter. Both use the same outlier check. |
 | Team view | New bests, rankings and a sortable table. Follows the search, group and coach filters. |
+| Plan today's group | In Team view. Tick who is here and get 3 versions of each move, weights and last-block stations. |
 | Parent report | One page per athlete. **All in this filter** prints a stack. |
 | Gym TV | Full screen, changes every 14 seconds. Click or use the arrow keys to move, Escape to leave. |
 
@@ -23,6 +24,8 @@ Gym TV shows first name, last initial, results, sport and streaks. It never show
 - **Before vs since an injury** sits behind the coach-only button. It compares the best result in the year before with the latest one after. The 90% line is `returnPct` in `CONFIG`. It is a starting point, not a medical clearance.
 - **Body check** lets an athlete tap where it is sore (once) or painful (twice). Marks stay on that device, and coaches read them behind the coach-only button. The flag never names the body part. Download or clear them under Data.
 - **Check-ins** are three short forms: today (30 seconds), my week (2 minutes) and end of block (what they loved, what they did not, what they feel is helping). Press Check-in at the top for a list of names on the gym tablet. Answers sit behind the coach-only button, never on the parent report or gym TV. Under 13 needs a parent's OK first. How to collect them at home, and why each question is there: [CHECKINS.md](CHECKINS.md).
+- **My plan** shows the athlete's level on power, squat and hinge, a first weight, what earns the next level, and a last block that fits their goal. Coaches sign off levels behind the coach-only button. Rules and sources: [PLAN.md](PLAN.md).
+- **Sport profile** shows the 4 to 6 tests that matter for that sport and position. From 14 to 29 it can be a radar chart (first test to goal). From 16 it can also compare with athletes of the same sex and level, once 30 have tested. Everyone else gets bars. Dance, gymnastics, skating and distance never show bodyweight or strength for size.
 - **Due for a retest** is in Team view: 8 weeks or more since the last jump, 10-yard sprint or squat. Change `retestDays` or `retestTests` in `CONFIG`.
 - **Growth notes** sit behind the coach-only button: height gained, a heads-up above 7.2 cm (2.8 in) a year, and weight changes of 5% or more. They are never flags. Measure standing height every 3 months.
 
