@@ -340,3 +340,7 @@ After the two buttons: 1,995 unit tests in 124 files passed; the changed pages p
 Class limits per month (migration 0047): a plan can allow a number of classes per calendar month, enforced the same way as the weekly limit (booking, waitlist, staff override with a reason). Fixed in the Zen Planner membership import: members on a monthly limit, or on a class card with no remaining count in the file, were imported as unlimited.
 
 Families see how many classes they have used this week or month on My Reservations. The paying parent can release a camp spot that has not been paid for; a paid, part-paid or in-progress payment still goes through the front desk.
+
+Reports, the savings suggestion, the monthly recap and the membership check now read a plan's own weekly or monthly limit instead of guessing from its name. The kiosk offers the ready check for a second class when the first one was skipped. The membership audit page has browser tests.
+
+Checks (2026-12-31): 2,002 tests in 124 files. Full browser suite before the last small changes: 382 of 383 desktop and 379 of 383 phone passed, 3 skipped; the one failure at each size was the kiosk ready check, fixed since. The affected specs were then rerun at both sizes and passed; the whole suite was not rerun.

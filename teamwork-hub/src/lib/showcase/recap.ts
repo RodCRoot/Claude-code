@@ -172,9 +172,9 @@ export async function computeRecap(tx: Tx, orgId: string, athleteId: string, mon
         where b.org_id = ${orgId} and b.athlete_id = ${athleteId} and b.status = 'attended' and s.status <> 'cancelled'
           and s.starts_at >= ${from} and s.starts_at < ${to}`,
   );
-  const [plan] = await q<{ cap: number | null }>(
+  const [plan] = await q<{ cap: number | null; per_month: number | null }>(
     tx,
-    sql`select pv.classes_per_week as cap from memberships m join product_versions pv on pv.id = m.product_version_id
+    sql`select pv.classes_per_week as cap, pv.classes_per_month as per_month from memberships m join product_versions pv on pv.id = m.product_version_id
         where m.org_id = ${orgId} and m.athlete_id = ${athleteId} and m.start_date <= ${end} and (m.end_date is null or m.end_date >= ${start})
           and m.status not in ('cancelled','expired') order by m.start_date desc limit 1`,
   );
@@ -252,7 +252,7 @@ export async function computeRecap(tx: Tx, orgId: string, athleteId: string, mon
     asOf,
     generatedAt: (opts.now ?? new Date()).toISOString(),
     athleteFirstName: who.first,
-    sessions: { attended: att?.attended ?? 0, missed: att?.missed ?? 0, planPerWeek: plan?.cap ?? null, planned: plannedForMonth(plan?.cap ?? null, days), stillBooked: att?.booked ?? 0 },
+    sessions: { attended: att?.attended ?? 0, missed: att?.missed ?? 0, planPerWeek: plan?.cap ?? null, planned: plan?.per_month ?? plannedForMonth(plan?.cap ?? null, days), stillBooked: att?.booked ?? 0 },
     training: {
       workoutsCompleted: wo?.done ?? 0,
       workoutsPlanned: wo?.planned ?? 0,

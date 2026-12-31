@@ -4,6 +4,7 @@ import { activitySessions, auditEvents, bodyRegionReports, bookings, checkinKios
 import { AuthzError } from "@/lib/authz/policy";
 import { UserError } from "@/lib/actions";
 import { baselineV1, completionV1, farFromBaseline, intensityGapV1 } from "@/lib/checkins/baseline";
+import { sha256 } from "@/lib/auth/session";
 import { afterTarget, issueKioskReadyPass, preWindow, readyTarget, REVIEW_TASK_TITLE, DISLIKE_TASK_TITLE, submitAfter, submitKioskReady, submitReady } from "@/lib/checkins/core";
 import { DEFAULT_CHECKIN_SETTINGS, checkinSettings, saveCheckinSettings } from "@/lib/checkins/settings";
 import { athleteCheckinTrends, checkinCompletionSummary, checkinDetail, classInsightsFor, openCheckinAlerts, pendingCheckins, reviewCheckin, sessionReadiness, setIntendedRpe } from "@/lib/checkins/views";
@@ -490,6 +491,24 @@ describe("kiosk", () => {
     // Used once; and no second pass once the ready check exists.
     await expect(db().transaction((tx) => submitKioskReady(tx, kiosk, { token: pass!.token, readiness: 1, soreness: 9 }, now))).rejects.toBeInstanceOf(UserError);
     expect(await db().transaction((tx) => issueKioskReadyPass(tx, kiosk, { pin: "7391", now }))).toBeNull();
+  });
+
+  it("two classes close together: a skipped offer does not hide the other class, and stays available", async () => {
+    const kiosk = await V("kiosk");
+    const { booking: b1 } = await w.booking(ctx.athletes.owen, 0, "booked");
+    const [s1] = await db().select().from(scheduleSessions).where(eq(scheduleSessions.id, b1.sessionId));
+    const [s2] = await db().insert(scheduleSessions).values({ ...s1, id: undefined, seriesId: null, title: "Second class", coachUserId: null, startsAt: new Date(s1.startsAt.getTime() + 60_000) }).returning();
+    const [b2] = await db().insert(bookings).values({ orgId: ctx.orgId, sessionId: s2.id, athleteId: ctx.athletes.owen, status: "booked" }).returning();
+    const mine = [b1.id, b2.id];
+    await db().transaction(async (tx) => setCheckInPin(tx, await V("rod"), { athleteId: ctx.athletes.owen, pin: "5937" }));
+    const now = new Date("2026-10-12T20:50:00Z");
+    await db().transaction((tx) => kioskPinCheckIn(tx, kiosk, { pin: "5937", sessionKey: key, now }));
+    const offer = async () => {
+      const pass = await db().transaction((tx) => issueKioskReadyPass(tx, kiosk, { pin: "5937", now }));
+      return (await db().select().from(checkinKioskPasses).where(eq(checkinKioskPasses.tokenHash, sha256(pass!.token))))[0].bookingId;
+    };
+    expect([await offer(), await offer()].sort()).toEqual([...mine].sort());
+    expect(mine).toContain(await offer());
   });
 
   it("a pass expires, and no pass is issued when the kiosk offer is off", async () => {

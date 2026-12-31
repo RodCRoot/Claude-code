@@ -265,7 +265,7 @@ export default async function MembershipStatusPage({ params }: { params: Promise
               <>
                 <p>
                   Paying <strong>{ru.monthlyMinor == null ? "—" : formatMoney(ru.monthlyMinor)}/month</strong> for{" "}
-                  {ru.weeklyCap == null ? "an uncapped plan" : <strong>{ru.weeklyCap}/week</strong>}; attending{" "}
+                  {ru.weeklyCap == null ? "a plan with no class limit" : <strong>{ru.weeklyCap}/week</strong>}; attending{" "}
                   <strong>{ru.avgPerWeek == null ? "—" : ru.avgPerWeek.toFixed(1)}/week</strong> ({ru.visits30} visits in 30 days
                   {ru.costPerVisit30Minor != null ? `, ${formatMoney(ru.costPerVisit30Minor)} per visit` : ""}).
                 </p>
@@ -274,8 +274,8 @@ export default async function MembershipStatusPage({ params }: { params: Promise
                     ? `No attended visit for ${r.policy.dormantAfterDays}+ days while billed — expect a refund or hold request.`
                     : `Visited within the last ${r.policy.dormantAfterDays} days (policy dormancy threshold).`}
                 </Callout>
-                <Callout tone={ru.aboveCap ? "warn" : "ok"} title={ru.aboveCap ? "Consistently above the plan's weekly cap" : "Within the plan's weekly cap"}>
-                  {ru.aboveCap ? "Over the cap in most of the last 8 weeks — the plan may not match actual use." : ru.weeklyCap == null ? "Plan has no weekly cap." : "No consistent over-use in the last 8 weeks."}
+                <Callout tone={ru.aboveCap ? "warn" : "ok"} title={ru.aboveCap ? "Consistently above the plan's limit" : "Within the plan's limit"}>
+                  {ru.aboveCap ? "Over the limit in most of the last 8 weeks — the plan may not match actual use." : ru.weeklyCap == null ? "This plan has no class limit." : "No consistent over-use in the last 8 weeks."}
                 </Callout>
               </>
             )}
@@ -333,7 +333,7 @@ export default async function MembershipStatusPage({ params }: { params: Promise
                     <dd>{m.nextBillDate ? fmtDate(m.nextBillDate) : "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-ink-3">Weekly cap</dt>
+                    <dt className="text-xs text-ink-3">Classes a week</dt>
                     <dd>{m.unlimited ? "unlimited" : m.weeklyCap ?? "—"}</dd>
                   </div>
                   <div className="col-span-2">

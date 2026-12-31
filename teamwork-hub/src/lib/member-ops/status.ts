@@ -87,7 +87,7 @@ export async function membershipStatusReport(tx: Tx, v: Viewer, personId: string
   const mRows = await rowsOf(
     tx,
     sql`select m.id, m.status, m.start_date, m.end_date, m.cancel_at, m.next_bill_date, m.billing_anchor_day, m.billing_provider, m.payer_account_id,
-          pr.name as product, pr.kind, pv.price_minor, pv.interval, pv.interval_count, pv.credits_per_period, pv.unlimited, pv.commitment_months, pv.cancellation_notice_days,
+          pr.name as product, pr.kind, pv.price_minor, pv.interval, pv.interval_count, pv.credits_per_period, pv.classes_per_week, pv.classes_per_month, pv.unlimited, pv.commitment_months, pv.cancellation_notice_days,
           d.name as discount_name, d.kind as discount_kind, d.value as discount_value, d.active as discount_active
         from memberships m join product_versions pv on pv.id = m.product_version_id join products pr on pr.id = pv.product_id
         left join discounts d on d.id = m.discount_id
@@ -136,7 +136,7 @@ export async function membershipStatusReport(tx: Tx, v: Viewer, personId: string
       interval,
       intervalCount: Number(m.interval_count),
       monthlyMinor: monthly,
-      weeklyCap: weeklyCap({ productName: m.product as string, creditsPerPeriod: m.credits_per_period == null ? null : Number(m.credits_per_period), unlimited: !!m.unlimited, interval, intervalCount: Number(m.interval_count) }),
+      weeklyCap: weeklyCap({ productName: m.product as string, classesPerWeek: m.classes_per_week == null ? null : Number(m.classes_per_week), classesPerMonth: m.classes_per_month == null ? null : Number(m.classes_per_month), creditsPerPeriod: m.credits_per_period == null ? null : Number(m.credits_per_period), unlimited: !!m.unlimited, interval, intervalCount: Number(m.interval_count) }),
       unlimited: !!m.unlimited,
       startDate: start,
       endDate: ymd(m.end_date),

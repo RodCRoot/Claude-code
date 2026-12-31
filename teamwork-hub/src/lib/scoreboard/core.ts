@@ -247,7 +247,7 @@ export function membershipCtes(c: Ctx): SQL {
              when m.status in ('cancelled','expired') then coalesce(m.cancel_at, (m.updated_at at time zone ${c.tz})::date) end as ended_on,
         pr.id as product_id, pr.name as product, (pr.kind = 'trial') as trial_product, pv.trial_days,
         (m.start_date + pv.trial_days) as trial_until,
-        pv.classes_per_week, pv.unlimited, pv.interval, pv.interval_count, pv.credits_per_period, pv.currency,
+        pv.classes_per_week, pv.classes_per_month, pv.unlimited, pv.interval, pv.interval_count, pv.credits_per_period, pv.currency,
         coalesce(case when jsonb_typeof(m.location_ids) = 'array' then m.location_ids end, pr.location_ids, '[]'::jsonb) as loc_scope,
         (pv.price_minor - case when d.id is null or not d.active then 0
                                when d.kind = 'percent' then round(pv.price_minor * d.value / 100.0)

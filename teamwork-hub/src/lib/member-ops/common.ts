@@ -110,11 +110,13 @@ export function monthlyEquivalent(amountMinor: number, interval: PlanShape["inte
 }
 
 /**
- * The plan's weekly visit cap. Taken from the plan name ("2x/Week", "1x per Week") when present,
- * otherwise from credits per period (monthly credits ÷ 4, weekly credits as-is). Unlimited → null.
+ * The plan's weekly visit cap. The plan's own limit wins (a monthly limit counts as a quarter per
+ * week), then the plan name ("2x/Week", "1x per Week"), then credits per period (monthly credits ÷ 4, weekly credits as-is). Unlimited → null.
  */
-export function weeklyCap(p: Pick<PlanShape, "productName" | "creditsPerPeriod" | "unlimited" | "interval" | "intervalCount">): number | null {
+export function weeklyCap(p: Pick<PlanShape, "productName" | "creditsPerPeriod" | "unlimited" | "interval" | "intervalCount"> & { classesPerWeek?: number | null; classesPerMonth?: number | null }): number | null {
   if (p.unlimited) return null;
+  if (p.classesPerWeek != null) return p.classesPerWeek;
+  if (p.classesPerMonth != null) return p.classesPerMonth / 4;
   const m = /(\d+)\s*x\s*(?:per|\/|a)?\s*week/i.exec(p.productName);
   if (m) return Number(m[1]);
   if (p.creditsPerPeriod == null) return null;

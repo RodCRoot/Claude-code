@@ -76,6 +76,7 @@ type MFact = {
   payerAccountId: string | null;
   productName: string;
   classesPerWeek: number | null;
+  classesPerMonth?: number | null;
   monthlyMinor: number | null;
   currency: string;
 };
@@ -250,8 +251,8 @@ export function evaluateSignals(f: AthleteFacts, s: RetentionSettings, policy: P
   if (!paused && tenureDays >= 14 && tenureDays <= 90 && !f.holds.some((h) => h.startDate >= f.firstStart)) {
     const checkpoint = tenureDays >= 90 ? 90 : tenureDays >= 60 ? 60 : tenureDays >= 30 ? 30 : tenureDays;
     const target = checkpoint === 90 ? s.onboardingVisits90 : checkpoint === 60 ? s.onboardingVisits60 : checkpoint === 30 ? s.onboardingVisits30 : Math.floor((s.onboardingVisits30 * checkpoint) / 30);
-    const cap = Math.max(...f.memberships.map((m) => m.classesPerWeek ?? Infinity));
-    const expected = Math.min(target, Number.isFinite(cap) ? cap * Math.floor(checkpoint / 7) : target);
+    const cap = Math.max(...f.memberships.map((m) => m.classesPerWeek ?? (m.classesPerMonth != null ? m.classesPerMonth / 4 : Infinity)));
+    const expected = Math.min(target, Number.isFinite(cap) ? Math.floor(cap * Math.floor(checkpoint / 7)) : target);
     const until = addDaysYmd(f.firstStart, checkpoint);
     const got = visits.filter((d) => d >= f.firstStart && d <= until).length;
     if (expected > 0 && got < expected) add("onboarding", `New member (day ${tenureDays}): ${plural(got, "visit")} in the first ${checkpoint} days, expected at least ${expected}.`);
@@ -299,7 +300,7 @@ async function loadFacts(tx: Tx, orgId: string, today: string, tz: string, s: Re
   const mRaw = await rowsOf<Record<string, unknown>>(
     tx,
     sql`select m.id, m.athlete_id, a.person_id, p.first_name || ' ' || p.last_name as name, m.status, m.kind, m.start_date, m.end_date, m.cancel_at,
-          m.commitment_ends_on, m.payer_account_id, pr.name as product_name, pv.price_minor, pv.currency, pv.interval, pv.interval_count, pv.classes_per_week,
+          m.commitment_ends_on, m.payer_account_id, pr.name as product_name, pv.price_minor, pv.currency, pv.interval, pv.interval_count, pv.classes_per_week, pv.classes_per_month,
           d.kind as discount_kind, d.value as discount_value, d.active as discount_active,
           exists (select 1 from guardianships g where g.athlete_id = a.id and g.status = 'active') as has_guardian
         from memberships m
@@ -329,6 +330,7 @@ async function loadFacts(tx: Tx, orgId: string, today: string, tz: string, s: Re
       commitmentEndsOn: ymd(r.commitment_ends_on),
       payerAccountId: (r.payer_account_id as string) ?? null,
       productName: r.product_name as string,
+      classesPerMonth: r.classes_per_month == null ? null : Number(r.classes_per_month),
       classesPerWeek: r.classes_per_week == null ? null : Number(r.classes_per_week),
       monthlyMinor: monthlyEquivalent(net, r.interval as "none" | "week" | "month" | "year", Number(r.interval_count)),
       currency: r.currency as string,

@@ -493,7 +493,10 @@ export async function issueKioskReadyPass(tx: Tx, v: Viewer, input: { pin: strin
       ),
     )
     .orderBy(asc(scheduleSessions.startsAt));
-  for (const b of todays) {
+  if (!todays.length) return null;
+  // With two classes close together, a class whose offer was skipped goes behind one not offered yet.
+  const offered = new Set((await tx.select({ id: checkinKioskPasses.bookingId }).from(checkinKioskPasses).where(inArray(checkinKioskPasses.bookingId, todays.map((b) => b.bookingId)))).map((x) => x.id));
+  for (const b of [...todays.filter((x) => !offered.has(x.bookingId)), ...todays.filter((x) => offered.has(x.bookingId))]) {
     if (preWindow(b, settings, now).state !== "open") continue;
     const { start, end } = localDayBounds(todayLocal(b.timezone, now), b.timezone);
     if (b.startsAt < start || b.startsAt >= end) continue;

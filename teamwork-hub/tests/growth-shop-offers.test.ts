@@ -305,6 +305,19 @@ describe("helpful offers: each rule with a fixture and a control athlete", () =>
     await setGrowth(ctx.orgId, { offers: { monthToMonthMonths: 3 } });
   });
 
+  it("a plan counted by month is only compared with a commitment plan of the same size", async () => {
+    const db = testDb();
+    const rod = await viewerFor(ctx, "rod");
+    const plan = (name: string, priceMinor: number, classesPerMonth: number, commitmentMonths: number) =>
+      db.transaction((tx) => createProduct(tx, rod, { name, kind: "recurring_membership", version: { priceMinor, interval: "month", classesPerMonth, commitmentMonths, effectiveFrom: "2020-01-01" } }));
+    const eight = await plan("Test 8 a Month", 20000, 8, 0);
+    await plan("Test 4 a Month (6 Months)", 10000, 4, 6);
+    await membership("jackson", eight.version.id, 150);
+    expect(await offersFor("jackson", "commitment_savings")).toHaveLength(0);
+    await plan("Test 8 a Month (6 Months)", 18000, 8, 6);
+    expect((await offersFor("jackson", "commitment_savings"))[0].familyText).toContain("$20.00 less per month");
+  });
+
   it("sibling on file but not enrolled → family discount, staff-only until an owner confirms the percent; never infers children", async () => {
     const db = testDb();
     // Ethan is enrolled; add a sibling who is already an athlete on the same billing account.

@@ -211,6 +211,8 @@ describe("member-ops helpers", () => {
     expect(weeklyCap({ productName: "Athlete/Adult Performance 2x per Week (Month to Month)", creditsPerPeriod: null, unlimited: false, interval: "month", intervalCount: 1 })).toBe(2);
     expect(weeklyCap({ productName: "Sample — 2x/Week Monthly", creditsPerPeriod: 8, unlimited: false, interval: "month", intervalCount: 1 })).toBe(2);
     expect(weeklyCap({ productName: "Ten pack", creditsPerPeriod: 12, unlimited: false, interval: "month", intervalCount: 1 })).toBe(3);
+    expect(weeklyCap({ productName: "Imported plan", classesPerWeek: 3, creditsPerPeriod: null, unlimited: false, interval: "month", intervalCount: 1 })).toBe(3);
+    expect(weeklyCap({ productName: "Eight a Month", classesPerMonth: 8, creditsPerPeriod: null, unlimited: false, interval: "month", intervalCount: 1 })).toBe(2);
     expect(weeklyCap({ productName: "Unlimited", creditsPerPeriod: null, unlimited: true, interval: "month", intervalCount: 1 })).toBeNull();
   });
   it("bill dates and months", () => {

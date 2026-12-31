@@ -374,7 +374,7 @@ async function underHalfList(c: Ctx, s: Shared): Promise<MetricRow[]> {
   const rows = await rowsOf<Row>(
     s.tx,
     sql`with ${membershipCtes(c)}
-        select ms.id, ms.athlete_id, ms.person_id, ms.name, ms.product, ms.monthly_minor, ms.classes_per_week, ms.unlimited, ms.interval, ms.interval_count, ms.credits_per_period,
+        select ms.id, ms.athlete_id, ms.person_id, ms.name, ms.product, ms.monthly_minor, ms.classes_per_week, ms.classes_per_month, ms.unlimited, ms.interval, ms.interval_count, ms.credits_per_period,
           (select count(*)::int from bookings b join schedule_sessions s on s.id = b.session_id
             where b.athlete_id = ms.athlete_id and b.status = 'attended' and s.starts_at >= ${dayStart(c, from)} and s.starts_at < ${dayEnd(c, to)}) as visits
         from ms
@@ -384,7 +384,7 @@ async function underHalfList(c: Ctx, s: Shared): Promise<MetricRow[]> {
   );
   const out: MetricRow[] = [];
   for (const r of rows) {
-    const cap = r.classes_per_week != null ? Number(r.classes_per_week) : weeklyCap({ productName: String(r.product), creditsPerPeriod: r.credits_per_period == null ? null : Number(r.credits_per_period), unlimited: !!r.unlimited, interval: r.interval as "month", intervalCount: Number(r.interval_count) });
+    const cap = weeklyCap({ classesPerWeek: r.classes_per_week == null ? null : Number(r.classes_per_week), classesPerMonth: r.classes_per_month == null ? null : Number(r.classes_per_month), productName: String(r.product), creditsPerPeriod: r.credits_per_period == null ? null : Number(r.credits_per_period), unlimited: !!r.unlimited, interval: r.interval as "month", intervalCount: Number(r.interval_count) });
     if (!cap) continue;
     const paidFor = cap * weeks;
     const visits = num(r.visits);

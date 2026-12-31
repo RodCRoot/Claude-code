@@ -102,6 +102,8 @@ type MRow = {
   interval: "none" | "week" | "month" | "year";
   intervalCount: number;
   creditsPerPeriod: number | null;
+  classesPerWeek: number | null;
+  classesPerMonth: number | null;
   unlimited: boolean;
   commitmentMonths: number;
   siblingPercentOff: number | null;
@@ -143,7 +145,7 @@ async function loadFacts(tx: Tx, orgId: string, today: string, tz: string, polic
     tx,
     sql`select m.id, m.athlete_id, a.person_id, p.first_name || ' ' || p.last_name as athlete_name, m.payer_account_id, pa.name as payer_name,
           m.status, m.start_date, m.end_date, m.cancel_at, m.next_bill_date, m.billing_anchor_day, m.billing_provider,
-          pr.name as product_name, pr.kind as product_kind, pv.price_minor, pv.interval, pv.interval_count, pv.credits_per_period, pv.unlimited,
+          pr.name as product_name, pr.kind as product_kind, pv.price_minor, pv.interval, pv.interval_count, pv.credits_per_period, pv.classes_per_week, pv.classes_per_month, pv.unlimited,
           pv.commitment_months, (pv.family_discount->>'siblingPercentOff')::int as sibling_pct,
           m.discount_id, d.kind as discount_kind, d.value as discount_value, d.active as discount_active
         from memberships m
@@ -174,6 +176,8 @@ async function loadFacts(tx: Tx, orgId: string, today: string, tz: string, polic
       priceMinor: Number(r.price_minor),
       interval: r.interval as MRow["interval"],
       intervalCount: Number(r.interval_count),
+      classesPerWeek: r.classes_per_week == null ? null : Number(r.classes_per_week),
+      classesPerMonth: r.classes_per_month == null ? null : Number(r.classes_per_month),
       creditsPerPeriod: r.credits_per_period == null ? null : Number(r.credits_per_period),
       unlimited: !!r.unlimited,
       commitmentMonths: Number(r.commitment_months ?? 0),
@@ -684,7 +688,7 @@ export function detectExceptions(f: AuditFacts, policy: MembershipPolicy, today:
   if (zpEstimatedOnly)
     skipped.push(`${zpEstimatedOnly} Zen Planner-billed membership(s) have no imported bill history, so their amounts are estimates (bill dates on the anchor day × plan rate) and their card status is not visible here. Verify in Zen Planner.`);
   if (none) skipped.push(`${none} live membership(s) with no billing provider were skipped for billing checks.`);
-  if (uncapped) skipped.push(`${uncapped} live membership(s) have no weekly cap (unlimited or no credits) and were skipped for over-use.`);
+  if (uncapped) skipped.push(`${uncapped} live membership(s) have no class limit (unlimited or no credits) and were skipped for over-use.`);
   skipped.push(
     "Families are grouped by household for the family rate (not by payer account); members on hold and Zen Planner-billed memberships are not counted, and only memberships the hub bills are checked.",
     "In-season plans are recognized by plan name (\"In Season\"). Hold/in-season months use 30.44-day months.",

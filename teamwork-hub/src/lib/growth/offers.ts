@@ -76,6 +76,7 @@ type LiveMembership = {
   interval: string;
   interval_count: number;
   classes_per_week: number | null;
+  classes_per_month: number | null;
   unlimited: boolean;
   commitment_months: number;
   product_id: string;
@@ -104,7 +105,7 @@ export async function computeOffers(tx: Tx, orgId: string, opts: { today: string
     await rows<LiveMembership>(
       tx,
       sql`select m.id, m.athlete_id, m.payer_account_id, m.kind, m.status, m.start_date, m.end_date,
-            pv.price_minor, pv.currency, pv.interval, pv.interval_count, pv.classes_per_week, pv.unlimited, pv.commitment_months,
+            pv.price_minor, pv.currency, pv.interval, pv.interval_count, pv.classes_per_week, pv.classes_per_month, pv.unlimited, pv.commitment_months,
             p.id as product_id, p.name as product_name
           from memberships m join product_versions pv on pv.id = m.product_version_id join products p on p.id = pv.product_id
             join athletes a on a.id = m.athlete_id
@@ -234,7 +235,7 @@ export async function computeOffers(tx: Tx, orgId: string, opts: { today: string
   for (const m of live.filter((x) => x.kind === "regular" && x.commitment_months === 0 && x.start_date <= m2mSince)) {
     const twin = plans
       .filter((p) => p.product.id !== m.product_id && p.v.commitmentMonths > 0 && p.v.interval === m.interval && p.v.intervalCount === m.interval_count && p.v.currency === m.currency)
-      .filter((p) => (p.v.classesPerWeek ?? null) === (m.classes_per_week ?? null) && p.v.unlimited === m.unlimited && p.v.priceMinor < num(m.price_minor))
+      .filter((p) => (p.v.classesPerWeek ?? null) === (m.classes_per_week ?? null) && (p.v.classesPerMonth ?? null) === (m.classes_per_month ?? null) && p.v.unlimited === m.unlimited && p.v.priceMinor < num(m.price_minor))
       .sort((x, y) => x.v.priceMinor - y.v.priceMinor)[0];
     if (!twin) continue; // only if the catalog has one
     const save = monthly(num(m.price_minor), m.interval, m.interval_count) - monthly(twin.v.priceMinor, twin.v.interval, twin.v.intervalCount);
