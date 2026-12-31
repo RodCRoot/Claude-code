@@ -81,7 +81,11 @@ test("owner works the follow-ups queue and a member's journey panel", async ({ p
   await expect(queue.getByText("Final bill settled").first()).toBeHidden(); // not due yet (7 days after the cancellation)
   const onboarding = page.getByRole("list", { name: "Onboarding steps" });
   await expect(onboarding.getByRole("link", { name: member.name, exact: true }).first()).toBeVisible();
-  await expect(onboarding.locator("li", { hasText: member.name }).filter({ hasText: "Payment method on file" })).toHaveCount(1); // billing step, due today, no card saved
+  // Billing step, due today, no card saved. The list comes in pages, and other tests add members to it.
+  const cardStep = onboarding.locator("li", { hasText: member.name }).filter({ hasText: "Payment method on file" });
+  for (let n = 1; n <= 10 && (await cardStep.count()) === 0; n++) await page.goto(`/follow-ups?kind=onboarding&page=${n}`);
+  await expect(cardStep).toHaveCount(1);
+  await page.goto("/follow-ups");
 
   // Filter by owner role and by type.
   await page.getByLabel("Type").selectOption("hold");

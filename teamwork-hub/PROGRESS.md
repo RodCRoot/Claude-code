@@ -299,3 +299,17 @@ On staging since 2026-12-26 04:06 UTC (commit `f3fdb0d`, approved by Rod); no mi
 - **Checks:** vitest 1918 passed; typecheck, lint and build clean; watch browser tests 6 of 6.
 - **Slow scoreboard pages found by the full browser run (719 passed, 2 skipped, 1 failed):** Monthly funnel and Marketing economics took about 4 s to open or save, even with sample data. PostgreSQL was compiling the monthly query (JIT), not running it. The app's own connections now turn JIT off: about 0.35 s. The failing test, which allows 5 s for a save, failed 9 of 30 repeats before and 0 of 30 after.
 - **Final checks after the JIT change:** browser suite 720 passed, 2 skipped, 0 failed. vitest 1917 passed and 1 failed: a go-live test still expected the old "app does not exist yet" sentence. The test now expects the new sentence and its file passes 26 of 26 (the whole suite was not rerun for that one-line test change).
+
+## Checkpoint 25 — Front desk, speed and movement screen (2026-12-31)
+Two migrations: `0043_session_moved_from` (one column) and `0044_movement_screens` (one table). No new setting.
+
+- **Front desk:** the class page opens on the roster with badges for past-due bills, missing forms, holds, first visits, milestones and birthdays; check in everyone still booked; add a walk-in and check them in with one button. A past-due badge opens that family's bills.
+- **Phone check-in:** the kiosk shows a code that is good for 15 minutes; a family scans it, signs in and taps a name. Signing in now returns people to the page they asked for.
+- **Find people by typing** in the top bar and in every staff form that used to list the whole roster. Long lists come in pages with totals over all matches.
+- **Memberships:** hold, change plan, In Season and cancel are one click from the profile, one form at a time. Upcoming bookings and past visits are listed separately (future bookings used to show as recent visits).
+- **Schedule:** one class, or this and following, can move to another weekday without the schedule recreating the old one.
+- **Settings:** owners set the deadlines for member requests. Staff with health access can type a body weight.
+- **Movement screen** on the athlete progress page, health access only.
+- **Speed at five years of synthetic history** (157 pages per role, local machine): owner median 17 ms, slowest 640 ms (`/scoreboard`); coach median 12 ms, slowest 296 ms; parent median 10 ms, slowest 136 ms. The slowest page took 3,463 ms before this work.
+- **Checks:** vitest 1959 passed. Full browser suite before the last commits: 728 passed, 4 failed, 2 skipped. The 4 were 2 tests on both screen sizes that expected everything on page 1 of a list that now has pages; both tests are fixed. After the last commits only the affected specs were rerun, not the whole suite: journey, family credit, payroll (new), front desk, event offers and waitlist, plus the accessibility checks for the changed pages. All pass on desktop and phone.
+- **Not verified:** a real phone camera scanning the kiosk code.

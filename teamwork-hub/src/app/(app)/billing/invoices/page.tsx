@@ -18,15 +18,16 @@ export const metadata = { title: "Invoices" };
 
 const FILTERS = ["all", "open", "past_due", "paid", "draft", "void", "uncollectible"];
 
-export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string }> }) {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string; athlete?: string }> }) {
   const v = await requireBillingViewer();
-  const { status = "all", q = "", page } = await searchParams;
+  const { status = "all", q = "", page, athlete } = await searchParams;
   const staff = isBillingStaff(v);
   if (!staff) return <FamilyBills v={v} />;
   const today = todayLocal();
-  const list = await searchInvoices(db, v, { status, q, page });
+  const athleteId = athlete && /^[0-9a-f-]{36}$/i.test(athlete) ? athlete : undefined;
+  const list = await searchInvoices(db, v, { status, q, page, athleteId });
   const { rows, totals } = list;
-  const query = new URLSearchParams({ ...(status !== "all" ? { status } : {}), ...(q ? { q } : {}) }).toString();
+  const query = new URLSearchParams({ ...(status !== "all" ? { status } : {}), ...(q ? { q } : {}), ...(athleteId ? { athlete: athleteId } : {}) }).toString();
   return (
     <>
       <PageHeader kicker="Billing" title={staff ? "Invoices" : "Invoices & receipts"} />
@@ -35,10 +36,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge bg-th px-3 py-2.5 sm:px-4">
           <Segmented
             label="Filter invoices"
-            items={FILTERS.map((f) => ({ href: f === "all" ? "/billing/invoices" : `/billing/invoices?status=${f}`, label: f.replace("_", " "), current: status === f }))}
+            items={FILTERS.map((f) => ({ href: `/billing/invoices?${new URLSearchParams({ ...(f === "all" ? {} : { status: f }), ...(athleteId ? { athlete: athleteId } : {}) })}`.replace(/\?$/, ""), label: f.replace("_", " "), current: status === f }))}
           />
           <form action="/billing/invoices" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
             {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
+            {athleteId ? <input type="hidden" name="athlete" value={athleteId} /> : null}
             <label htmlFor="list-q" className="sr-only">
               Search invoices
             </label>
@@ -47,6 +49,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               Search
             </button>
           </form>
+          {athleteId ? (
+            <Link href="/billing/invoices" className="text-sm font-semibold text-brand underline">
+              One family only. Show everyone
+            </Link>
+          ) : null}
           <p className="text-xs text-ink-2">
             <strong className="tabular">{list.total.toLocaleString("en-US")}</strong> invoice{list.total === 1 ? "" : "s"}
           </p>

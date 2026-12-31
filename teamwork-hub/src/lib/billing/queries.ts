@@ -66,12 +66,13 @@ const everyWord = (q: string, cols: SQL[]) =>
  * The staff bill list: newest due date first, one page at a time, with totals over every match (not
  * just the page). Search covers the bill number, the paying account and the athletes on the bill.
  */
-export async function searchInvoices(tx: Tx, v: Viewer, f: { status?: string; q?: string; page?: string | number; size?: number } = {}) {
+export async function searchInvoices(tx: Tx, v: Viewer, f: { status?: string; q?: string; /** Every bill on an account that pays for this athlete. */ athleteId?: string; page?: string | number; size?: number } = {}) {
   if (!isBillingStaff(v)) throw new AuthzError();
   const q = f.q?.trim();
   const where = and(
     eq(invoices.orgId, v.orgId),
     f.status && f.status !== "all" ? (f.status === "past_due" ? sql`${invoices.status} = 'open' and ${invoices.dueDate} < ${todayLocal()}` : eq(invoices.status, f.status as "open")) : sql`true`,
+    f.athleteId ? sql`exists (select 1 from payer_beneficiaries pb where pb.payer_account_id = ${invoices.payerAccountId} and pb.athlete_id = ${f.athleteId})` : sql`true`,
     q
       ? sql`(${everyWord(q, [sql`${invoices.number}`, sql`${payerAccounts.name}`])} or exists (
           select 1 from invoice_lines il join athletes a on a.id = il.athlete_id join people p on p.id = a.person_id

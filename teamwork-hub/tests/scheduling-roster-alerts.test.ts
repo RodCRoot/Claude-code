@@ -1,3 +1,4 @@
+import { searchInvoices } from "@/lib/billing/queries";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { bookings, invoices, people, scheduleSessions } from "@/db/schema";
@@ -24,7 +25,10 @@ describe("roster alerts", () => {
     expect((await alertsFor("erin", "maya", "2026-03-02")).find((a) => a.key === "past_due")).toMatchObject({ label: "Past due $50.00", href: expect.stringMatching(/^\/billing\/invoices\/[0-9a-f-]{36}$/) });
     expect((await alertsFor("erin", "maya", "2026-03-01")).some((a) => a.key === "past_due")).toBe(false); // due that day is not late
     await bill("RA-2", 2500, "2026-02-01");
-    expect((await alertsFor("erin", "maya", "2026-03-02")).find((a) => a.key === "past_due")!.label).toBe("Past due $75.00 (2 bills)");
+    const two = (await alertsFor("erin", "maya", "2026-03-02")).find((a) => a.key === "past_due")!;
+    expect(two).toMatchObject({ label: "Past due $75.00 (2 bills)", href: `/billing/invoices?status=past_due&athlete=${ctx.athletes.maya}` });
+    const list = await searchInvoices(db, await viewerFor(ctx, "erin"), { status: "past_due", athleteId: ctx.athletes.maya });
+    expect(list.rows.map((r) => r.invoice.number).sort()).toEqual(["RA-1", "RA-2"]);
     expect((await alertsFor("marcus", "maya", "2026-03-02")).some((a) => a.key === "past_due")).toBe(false);
   });
   it("marks birthdays on the day of the class", async () => {

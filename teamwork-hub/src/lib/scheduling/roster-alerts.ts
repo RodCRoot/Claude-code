@@ -31,7 +31,7 @@ export async function rosterAlerts(tx: Tx, v: Viewer, athleteIds: string[], on: 
     for (const r of owed.rows as { athlete_id: string; currency: string; n: number; invoice_id: string; owed: string }[]) {
       const minor = Number(r.owed);
       if (minor <= 0) continue;
-      add(r.athlete_id, { key: "past_due", label: `Past due ${formatMoney(minor, r.currency)}${r.n > 1 ? ` (${r.n} bills)` : ""}`, tone: "red", href: r.n === 1 ? `/billing/invoices/${r.invoice_id}` : "/billing/invoices?status=past_due" });
+      add(r.athlete_id, { key: "past_due", label: `Past due ${formatMoney(minor, r.currency)}${r.n > 1 ? ` (${r.n} bills)` : ""}`, tone: "red", href: r.n === 1 ? `/billing/invoices/${r.invoice_id}` : `/billing/invoices?status=past_due&athlete=${r.athlete_id}` });
     }
   }
 

@@ -173,12 +173,12 @@ test("a coach records a movement screen and the family sees it", async ({ page, 
   await card.getByLabel("Pain on the shoulder check").check();
   await checkPage(page);
   await card.getByRole("button", { name: "Save screen" }).click();
-  await expect(card.getByText("12 of 21")).toBeVisible();
+  await expect(card.getByText("12 of 21", { exact: true })).toBeVisible();
   await expect(card.getByText(/Pain: shoulder mobility/)).toBeVisible();
   const home = await (await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: page.viewportSize() })).newPage();
   await login(home, USERS.alex);
   await home.goto(`/performance/${id}`);
-  await expect(home.locator("#movement-screen").getByText("12 of 21")).toBeVisible();
+  await expect(home.locator("#movement-screen").getByText("12 of 21", { exact: true })).toBeVisible();
   await expect(home.getByText("Record a screen")).toHaveCount(0);
   await home.context().close();
 });

@@ -239,6 +239,7 @@ function StaffTools({ d, canManage, canRefund, reader }: { d: NonNullable<Awaite
           </CardBody>
         </Card>
       ) : null}
+      {!canRefund && refundable.length ? <p className="text-sm text-ink-3">Need to refund this? An owner or admin can do it from this page.</p> : null}
       {canRefund && refundable.length ? (
         <Card>
           <CardHeader title="Refund" kicker="Owner/admin" />

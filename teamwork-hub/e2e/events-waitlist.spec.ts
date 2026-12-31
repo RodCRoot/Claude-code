@@ -47,7 +47,8 @@ test("full clinic: a parent joins the waitlist, a spot is released, the parent i
   await page.getByRole("button", { name: "Publish" }).click();
   await expect(page.getByText(/Published: families can see it/)).toBeVisible();
 
-  await page.locator("#reg-athlete").selectOption({ label: "Brooks, Dana" });
+  await page.locator("#reg-athlete").fill("dana bro");
+  await page.getByRole("option", { name: /Dana Brooks/ }).click();
   await page.getByRole("button", { name: "Hold spot and create invoice" }).click();
   await expect(page.getByText(/Spot held\. Invoice/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Waitlist", exact: true })).toBeVisible();

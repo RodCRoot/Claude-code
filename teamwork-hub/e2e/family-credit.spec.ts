@@ -27,7 +27,7 @@ test("Membership policy has the sibling credit setting, on by default and not wa
 
 test("the membership history says what a sibling credit was for", async ({ page }) => {
   await login(page, USERS.rod);
-  await page.goto("/billing/memberships");
+  await page.goto("/billing/memberships?q=Maya");
   // In the demo seed Eli is enrolled after Maya's current period was billed, so Maya has a credit.
   // (The seed is relative to today; on a day when Maya's period is not billed yet there is none.)
   await page.locator('a[href^="/billing/memberships/"]', { hasText: "Maya" }).first().click();
