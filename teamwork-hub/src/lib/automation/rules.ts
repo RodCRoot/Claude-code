@@ -66,9 +66,13 @@ const ruleSchema = z.object({
   serviceKind: z.preprocess((x) => (x === "" ? undefined : x), z.enum(["class", "private", "semi_private", "assessment", "camp", "event"]).optional()),
 });
 
-async function checkTemplate(tx: Tx, orgId: string, id: string) {
+/** Families never get wording nobody has read: a rule cannot be on while its template is marked sample. */
+const NOT_APPROVED = "This rule's template is still marked sample. Read the wording, untick sample on the template and save it, then switch the rule on.";
+
+async function checkTemplate(tx: Tx, orgId: string, id: string, ruleIsOn = false) {
   const [t] = await tx.select().from(messageTemplates).where(and(eq(messageTemplates.id, id), eq(messageTemplates.orgId, orgId)));
   if (!t) throw new DomainError("Template not found.", { templateId: "Choose a template" });
+  if (ruleIsOn && t.isSample) throw new DomainError(NOT_APPROVED, { templateId: "Still marked sample" });
 }
 
 const toRow = (d: z.infer<typeof ruleSchema>) => ({
@@ -94,14 +98,17 @@ export async function createRule(tx: Tx, v: Viewer, input: z.input<typeof ruleSc
 export async function updateRule(tx: Tx, v: Viewer, id: string, input: z.input<typeof ruleSchema>) {
   const before = await getRule(tx, v, id);
   const d = ruleSchema.parse(input);
-  await checkTemplate(tx, v.orgId, d.templateId);
+  await checkTemplate(tx, v.orgId, d.templateId, before.enabled);
   const [row] = await tx.update(automationRules).set(toRow(d)).where(eq(automationRules.id, id)).returning();
   await audit(tx, { orgId: v.orgId, actorUserId: v.userId, actorRole: v.role }, "automation.rule_updated", "automation_rule", id, { before, after: row });
 }
 
 export async function setRuleEnabled(tx: Tx, v: Viewer, id: string, enabled: boolean) {
   const before = await getRule(tx, v, id);
-  if (enabled && !before.templateId) throw new DomainError("Choose a template before enabling.");
+  if (enabled) {
+    if (!before.templateId) throw new DomainError("Choose a template before enabling.");
+    await checkTemplate(tx, v.orgId, before.templateId, true);
+  }
   await tx.update(automationRules).set({ enabled }).where(eq(automationRules.id, id));
   await audit(tx, { orgId: v.orgId, actorUserId: v.userId, actorRole: v.role }, enabled ? "automation.rule_enabled" : "automation.rule_disabled", "automation_rule", id, {
     summary: `${enabled ? "Enabled" : "Disabled"} "${before.name}"`,

@@ -28,6 +28,8 @@ export const TEMPLATE_VARIABLES: Record<string, string> = {
   invoice_number: "Invoice number",
   invoice_amount: "Invoice total (e.g. $120.00)",
   renewal_date: "Membership renewal / end date",
+  restart_date: "Day a hold or in-season term ends and the membership restarts",
+  pause_kind: "What is ending: hold or in-season term",
   last_attended_date: "Date of the athlete's last attended session",
   days_since_attended: "Whole days since last attendance",
   org_name: "Facility display name",
@@ -112,6 +114,7 @@ export async function updateTemplate(tx: Tx, v: Viewer, id: string, input: z.inp
   validateVars(d);
   const [before] = await tx.select().from(messageTemplates).where(and(eq(messageTemplates.id, id), eq(messageTemplates.orgId, v.orgId)));
   if (!before) throw new DomainError("Template not found.");
+  if (d.isSample && (await tx.$count(automationRules, and(eq(automationRules.templateId, id), eq(automationRules.enabled, true))))) throw new DomainError("A rule that is switched on uses this template. Switch the rule off before marking the wording as sample.", { isSample: "In use" });
   const [row] = await tx
     .update(messageTemplates)
     .set({ name: d.name, channel: d.channel, subject: d.subject ?? null, body: d.body, isSample: d.isSample, updatedAt: new Date() })

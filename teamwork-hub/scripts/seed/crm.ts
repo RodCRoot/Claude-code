@@ -1,6 +1,7 @@
+import { insertStarters } from "../../src/lib/automation/starters";
 import { SEEDED_AS_SAMPLE } from "../../src/lib/sample-text";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { automationRules, campaigns, inboundMessages, leads, messageTemplates, organizations, segments, threadParticipants, users } from "../../src/db/schema";
+import { campaigns, inboundMessages, leads, messageTemplates, organizations, segments, threadParticipants, users } from "../../src/db/schema";
 import { recordConsent } from "../../src/lib/messaging/preferences";
 import type { Viewer } from "../../src/lib/authz/policy";
 import { convertLead } from "../../src/lib/crm/convert";
@@ -119,53 +120,8 @@ export async function seedCrm(ctx: SeedCtx) {
   ctx.extra.crm.thread_ava_chris = c.threadId;
 
   // --- SAMPLE templates + DISABLED rules ------------------------------------------------
-  const templates: { key: string; name: string; channel: "in_app" | "email" | "sms"; subject?: string; body: string }[] = [
-    { key: "session_cancelled", name: "Session cancelled (SAMPLE)", channel: "email", subject: "Cancelled: {{session_title}}", body: "SAMPLE TEXT: Hi {{guardian_first_name}}, {{session_title}} on {{session_time}} for {{athlete_first_name}} is cancelled. Any credit used has been returned. Thanks, {{org_name}}" },
-    { key: "session_changed", name: "Session changed (SAMPLE)", channel: "email", subject: "Updated: {{session_title}}", body: "SAMPLE TEXT: Hi {{guardian_first_name}}, {{session_title}} for {{athlete_first_name}} has moved to {{session_time}}. Thanks, {{org_name}}" },
-    { key: "form_missing", name: "Form reminder (SAMPLE)", channel: "email", subject: "Reminder: {{form_name}}", body: "SAMPLE TEXT: Hi {{guardian_first_name}}, we still need {{form_name}} for {{athlete_first_name}} before their next session. Thanks, {{org_name}}" },
-    { key: "payment_failed", name: "Payment failed (SAMPLE)", channel: "email", subject: "Payment issue on invoice {{invoice_number}}", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, a payment of {{invoice_amount}} for invoice {{invoice_number}} didn't go through. Please update your payment method in the family portal. Thanks, {{org_name}}" },
-    { key: "renewal_upcoming", name: "Renewal reminder (SAMPLE)", channel: "email", subject: "{{athlete_first_name}}'s membership renews {{renewal_date}}", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, {{athlete_first_name}}'s membership renews on {{renewal_date}}. Reply with any questions. Thanks, {{org_name}}" },
-    { key: "attendance_lapsed", name: "We miss you (SAMPLE)", channel: "sms", body: "SAMPLE TEXT: Hi {{guardian_first_name}}, we haven't seen {{athlete_first_name}} since {{last_attended_date}}. Want help booking the next session? Thanks, {{org_name}}" },
-    { key: "session_reminder", name: "Class reminder (SAMPLE)", channel: "sms", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, a reminder that {{athlete_first_name}} has {{session_title}} on {{session_time}}. Thanks, {{org_name}}" },
-    { key: "event_registered", name: "Camp sign-up received (SAMPLE)", channel: "email", subject: "{{athlete_first_name}} is signed up for {{event_name}}", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, we have {{athlete_first_name}} down for {{event_name}}, starting {{event_start}}. {{payment_status}} Details: {{event_link}} Thanks, {{org_name}}" },
-    { key: "event_payment_due", name: "Camp payment due (SAMPLE)", channel: "email", subject: "{{event_name}}: pay by {{pay_by}}", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, the {{event_name}} spot for {{athlete_first_name}} is held until {{pay_by}}. Pay {{invoice_amount}} by then to keep it: {{event_link}} Thanks, {{org_name}}" },
-    { key: "event_spot_offered", name: "Waitlist spot offered (SAMPLE)", channel: "sms", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, a {{event_name}} spot opened for {{athlete_first_name}}. Take it by {{offer_expires}}: {{event_link}} Thanks, {{org_name}}" },
-    { key: "lead_created", name: "New inquiry thank-you (SAMPLE)", channel: "email", subject: "Thanks for reaching out to {{org_name}}", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, thanks for asking about training for {{lead_first_name}}. A coach will reach out within one business day to set up an assessment. Thanks, {{org_name}}" },
-    { key: "card_update", name: "Card update instructions, app first (SAMPLE)", channel: "sms", body: CARD_UPDATE_SNIPPET },
-    { key: "assessment_completed", name: "Assessment follow-up (SAMPLE)", channel: "email", subject: "Next steps after {{athlete_first_name}}'s assessment", body: "SAMPLE TEXT: Hi {{recipient_first_name}}, thanks for coming in for {{session_title}}. We'll send {{athlete_first_name}}'s recommended plan shortly. Thanks, {{org_name}}" },
-  ];
-  const tplIds: Record<string, string> = {};
-  for (const t of templates) {
-    const [row] = await tx.insert(messageTemplates).values({ orgId, key: t.key, name: t.name, channel: t.channel, subject: t.subject ?? null, body: t.body, isSample: SEEDED_AS_SAMPLE }).returning();
-    tplIds[t.key] = row.id;
-  }
-  const rules: { name: string; trigger: keyof typeof tplIds; channels: ("in_app" | "email" | "sms")[]; delay?: number; days?: number; task?: boolean }[] = [
-    { name: "Notify families when a session is cancelled", trigger: "session_cancelled", channels: ["in_app", "email"] },
-    { name: "Notify families when a session changes", trigger: "session_changed", channels: ["in_app", "email"] },
-    { name: "Remind about missing forms after 3 days", trigger: "form_missing", channels: ["in_app", "email"], days: 3 },
-    { name: "Payment failed follow-up", trigger: "payment_failed", channels: ["in_app", "email"], days: 7, task: true },
-    { name: "Renewal heads-up 7 days out", trigger: "renewal_upcoming", channels: ["in_app", "email"], days: 7 },
-    { name: "Check in after 14 days without attendance", trigger: "attendance_lapsed", channels: ["in_app", "sms"], days: 14, task: true },
-    { name: "Remind families the day before a class", trigger: "session_reminder", channels: ["in_app", "sms"], days: 1 },
-    { name: "Confirm a camp sign-up", trigger: "event_registered", channels: ["in_app", "email"] },
-    { name: "Camp payment due tomorrow", trigger: "event_payment_due", channels: ["in_app", "email"], days: 1 },
-    { name: "Tell a family their waitlist spot opened", trigger: "event_spot_offered", channels: ["in_app", "sms"] },
-    { name: "Thank new inquiries", trigger: "lead_created", channels: ["email"], delay: 5 },
-    { name: "Assessment follow-up", trigger: "assessment_completed", channels: ["in_app", "email"], delay: 60, task: true },
-  ];
-  for (const r of rules) {
-    await tx.insert(automationRules).values({
-      orgId,
-      name: r.name,
-      trigger: r.trigger as never,
-      templateId: tplIds[r.trigger],
-      channels: r.channels,
-      delayMinutes: r.delay ?? 0,
-      createTask: !!r.task,
-      conditions: r.days ? { days: r.days } : {},
-      enabled: false,
-    });
-  }
+  await insertStarters(tx, orgId, true);
+  await tx.insert(messageTemplates).values({ orgId, key: "card_update", name: "Card update instructions, app first (SAMPLE)", channel: "sms", body: CARD_UPDATE_SNIPPET, isSample: SEEDED_AS_SAMPLE });
 
   // --- Broadcasts: a SAMPLE announcement template, two segments, one DRAFT campaign ----------
   const [announce] = await tx

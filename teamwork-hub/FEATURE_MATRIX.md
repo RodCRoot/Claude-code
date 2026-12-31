@@ -114,6 +114,7 @@ Security review: see `docs/SECURITY-REVIEW.md` (10 findings fixed with regressio
 | Shared inbox, internal notes, assignment, athlete context, per-guardian threads | verified locally | `messaging.test.ts` | Attachments not supported |
 | Delivery records; consent/opt-out, quiet hours (DST-safe), guardian routing, test-recipient redirect | verified locally | `messaging.test.ts` | — |
 | Email (Postmark/SendGrid) & SMS (Twilio) adapters | implemented, configuration required | `not_configured` path tested | No delivery-receipt webhooks |
+| Ready-made messages: one button adds a rule and wording for each trigger that has none, all off; a rule cannot be switched on while its wording is marked sample | verified locally | `automation-upcoming.test.ts`, e2e `automations.spec.ts` | Wording needs the gym's read-through |
 | Templates, automations (13 triggers), preview, dedupe, retry, dead-letter outbox | verified locally | `messaging.test.ts` | No drip sequences |
 | Family communication preferences (per-channel consent, quiet hours) + append-only consent history; staff history view | verified locally | `messaging-preferences.test.ts` | — |
 | Segments (live counts) + broadcast campaigns (preview after routing/consent/quiet hours, owner/admin approval, outbox send, per-recipient dedupe, report); health-filter restriction | verified locally | `messaging-campaigns.test.ts` | No A/B, link tracking |

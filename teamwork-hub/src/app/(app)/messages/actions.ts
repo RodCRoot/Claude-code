@@ -6,6 +6,7 @@ import { db } from "@/db";
 import type { ActionState } from "@/lib/actions";
 import { requireViewer } from "@/lib/auth/viewer";
 import { assertCan } from "@/lib/authz/policy";
+import { addStarters } from "@/lib/automation/starters";
 import { createRule, deleteRule, setRuleEnabled, updateRule } from "@/lib/automation/rules";
 import { createTemplate, deleteTemplate, updateTemplate } from "@/lib/automation/templates";
 import { enqueue } from "@/lib/jobs";
@@ -140,6 +141,13 @@ export const toggleRuleAction = domainAction(async (_p: ActionState, fd: FormDat
   revalidatePath("/messages/automations");
   revalidatePath(`/messages/automations/${ruleId}`);
   return { ok: true, message: enabled ? "Enabled. It will act on new events and the next scan." : "Disabled. Queued sends for this rule will be skipped." };
+});
+
+export const addStartersAction = domainAction(async (): Promise<ActionState> => {
+  const v = await requireViewer();
+  const n = await db.transaction((tx) => addStarters(tx, v));
+  revalidatePath("/messages", "layout");
+  return { ok: true, message: n ? `Added ${n} rules, all switched off. Read each template and untick sample before switching its rule on.` : "You already have a rule for everything." };
 });
 
 export const deleteRuleAction = domainAction(async (_p: ActionState, fd: FormData): Promise<ActionState> => {

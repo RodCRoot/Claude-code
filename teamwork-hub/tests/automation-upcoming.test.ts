@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { automationRules, bookings, eventRegistrations, jobs, messageDeliveries, messages, paymentAttempts, scheduleSessions, type AutomationTrigger } from "@/db/schema";
+import { automationRules, bookings, eventRegistrations, jobs, messageDeliveries, messages, messageTemplates, paymentAttempts, scheduleSessions, type AutomationTrigger } from "@/db/schema";
 import { dispatch, evaluate, findCandidates, previewRule, type Candidate } from "@/lib/automation/engine";
+import { setRuleEnabled, TRIGGERS, updateRule } from "@/lib/automation/rules";
+import { addStarters, STARTERS } from "@/lib/automation/starters";
+import { renderTemplate, updateTemplate } from "@/lib/automation/templates";
+import { lintFamilyMessage } from "@/lib/messaging/family-style";
 import { recordManualPayment } from "@/lib/billing/invoices";
 import { createEvent, setEventStatus } from "@/lib/events/events";
 import { cancelEventRegistration, registerForEvent } from "@/lib/events/registration";
@@ -145,4 +149,34 @@ describe("camps and clinics", () => {
 it("every new rule starts switched off", async () => {
   const fresh = await seedOrg();
   expect(await db.$count(automationRules, and(eq(automationRules.orgId, fresh.orgId), eq(automationRules.enabled, true)))).toBe(0);
+});
+
+describe("starter messages", () => {
+  it("adds only what is missing, once, all off, and every wording renders", async () => {
+    const [erin, tess] = [await viewerFor(ctx, "erin"), await viewerFor(ctx, "tess")];
+    await db.delete(automationRules).where(and(eq(automationRules.orgId, ctx.orgId), inArray(automationRules.trigger, ["session_reminder", "lead_created"])));
+    await expect(db.transaction((tx) => addStarters(tx, tess))).rejects.toThrow();
+    const both = await Promise.all([db.transaction((tx) => addStarters(tx, erin)), db.transaction((tx) => addStarters(tx, erin))]);
+    expect(both.sort()).toEqual([0, 2]);
+    for (const s of STARTERS) {
+      expect(lintFamilyMessage(`${s.template.subject ?? ""}\n${s.template.body}`).issues, s.trigger).toEqual([]);
+      expect(renderTemplate(`${s.template.subject ?? ""} ${s.template.body}`, {}).unknown, s.trigger).toEqual([]);
+    }
+    // Exactly one per trigger.
+    expect(STARTERS.map((s) => s.trigger).sort()).toEqual(TRIGGERS.map((t) => t.key).sort());
+  });
+
+  it("a rule cannot be on while its wording is marked sample", async () => {
+    const erin = await viewerFor(ctx, "erin");
+    const [rule] = await db.select().from(automationRules).where(and(eq(automationRules.orgId, ctx.orgId), eq(automationRules.trigger, "session_reminder")));
+    const on = (enabled: boolean) => db.transaction((tx) => setRuleEnabled(tx, erin, rule.id, enabled));
+    const save = (isSample: boolean) => db.transaction((tx) => updateTemplate(tx, erin, rule.templateId!, { name: "Reminder", channel: "sms", body: "Hi {{recipient_first_name}}, see you soon. Thanks, {{org_name}}", isSample }));
+    await expect(on(true)).rejects.toThrow(/still marked sample/);
+    await save(false);
+    await on(true);
+    await expect(save(true)).rejects.toThrow(/switched on uses this template/);
+    const [sample] = await db.select().from(messageTemplates).where(and(eq(messageTemplates.orgId, ctx.orgId), eq(messageTemplates.isSample, true))).limit(1);
+    await expect(db.transaction((tx) => updateRule(tx, erin, rule.id, { name: rule.name, trigger: rule.trigger, templateId: sample.id, days: undefined, sport: undefined, serviceKind: undefined }))).rejects.toThrow(/still marked sample/);
+    await on(false);
+  });
 });

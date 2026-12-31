@@ -3,8 +3,9 @@ import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Badge, ButtonLink, Callout, Card, EmptyState, PageHeader, Table, Td, Th } from "@/components/ui";
 import { requireCap } from "@/lib/auth/viewer";
+import { STARTERS } from "@/lib/automation/starters";
 import { listRules, triggerLabel } from "@/lib/automation/rules";
-import { evaluateNowAction, toggleRuleAction } from "../actions";
+import { addStartersAction, evaluateNowAction, toggleRuleAction } from "../actions";
 import { StaffTabs } from "../_components/shared";
 
 export const metadata = { title: "Automations" };
@@ -12,6 +13,14 @@ export const metadata = { title: "Automations" };
 export default async function AutomationsPage() {
   const v = await requireCap("crm.manage");
   const rows = await listRules(db, v.orgId);
+  const missing = STARTERS.filter((s) => !rows.some((r) => r.rule.trigger === s.trigger)).length;
+  const starters = (
+    <ActionForm action={addStartersAction}>
+      <SubmitButton variant={rows.length ? "outline" : "primary"} pendingText="Adding…">
+        Add {missing} ready-made {missing === 1 ? "message" : "messages"}
+      </SubmitButton>
+    </ActionForm>
+  );
   return (
     <>
       <PageHeader
@@ -24,6 +33,7 @@ export default async function AutomationsPage() {
                 Run scan now
               </SubmitButton>
             </ActionForm>
+            {rows.length && missing ? starters : null}
             <ButtonLink href="/messages/automations/new">New rule</ButtonLink>
           </>
         }
@@ -34,7 +44,9 @@ export default async function AutomationsPage() {
         cancellations still send a plain in-app notice when no cancellation rule is enabled.
       </Callout>
       {rows.length === 0 ? (
-        <EmptyState title="No automation rules" action={<ButtonLink href="/messages/automations/new">New rule</ButtonLink>} />
+        <EmptyState title="No automation rules" action={starters}>
+          Class reminders, missing forms, failed payments, camp sign-ups and more, already written. Nothing is sent until you read the wording and switch each one on.
+        </EmptyState>
       ) : (
         <Card>
           <Table caption="Automation rules">
