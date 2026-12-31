@@ -6,6 +6,7 @@ import { AuthzError, can, type Viewer } from "@/lib/authz/policy";
 import { addDaysYmd, isoWeekday, localToUtc } from "@/lib/time";
 import { bookingSettings, canRunSession, getServiceType, ScheduleConflictError, withConflictMessage } from "./common";
 import { bookInternal } from "./booking";
+import { closuresBetween } from "./closures";
 import { createSession } from "./sessions";
 
 export type Slot = { coachUserId: string; coachName: string; startsAt: Date; endsAt: Date };
@@ -84,6 +85,10 @@ export async function findAvailableSlots(
   for (const c of coachIds) blockedBy.set(c, []);
   for (const x of sess) blockedBy.get(x.coach!)?.push({ s: x.s.getTime() - x.b * 60_000, e: x.e.getTime() + x.a * 60_000 });
   for (const x of busy) blockedBy.get(x.coachUserId)?.push({ s: x.startsAt.getTime(), e: x.endsAt.getTime() });
+
+  // A location closure only hides the slots of a service held there; the service's own location decides.
+  const closed = (await closuresBetween(tx, v.orgId, rangeStart, rangeEnd)).filter((c) => !c.locationId || c.locationId === st.locationId);
+  for (const list of blockedBy.values()) for (const c of closed) list.push({ s: c.startsAt.getTime(), e: c.endsAt.getTime() });
 
   let earliest = now.getTime();
   let latest = Number.POSITIVE_INFINITY;

@@ -22,6 +22,7 @@ import { NewsClipsTodayCard } from "@/components/newswatch/cards";
 import { CompetingThisWeekCard } from "@/components/wins/staff";
 import { FollowUpsTodayCard } from "@/components/journey/today-card";
 import { WaitlistOffersTodayCard } from "@/components/events/offers";
+import { ClosureBanner } from "@/components/closure-banner";
 import { GoLiveTodayCard } from "@/components/golive/today-card";
 
 /** Front-desk dashboard (owner/admin/operations): KPI row + widget grid. Same data and checks as before. */
@@ -58,6 +59,7 @@ export async function StaffToday({ v, tz, greeting, dateLabel }: { v: Viewer; tz
           {can(v, "people.manage") ? <ButtonLink href="/people/new">Register athlete</ButtonLink> : null}
         </div>
       </header>
+      <ClosureBanner orgId={v.orgId} tz={tz} className="mb-4" />
 
       <div className="mb-4 grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
         <KpiTile icon="schedule" label="Classes today" value={sessions.length} hint={`${totalIn} of ${totalBooked} booked checked in`} href="/schedule" />

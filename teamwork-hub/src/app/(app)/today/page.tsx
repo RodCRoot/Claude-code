@@ -1,3 +1,4 @@
+import { ClosureBanner } from "@/components/closure-banner";
 import Link from "next/link";
 import { db } from "@/db";
 import { requireViewer, getOrg } from "@/lib/auth/viewer";
@@ -77,6 +78,7 @@ async function CoachToday({ v, tz, greeting, dateLabel }: { v: Viewer; tz?: stri
           </>
         }
       />
+      <ClosureBanner orgId={v.orgId} tz={tz} className="mb-4" />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="My sessions today" value={sessions.length} />
         <Stat label="Assigned athletes" value={overview.athleteCount} />

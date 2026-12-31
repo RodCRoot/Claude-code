@@ -40,6 +40,7 @@ const STAFF = [
   "/people/leads/new",
   "/schedule",
   "/schedule/book",
+  "/schedule/closures",
   "/schedule/settings",
   "/billing",
   "/billing/invoices",

@@ -27,6 +27,7 @@ import { bookSession, cancelBooking, markAttendance, markRemaining, promoteWaitl
 import { cancelSession, createSession, generateSeriesSessions, substituteCoach, updateSession } from "@/lib/scheduling/sessions";
 import { fmt, localToUtc } from "@/lib/time";
 import { canRunSession, getSession, orgTimezone } from "@/lib/scheduling/common";
+import { closeGym, reopenGym } from "@/lib/scheduling/closures";
 import { cancelSeriesFrom, editSeriesSessions } from "@/lib/scheduling/series-edit";
 import { bookBatch, nextSeriesSessions } from "@/lib/scheduling/batch-booking";
 import { setCheckInPin } from "@/lib/scheduling/kiosk-pin";
@@ -460,5 +461,27 @@ export async function removeBusyBlockAction(_prev: ActionState, fd: FormData): P
     await db.transaction((tx) => removeBusyBlock(tx, v, reqId(fd, "id")));
     refresh();
     return { ok: true, message: "Removed." };
+  });
+}
+
+// --- Closing the gym -----------------------------------------------------------------------
+
+export async function closeGymAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const v = await requireViewer();
+    const r = await db.transaction((tx) => closeGym(tx, v, { from: str(fd, "from"), to: str(fd, "to") || null, fromTime: str(fd, "fromTime") || null, locationId: str(fd, "locationId") || null, reason: str(fd, "reason") }));
+    refresh();
+    revalidatePath("/today");
+    return { ok: true, message: `Closed. ${r.cancelled} class${r.cancelled === 1 ? "" : "es"} cancelled, ${r.released} booking${r.released === 1 ? "" : "s"} released.` };
+  });
+}
+
+export async function reopenGymAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const v = await requireViewer();
+    const r = await db.transaction((tx) => reopenGym(tx, v, reqId(fd, "id")));
+    refresh();
+    revalidatePath("/today");
+    return { ok: true, message: `Reopened. ${r.restored} class${r.restored === 1 ? " is" : "es are"} back on the schedule, empty.${r.conflicts ? ` ${r.conflicts} could not come back because the coach or room is taken.` : ""}` };
   });
 }

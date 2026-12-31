@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -97,6 +98,26 @@ export const classSeries = pgTable("class_series", {
 
 export type SessionStatus = "scheduled" | "cancelled" | "completed";
 
+/** The gym is closed: a snow day, a holiday, or closing early. Rows are kept after reopening. */
+export const facilityClosures = pgTable(
+  "facility_closures",
+  {
+    id: id(),
+    orgId: orgId(),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    /** Null closes every location. */
+    locationId: uuid("location_id").references(() => locations.id),
+    /** Families see this. */
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    reopenedAt: ts("reopened_at"),
+    reopenedBy: uuid("reopened_by").references(() => users.id),
+  },
+  (t) => [index("facility_closures_org_idx").on(t.orgId, t.startsAt), check("facility_closures_span", sql`${t.endsAt} > ${t.startsAt}`)],
+);
+
 export const scheduleSessions = pgTable(
   "schedule_sessions",
   {
@@ -127,6 +148,10 @@ export const scheduleSessions = pgTable(
     exclusiveResource: boolean("exclusive_resource").notNull().default(false),
     status: text("status").$type<SessionStatus>().notNull().default("scheduled"),
     cancelReason: text("cancel_reason"),
+    /** The closure that cancelled it (or that it was generated into). Kept after reopening. */
+    closureId: uuid("closure_id").references(() => facilityClosures.id),
+    /** Set when reopening put it back, so a second cancellation is announced again. */
+    reopenedAt: ts("reopened_at"),
     visibility: text("visibility").$type<"public" | "members" | "private">().notNull().default("members"),
     notes: text("notes"),
     /** Optional: how hard the coach meant this session to be (session RPE 0 to 10). Compared with what athletes report in the after check. */

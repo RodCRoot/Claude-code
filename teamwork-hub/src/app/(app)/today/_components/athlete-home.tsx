@@ -1,3 +1,4 @@
+import { ClosureBanner } from "@/components/closure-banner";
 import Link from "next/link";
 import { db } from "@/db";
 import { BadgeMedallion, Flame, LevelRing, WeekDots } from "@/components/engagement/medallion";
@@ -53,6 +54,8 @@ export async function AthleteHomeView({ v, tz, dateLabel, greeting, selected }: 
           </nav>
         ) : null}
       </Hero>
+
+      <ClosureBanner orgId={v.orgId} tz={tz} className="mb-4" />
 
       {/* Needs an answer before it runs out, so it sits above everything else. Covers every linked athlete. */}
       <WaitlistOffersHomeCard v={v} className="mb-4" />

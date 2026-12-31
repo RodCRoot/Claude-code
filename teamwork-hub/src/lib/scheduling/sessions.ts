@@ -12,6 +12,7 @@ import { seriesOccurrences } from "./recurrence";
 
 export { seriesOccurrences, type SeriesShape } from "./recurrence";
 import { queueCalendarSync } from "@/lib/calendar/sync";
+import { closedBy, closuresBetween } from "./closures";
 import { actorOf, getServiceType, lockSession, orgTimezone, withConflictMessage, type Session } from "./common";
 
 /** Generate concrete sessions for a series. Idempotent via unique (series_id, starts_at). */
@@ -54,12 +55,16 @@ export async function generateSeriesSessions(
   const taken = new Set(existing.flatMap((e) => [localYmd(e.startsAt, e.tz), ...(e.movedFrom ? [e.movedFrom] : [])]));
   const occ = all.filter((o) => !taken.has(o.date));
   if (!occ.length) return { created: 0, skipped: all.length };
+  // Days the gym is closed get their class already cancelled, so the calendar says why and reopening brings it back.
+  const closures = await closuresBetween(tx, v.orgId, occ[0].startsAt, occ[occ.length - 1].endsAt);
+  const closed = (o: { startsAt: Date; endsAt: Date }) => closedBy(closures, { ...o, locationId });
   const rows = await withConflictMessage(
     () =>
       tx
         .insert(scheduleSessions)
         .values(
           occ.map((o) => ({
+            ...(closed(o) ? { status: "cancelled" as const, cancelReason: `Closed: ${closed(o)!.reason}`, closureId: closed(o)!.id } : {}),
             orgId: v.orgId,
             serviceTypeId: series.serviceTypeId,
             seriesId: series.id,
@@ -81,12 +86,13 @@ export async function generateSeriesSessions(
           })),
         )
         .onConflictDoNothing({ target: [scheduleSessions.seriesId, scheduleSessions.startsAt] })
-        .returning({ id: scheduleSessions.id }),
+        .returning({ id: scheduleSessions.id, status: scheduleSessions.status }),
     "Some generated sessions conflict with another session for the same coach or an exclusive room. Nothing was generated.",
   );
-  for (const r of rows) await queueCalendarSync(tx, r.id);
-  await audit(tx, actorOf(v), "series.generate", "class_series", series.id, { summary: `Generated ${rows.length} session(s) for "${series.title}" ${from} → ${to}` });
-  return { created: rows.length, skipped: all.length - rows.length };
+  const live = rows.filter((r) => r.status !== "cancelled");
+  for (const r of live) await queueCalendarSync(tx, r.id);
+  await audit(tx, actorOf(v), "series.generate", "class_series", series.id, { summary: `Generated ${live.length} session(s) for "${series.title}" ${from} → ${to}` });
+  return { created: live.length, skipped: all.length - live.length };
 }
 
 export type CreateSessionInput = {
@@ -211,7 +217,7 @@ export async function cancelSession(tx: Tx, v: Viewer, input: { sessionId: strin
     type: "notify.session_cancelled",
     orgId: v.orgId,
     payload: { sessionId: s.id, reason: input.reason, bookingIds: live.map((b) => b.id), athleteIds: live.map((b) => b.athleteId) },
-    dedupeKey: `notify.session_cancelled:${s.id}`,
+    dedupeKey: `notify.session_cancelled:${s.id}${s.reopenedAt ? `:v${s.version + 1}` : ""}`,
   });
   await queueCalendarSync(tx, s.id);
   await audit(tx, actorOf(v), "session.cancel", "schedule_session", s.id, {

@@ -107,7 +107,7 @@ export async function findCandidates(
       if (cond.serviceKind && sess.kind !== cond.serviceKind) return [];
       if (trigger === "session_cancelled" && sess.s.status !== "cancelled") return [];
       if (trigger === "assessment_completed" && (sess.kind !== "assessment" || sess.s.status !== "completed")) return [];
-      const period = trigger === "session_changed" ? `v${scope.sessionVersion ?? sess.s.version}` : trigger === "session_cancelled" ? "cancelled" : "completed";
+      const period = trigger === "session_changed" ? `v${scope.sessionVersion ?? sess.s.version}` : trigger === "session_cancelled" ? (sess.s.reopenedAt ? `cancelled-v${sess.s.version}` : "cancelled") : "completed";
       const vars = { session_title: sess.s.title, session_time: fmt(sess.s.startsAt, "EEE MMM d, h:mm a", tz) };
       // Bookings still live, plus those cancelled together with the session (within 10 minutes of its last update).
       const bk = await tx

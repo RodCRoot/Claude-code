@@ -182,3 +182,38 @@ test("a coach records a movement screen and the family sees it", async ({ page, 
   await expect(home.getByText("Record a screen")).toHaveCount(0);
   await home.context().close();
 });
+
+test("a snow day: see what it cancels, close, families see it, reopen", async ({ page, browser }) => {
+  // A day of its own per screen size, with one class on it.
+  const mobile = test.info().project.name === "mobile";
+  const { day } = await one<{ day: string }>(`select to_char((now() at time zone 'America/Indiana/Indianapolis')::date + $1::int, 'YYYY-MM-DD') as day`, [mobile ? 5 : 4]);
+  await login(page, USERS.erin);
+  await page.goto("/schedule");
+  await page.getByRole("link", { name: "Close the gym" }).click();
+  await page.getByLabel("Day", { exact: false }).first().fill(day);
+  await page.locator("#cl-reason").fill("Snow");
+  await page.getByRole("button", { name: "See what this cancels" }).click();
+  await expect(page.getByText("Nothing has changed yet")).toBeVisible();
+  await checkPage(page);
+  page.on("dialog", (d) => d.accept());
+  const go = async (name: string) => {
+    await page.getByRole("button", { name, exact: true }).click();
+    const sure = page.getByRole("dialog").getByRole("button").last();
+    if (await sure.isVisible().catch(() => false)) await sure.click();
+  };
+  await go("Close the gym");
+  await expect(page.getByRole("button", { name: "Reopen", exact: true })).toBeVisible();
+  const left = async () => (await one<{ n: number }>(`select count(*)::int n from schedule_sessions where status = 'scheduled' and (starts_at at time zone timezone)::date = $1::date and org_id = (select org_id from users where email = $2)`, [day, USERS.erin])).n;
+  expect(await left()).toBe(0);
+
+  const home = await (await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: page.viewportSize() })).newPage();
+  await login(home, USERS.alex);
+  await expect(home.getByText(/^Closed .*Snow/)).toBeVisible();
+  await home.goto(`/schedule?date=${day}`);
+  await expect(home.getByText(/^Closed .*Snow/)).toBeVisible();
+  await checkPage(home);
+  await home.context().close();
+
+  await go("Reopen");
+  await expect(page.getByText("None.")).toBeVisible();
+});

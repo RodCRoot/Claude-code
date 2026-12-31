@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
+import { ClosureBanner } from "@/components/closure-banner";
 import { resources, serviceTypes } from "@/db/schema";
 import { Callout, EmptyState, PageHeader, ButtonLink } from "@/components/ui";
 import { getOrg, requireViewer } from "@/lib/auth/viewer";
@@ -36,6 +37,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       <>
         <PageHeader kicker="Schedule" title="Calendar" description="Pick a day, then reserve a class. Tap a class for details." />
         <ScheduleTabs current="calendar" staff={false} manager={false} />
+        <ClosureBanner orgId={v.orgId} tz={tz} from={range.from} to={range.to} className="mb-4" />
         <FamilySchedule viewer={v} params={params} range={range} tz={tz} today={today} />
       </>
     );
@@ -119,13 +121,21 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
         title="Calendar"
         description="Classes, private sessions, assessments and camps. Select a session to open its roster and attendance."
         actions={
-          <ButtonLink href="/kiosk" variant="secondary" className="min-h-10">
-            Open kiosk
-          </ButtonLink>
+          <>
+            {manager ? (
+              <ButtonLink href="/schedule/closures" variant="secondary" className="min-h-10">
+                Close the gym
+              </ButtonLink>
+            ) : null}
+            <ButtonLink href="/kiosk" variant="secondary" className="min-h-10">
+              Open kiosk
+            </ButtonLink>
+          </>
         }
       />
       <ScheduleTabs current="calendar" staff manager={manager} />
 
+      <ClosureBanner orgId={v.orgId} tz={tz} from={range.from} to={range.to} className="mb-4" />
       <section aria-label="Calendar" className="overflow-hidden rounded-md border border-edge bg-surface shadow-[0_1px_3px_rgb(16_24_40/0.06)]">
         <CalendarToolbar
           className="border-b border-edge px-3 py-2.5"

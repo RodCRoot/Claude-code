@@ -316,6 +316,13 @@
       "when": 1798704780884,
       "tag": "0044_movement_screens",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798738550245,
+      "tag": "0045_facility_closures",
+      "breakpoints": true
     }
   ]
 }
