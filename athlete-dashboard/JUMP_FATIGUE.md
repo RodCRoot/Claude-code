@@ -54,6 +54,17 @@ Most of these are small groups of college or pro athletes. There is little on mi
 6. **Slow drop:** under 1.2 m/s when the athlete is normally above it asks for another full-effort jump. The 1.2 comes from NBA players, so smaller kids who are always under it are left alone.
 7. With five or more earlier days, each limit widens to twice the athlete's own standard deviation if that is bigger.
 
+**How often they jump changes how to read it.** Three or more jumps a session is averaged into one number for the day.
+
+| Jumps on the plates | How to use the check |
+|---|---|
+| Several times a week | A real day-to-day check |
+| About once a week or less | A trend. The card says so, and the flag tells coaches to trust how the athlete feels |
+| First time in 14 days or more | A drop may be time off, not tiredness. The flag says to ease back in |
+| Fewer than 3 earlier days in 60 | No verdict yet. The card says how many more days it needs |
+
+The 14 days is a starting point (`awayDays`).
+
 The depth and height limits come from the youth study. The time, force and speed limits are starting points. Change them in `CONFIG.jumpCheck`.
 
 **It cannot prove someone is hiding something.** Low effort, a new cue, growth, soreness and real tiredness can look alike. A flag means: ask, then retest three jumps.

@@ -76,6 +76,13 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
       flagged: ROSTER.filter(a => flags(a).some(f => f.type === 'jumpcheck')).map(a => a.id), paper: ROSTER.map(paper).join(' ').match(/Jump check|braking/i) };
   });
   ok(jc.how === 'how' && jc.n === 4 && jc.soft && !jc.sparse && jc.ok === 'ok' && jc.low === 'low' && jc.run === 'run' && jc.two === 'ok' && jc.better === 'ok' && jc.need === 1 && jc.weekly && jc.flagged.join() === 'jordan-hayes' && !jc.paper, `Jump check: ${JSON.stringify(jc)}`);
+  // How often they jump changes the advice: several times a week, weekly, rarely, back from time off
+  const often = await p.evaluate(() => {
+    const run = (days, h) => { const a = { ...ROSTER[4], jumpDays: days.map((d, i) => ({ date: ago(d), height: i === days.length - 1 ? h : 16, takeoff: .9, rsimod: .45, depth: 12, brake: 200, brakeVel: 1.4 })) };
+      return [jumpCheckCard(a).match(/about once a week|less than once a week|first jump day in \d+ days/)?.[0] || 'none', flags(a).find(f => f.type === 'jumpcheck')?.next.match(/trust how they feel|may be time off|cut jumps/g)?.join('+')]; };
+    return [run([14, 11, 8, 5, 2], 14), run([23, 16, 9, 2], 14), run([38, 26, 14, 2], 14), run([32, 29, 26, 2], 14)];
+  });
+  ok(JSON.stringify(often) === JSON.stringify([['none', 'cut jumps'], ['about once a week', 'cut jumps+trust how they feel'], ['less than once a week', 'cut jumps+trust how they feel'], ['first jump day in 24 days', 'may be time off']]), `Advice fits how often they jump: ${JSON.stringify(often)}`);
   // Growth: fast at 7.3 cm a year, not at 6.6; weight notes both ways; none of it outside the coach panel
   const grow = await p.evaluate(() => {
     const mk = (cm, w1) => ({ tests: { height: [{ date: ago(365), value: 60 }, { date: ago(0), value: 60 + cm / 2.54 }] }, body: [{ date: ago(100), weight: 100 }, { date: ago(1), weight: w1 }], lifts: [], age: 13 });
