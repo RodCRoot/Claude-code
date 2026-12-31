@@ -58,7 +58,8 @@ export async function matchPerson(tx: Tx, orgId: string, idSource: string, i: Id
   const rows = await tx
     .select({ id: people.id, firstName: people.firstName, lastName: people.lastName, dob: people.dateOfBirth, email: people.email, archivedAt: people.archivedAt })
     .from(people)
-    .where(and(eq(people.orgId, orgId), sql`(${sql.join(conds, sql` or `)})`))
+    // A record merged into another one is not a second match for the same person.
+    .where(and(eq(people.orgId, orgId), sql`not (${people.customFields} ? 'mergedIntoPersonId')`, sql`(${sql.join(conds, sql` or `)})`))
     .limit(25);
   if (!rows.length) return { confidence: "none", personId: null, candidates: [] };
 

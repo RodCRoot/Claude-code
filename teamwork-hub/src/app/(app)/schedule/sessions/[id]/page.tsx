@@ -21,6 +21,7 @@ import { sessionDetail } from "@/lib/scheduling/queries";
 import { fmt, fmtTime, isoWeekday, localYmd } from "@/lib/time";
 import {
   attendanceAction,
+  undoCheckInAction,
   attendanceRestAction,
   bookAction,
   cancelBookingAction,
@@ -233,7 +234,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                 <tbody>
                   {active.map((r, i) => {
                     const b = r.booking;
-                    const restorable = manager && (r.ledger.includes("consume") || r.ledger.includes("forfeit")) && !r.ledger.includes("restore");
+                    const restorable = manager && b.status !== "booked" && (r.ledger.includes("consume") || r.ledger.includes("forfeit")) && !r.ledger.includes("restore");
                     const meta = (
                       <>
                         {b.entitlementSource ? <Badge>{b.entitlementSource}</Badge> : null}
@@ -305,7 +306,14 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                                       Check in<span className="sr-only"> {r.first} {r.last}</span>
                                     </SubmitButton>
                                   </ActionForm>
-                                ) : null}
+                                ) : (
+                                  <ActionForm action={undoCheckInAction}>
+                                    <input type="hidden" name="bookingId" value={b.id} />
+                                    <SubmitButton variant="ghost" className="min-h-10" pendingText="…">
+                                      Undo<span className="sr-only"> check-in for {r.first} {r.last}</span>
+                                    </SubmitButton>
+                                  </ActionForm>
+                                )}
                                 {b.status !== "no_show" && started ? (
                                   <ActionForm action={attendanceAction}>
                                     <input type="hidden" name="bookingId" value={b.id} />

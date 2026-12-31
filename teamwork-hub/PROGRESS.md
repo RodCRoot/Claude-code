@@ -313,3 +313,14 @@ Two migrations: `0043_session_moved_from` (one column) and `0044_movement_screen
 - **Speed at five years of synthetic history** (157 pages per role, local machine): owner median 17 ms, slowest 640 ms (`/scoreboard`); coach median 12 ms, slowest 296 ms; parent median 10 ms, slowest 136 ms. The slowest page took 3,463 ms before this work.
 - **Checks:** vitest 1959 passed. Full browser suite before the last commits: 728 passed, 4 failed, 2 skipped. The 4 were 2 tests on both screen sizes that expected everything on page 1 of a list that now has pages; both tests are fixed. After the last commits only the affected specs were rerun, not the whole suite: journey, family credit, payroll (new), front desk, event offers and waitlist, plus the accessibility checks for the changed pages. All pass on desktop and phone.
 - **Not verified:** a real phone camera scanning the kiosk code.
+
+## Checkpoint 26 — Closures, groups, bulk changes, merging (2026-12-31)
+One migration: `0045_facility_closures` (one table, two columns). No new setting.
+
+- **Close the gym** (`/schedule/closures`): a day, several days, or from a time, for every location or one. Preview first, then one button. Reopen brings the classes back empty.
+- **Groups & coaches** (`/people/groups`, and on each profile). Before this, no screen could create a group or assign a coach, and a coach sees only assigned athletes.
+- **Change many people at once** from the People list, filter by coach or "no coach yet", and download the list.
+- **Merge duplicates** (`/people/merge`, owner and admin).
+- **Undo a check-in** on the class page; the credit is held again.
+- **Bugs found by the new tests and fixed before release:** the closing preview showed 0 bookings for every class; a class under two closures stayed cancelled after both were reopened.
+- **Checks:** vitest 1984 passed in 121 files. Full browser suite at the closures commit: 738 passed, 2 failed, 2 skipped. The 2 were the payroll test on both screen sizes: it could not run twice on one database because an approved payroll run cannot be deleted. The test is fixed. After the later work only these were rerun, on desktop and phone: groups, front desk, payroll, and the accessibility checks for people, schedule and Today. All pass.

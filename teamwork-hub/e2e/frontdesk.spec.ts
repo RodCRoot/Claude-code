@@ -1,7 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import pg from "pg";
-import { login, USERS } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { checkPage, login, one, pool, USERS } from "./helpers";
 
 /**
  * The front desk's day: find a member, open the class, see who owes money or a form, check people in,
@@ -9,17 +7,6 @@ import { login, USERS } from "./helpers";
  * Run against `pnpm build && pnpm start` seeded with `pnpm db:seed`. Nothing is charged or sent.
  */
 test.describe.configure({ mode: "serial" });
-
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-test.afterAll(() => pool.end());
-const one = async <T,>(q: string, args: unknown[] = []) => (await pool.query(q, args)).rows[0] as T;
-const checkPage = async (page: Page) => {
-  // Colors fade for a moment after a click; measure them once they have settled.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)));
-  expect(await page.evaluate(() => document.documentElement.scrollWidth), `${page.url()} scrolls sideways`).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
-  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  expect(res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`), `axe on ${page.url()}`).toEqual([]);
-};
 
 /** A class starting in 20 minutes with these athletes booked on a comp, so no credits are involved. */
 async function classNow(title: string, emailsOrNames: string[]) {
@@ -76,6 +63,12 @@ test("roster shows what is owed, checks people in, and takes a walk-in in one st
   await page.getByRole("button", { name: "Check in all 1" }).click();
   await expect(page.getByRole("row", { name: /Eli Parker/ })).toContainText("Checked in");
   expect((await one<{ n: number }>(`select count(*)::int as n from bookings where session_id = $1 and status = 'attended'`, [id])).n).toBe(3);
+
+  // The wrong child was checked in.
+  const eli = page.getByRole("row", { name: /Eli Parker/ });
+  await eli.getByRole("button", { name: "Undo check-in for Eli Parker" }).click();
+  await expect(eli.getByRole("button", { name: "Check in Eli Parker" })).toBeVisible();
+  await expect(eli).not.toContainText("Checked in");
 });
 
 test("a parent scans the kiosk code, signs in, and checks their child in", async ({ page, browser }) => {
@@ -190,7 +183,7 @@ test("a snow day: see what it cancels, close, families see it, reopen", async ({
   await login(page, USERS.erin);
   await page.goto("/schedule");
   await page.getByRole("link", { name: "Close the gym" }).click();
-  await page.getByLabel("Day", { exact: false }).first().fill(day);
+  await page.locator("#cl-from").fill(day);
   await page.locator("#cl-reason").fill("Snow");
   await page.getByRole("button", { name: "See what this cancels" }).click();
   await expect(page.getByText("Nothing has changed yet")).toBeVisible();

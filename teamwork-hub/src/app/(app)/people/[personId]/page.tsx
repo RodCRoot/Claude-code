@@ -1,14 +1,16 @@
+import { GroupsAndCoachesCard } from "./groups-card";
+import { mergedInto } from "@/lib/people/merge";
 import { CommunityProfileCard } from "@/components/community/profile-card";
 import { AlumniProfileCard } from "@/components/newswatch/cards";
 import { WinsProfileCard } from "@/components/wins/staff";
 import { JourneyPanel } from "@/components/journey/panel";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { people, users } from "@/db/schema";
 import { requireViewer } from "@/lib/auth/viewer";
-import { AuthzError, can, isStaff } from "@/lib/authz/policy";
+import { AuthzError, can, isAdmin, isStaff } from "@/lib/authz/policy";
 import { getPersonDetail } from "@/lib/people/queries";
 import { importedHealthForPerson } from "@/lib/zenplanner/health";
 import { athleteTimeline } from "@/lib/people/timeline";
@@ -73,6 +75,9 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(personId)) notFound();
 
+  // A record folded into another opens the one that was kept, which checks access itself.
+  const kept = await mergedInto(db, v.orgId, personId);
+  if (kept) redirect(`/people/${kept}`);
   let d;
   try {
     d = await getPersonDetail(db, v, personId);
@@ -282,7 +287,16 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
               />
             </InfoSection>
             {athlete ? (
-              <InfoSection title="Athlete">
+              <InfoSection
+                title="Athlete"
+                action={
+                  manage ? (
+                    <Link href={`/people/${personId}?tab=edit#groups`} className="text-xs font-semibold text-brand hover:underline">
+                      Change<span className="sr-only"> groups and coaches</span>
+                    </Link>
+                  ) : null
+                }
+              >
                 <InfoList
                   items={[
                     ["Sport", athlete.sport ?? "—"],
@@ -433,6 +447,11 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
 
         {/* Right: tabbed main area */}
         <div className="min-w-0">
+          {sp.merged === "1" ? (
+            <Callout tone="ok" className="mb-4">
+              Merged. Everything from the duplicate is on this record.
+            </Callout>
+          ) : null}
           <Tabs tabs={tabs} current={tab} />
 
       {tab === "edit" ? (
@@ -506,6 +525,15 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
               </CardBody>
             </Card>
           ) : null}
+          {isAdmin(v) ? (
+            <p className="text-sm">
+              Is there a second record for this person?{" "}
+              <Link href={`/people/merge?keep=${personId}`} className="font-semibold text-brand underline">
+                Merge a duplicate
+              </Link>
+            </p>
+          ) : null}
+          {athlete && manage ? <GroupsAndCoachesCard v={v} personId={personId} athleteId={athlete.id} inGroups={d.groups} /> : null}
           {athlete && staff ? <AlumniProfileCard v={v} athleteId={athlete.id} firstName={person.preferredName ?? person.firstName} /> : null}
         </div>
       ) : null}

@@ -1,16 +1,19 @@
 import Link from "next/link";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { groups, tags } from "@/db/schema";
 import { requireStaff } from "@/lib/auth/viewer";
-import { can } from "@/lib/authz/policy";
+import { can, isAdmin } from "@/lib/authz/policy";
 import { searchPeople, type PeopleFilter } from "@/lib/people/queries";
-import { Badge, ButtonLink, DemoBadge, EmptyState, PageHeader, StatusBadge } from "@/components/ui";
+import { Badge, ButtonLink, DemoBadge, EmptyState, PageHeader, StatusBadge, buttonClass } from "@/components/ui";
 import { PeopleTabs } from "@/components/people-tabs";
 import { MemberAvatar, Segmented } from "@/components/profile/studio";
 import { Icon } from "@/components/icons";
 import { ROLE_LABEL } from "@/lib/nav";
-import { formatCustomValue, listFieldDefs } from "@/lib/people/custom-fields";
+import { formatCustomValue } from "@/lib/people/custom-fields";
+import { readPeopleFilter } from "@/lib/people/filter";
+import { coachOptions } from "@/lib/people/groups";
+import { BulkBar, PageCheckbox } from "./bulk-bar";
 
 export const metadata = { title: "People" };
 
@@ -38,36 +41,25 @@ const filterCtl =
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const v = await requireStaff();
   const sp = await searchParams;
-  const listDefs = (await listFieldDefs(db, v.orgId)).filter((d) => d.showInList).slice(0, 4);
-  const filterDefs = listDefs.filter((d) => d.fieldType === "select" || d.fieldType === "boolean");
-  const cfOptions = filterDefs.flatMap((d) =>
-    (d.fieldType === "boolean" ? [["true", "Yes"], ["false", "No"]] : (d.options ?? []).map((o) => [o, o])).map(([val, lbl]) => ({ value: `${d.key}:${val}`, label: `${d.label}: ${lbl}` })),
-  );
-  const cfSel = cfOptions.find((o) => o.value === sp.cf)?.value;
-  const filter: PeopleFilter = {
-    q: sp.q,
-    kind: (KINDS.find((k) => k.key === sp.kind)?.key ?? "athletes") as PeopleFilter["kind"],
-    groupId: sp.group || undefined,
-    tagId: sp.tag || undefined,
-    custom: cfSel ? { key: cfSel.slice(0, cfSel.indexOf(":")), value: cfSel.slice(cfSel.indexOf(":") + 1) } : undefined,
-    page: Number(sp.page ?? 1) || 1,
-  };
-  const [result, groupRows, tagRows] = await Promise.all([
+  const manage = can(v, "people.manage");
+  const { filter, listDefs, cfOptions, cf: cfSel } = await readPeopleFilter(db, v.orgId, (k) => sp[k]);
+  const [result, groupRows, tagRows, coaches] = await Promise.all([
     searchPeople(db, v, filter),
-    db.select().from(groups).where(eq(groups.orgId, v.orgId)).orderBy(asc(groups.name)),
+    db.select().from(groups).where(and(eq(groups.orgId, v.orgId), eq(groups.active, true))).orderBy(asc(groups.name)),
     db.select().from(tags).where(eq(tags.orgId, v.orgId)).orderBy(asc(tags.name)),
+    manage ? coachOptions(db, v.orgId) : [],
   ]);
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const qs = (patch: Record<string, string | number | undefined>) => {
     const p = new URLSearchParams();
-    const merged = { q: filter.q, kind: filter.kind, group: filter.groupId, tag: filter.tagId, cf: cfSel, page: filter.page, ...patch };
+    const merged = { q: filter.q, kind: filter.kind, group: filter.groupId, tag: filter.tagId, coach: filter.coach, cf: cfSel, page: filter.page, ...patch };
     for (const [k, val] of Object.entries(merged)) if (val !== undefined && val !== "") p.set(k, String(val));
     return `/people?${p}`;
   };
   const page = filter.page!;
   const first = result.total ? (page - 1) * result.pageSize + 1 : 0;
   const last = Math.min(result.total, page * result.pageSize);
-  const filtered = !!(filter.q || filter.groupId || filter.tagId || cfSel);
+  const filtered = !!(filter.q || filter.groupId || filter.tagId || filter.coach || cfSel);
   // Compact page window: 1 … p-1 p p+1 … N
   const pageNums = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
 
@@ -77,7 +69,21 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         kicker="People"
         title="People & families"
         description={v.role === "coach" ? "Your assigned athletes and their guardians." : "Athletes, guardians, households, payers, leads, and staff — one identity per person."}
-        actions={can(v, "people.manage") ? <ButtonLink href="/people/new">Register athlete</ButtonLink> : null}
+        actions={
+          manage ? (
+            <>
+              {isAdmin(v) ? (
+                <ButtonLink href="/people/merge" variant="secondary">
+                  Find duplicates
+                </ButtonLink>
+              ) : null}
+              <a href={qs({ page: undefined }).replace("/people?", "/people/export?")} className={buttonClass("secondary")}>
+                Download list
+              </a>
+              <ButtonLink href="/people/new">Register athlete</ButtonLink>
+            </>
+          ) : null
+        }
       />
       <PeopleTabs current="directory" showLeads={can(v, "crm.manage")} showRequests={can(v, "people.manage") || can(v, "crm.manage")} />
 
@@ -115,6 +121,22 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                 </option>
               ))}
             </select>
+            {manage ? (
+              <>
+                <label className="sr-only" htmlFor="coach">
+                  Coach
+                </label>
+                <select id="coach" name="coach" defaultValue={filter.coach ?? ""} className={`${filterCtl} flex-[1_1_9rem] sm:w-auto sm:flex-none`}>
+                  <option value="">Any coach</option>
+                  <option value="none">No coach yet</option>
+                  {coaches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
             {cfOptions.length ? (
               <>
                 <label className="sr-only" htmlFor="cf">
@@ -180,11 +202,26 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                 </li>
               ))}
             </ul>
+            {manage ? (
+              <BulkBar
+                key={qs({})}
+                total={result.total}
+                filter={Object.fromEntries(new URLSearchParams(qs({ page: undefined }).slice("/people?".length)))}
+                groups={groupRows.map((g) => ({ id: g.id, name: g.name }))}
+                coaches={coaches.map((c) => ({ id: c.id, name: c.name }))}
+                tags={tagRows.map((t) => t.name)}
+              />
+            ) : null}
             <div className="relative hidden overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="People">
               <table className="w-full min-w-[640px] border-collapse text-sm">
                 <caption className="sr-only">People</caption>
                 <thead>
                   <tr className="text-left text-[11px] font-bold uppercase tracking-wide text-ink-2">
+                    {manage ? (
+                      <th scope="col" className="w-10 border-b border-edge py-2 pl-4">
+                        <PageCheckbox />
+                      </th>
+                    ) : null}
                     <th scope="col" className="border-b border-edge px-4 py-2">Member</th>
                     <th scope="col" className="border-b border-edge px-3 py-2">Status</th>
                     <th scope="col" className="border-b border-edge px-3 py-2">Type</th>
@@ -200,6 +237,11 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                 <tbody>
                   {result.rows.map((r) => (
                     <tr key={r.id} className="group hover:bg-brand/5">
+                      {manage ? (
+                        <td className="border-b border-edge/70 pl-4">
+                          <input type="checkbox" form="people-bulk" name="personId" value={r.id} aria-label={`Select ${r.firstName} ${r.lastName}`} className="block size-5" />
+                        </td>
+                      ) : null}
                       <td className="border-b border-edge/70 px-4 py-1.5">
                         <Link href={`/people/${r.id}`} className="flex items-center gap-2.5">
                           <MemberAvatar name={`${r.firstName} ${r.lastName}`} />

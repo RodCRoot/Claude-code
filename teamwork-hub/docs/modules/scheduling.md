@@ -134,3 +134,12 @@ See `docs/modules/zp-parity.md` for the full checklist and the list of renamed l
 - `ReserveControl` (`_components/reserve-control.tsx`) is the single action for a class for the whole family: one eligible person → direct Reserve; several → a `<details>` "Who is this for?" checklist (`ReservePicker`, posts `batchBookAction` with `mode=partial`, `weeks=1`, and `waitlist=on` only when the class is full). Guardians without `can_book` get no button and the existing explanation.
 - The late-cancel rule (`lateCancelRule`) is built from the service's configured cancellation policy and shown in the cancel confirm, on the class detail and on My Reservations.
 - The old `?athlete=` parameter on `/schedule` is ignored (links that carry it still work).
+
+## Closing the gym
+`src/lib/scheduling/closures.ts`, page `/schedule/closures` (`schedule.manage`), tables from `0045_facility_closures` (`facility_closures`; `schedule_sessions.closure_id`, `.reopened_at`).
+
+- `previewClosure` reads only. `closeGym` cancels each overlapping class that has not started through `cancelSession`, so credits, waitlists and notices follow the normal path. At most 31 days at a time.
+- `generateSeriesSessions` inserts closed-day classes already cancelled, so reopening can restore them. `findAvailableSlots` offers no private times inside a closure.
+- `reopenGym` restores future group classes with no bookings. It skips ended series and room or coach conflicts (counted in the message), and hands a class to any other closure still covering it.
+- A class that was reopened and is cancelled again sends a new notice: the notice key carries the class version once `reopened_at` is set.
+- `ClosureBanner` shows closures on the calendar for the dates on screen and on Today for the next 7 days.

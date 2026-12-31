@@ -23,7 +23,7 @@ import {
   timeOffSchema,
 } from "@/lib/scheduling/admin";
 import { bookPrivateSlot } from "@/lib/scheduling/availability";
-import { bookSession, cancelBooking, markAttendance, markRemaining, promoteWaitlist, rescheduleBooking, restoreBookingCredit } from "@/lib/scheduling/booking";
+import { bookSession, cancelBooking, markAttendance, markRemaining, promoteWaitlist, rescheduleBooking, restoreBookingCredit, undoCheckIn } from "@/lib/scheduling/booking";
 import { cancelSession, createSession, generateSeriesSessions, substituteCoach, updateSession } from "@/lib/scheduling/sessions";
 import { fmt, localToUtc } from "@/lib/time";
 import { canRunSession, getSession, orgTimezone } from "@/lib/scheduling/common";
@@ -89,6 +89,15 @@ export async function attendanceAction(_prev: ActionState, fd: FormData): Promis
     const delta = "creditDelta" in r ? r.creditDelta : null;
     const credit = delta == null ? "" : delta < 0 ? " Corrected: the session credit was charged." : delta > 0 ? " Corrected: the session credit was returned." : " Corrected (credits unchanged).";
     return { ok: true, message: `${outcome === "attended" ? "Checked in." : "Marked no-show."}${credit}` };
+  });
+}
+
+export async function undoCheckInAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const v = await requireViewer();
+    const r = await db.transaction((tx) => undoCheckIn(tx, v, { bookingId: reqId(fd, "bookingId") }));
+    refresh();
+    return { ok: true, message: `${r.label} is back to booked.` };
   });
 }
 

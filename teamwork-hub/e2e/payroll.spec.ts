@@ -11,11 +11,13 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 test.afterAll(() => pool.end());
 
 test("hours, a missed clock-out, approval and the spreadsheet", async ({ page }) => {
-  const month = test.info().project.name === "mobile" ? "2019-03" : "2019-04";
   const { id, org_id } = (await pool.query(`select id, org_id from users where email = $1`, [USERS.marcus])).rows[0];
-  await pool.query(`delete from payroll_runs where org_id = $1 and from_date = $2`, [org_id, `${month}-01`]);
-  await pool.query(`delete from time_entries where user_id = $1 and clock_in < '2019-06-01'`, [id]);
-  await pool.query(`insert into staff_pay_rates (org_id, user_id, label, rate_minor, effective_from) values ($1, $2, 'Coach', 2000, '2019-01-01') on conflict do nothing`, [org_id, id]);
+  // An approved run can never be deleted, so each run of this test takes a year of its own.
+  const mm = test.info().project.name === "mobile" ? "03" : "04";
+  const { y } = (await pool.query(`select y from generate_series(2001, 2019) y where not exists (select 1 from payroll_runs where org_id = $1 and from_date = make_date(y, $2::int, 1)) order by y desc limit 1`, [org_id, mm])).rows[0];
+  const month = `${y}-${mm}`;
+  await pool.query(`delete from time_entries where user_id = $1 and clock_in < '2019-06-01' and clock_out is null`, [id]);
+  await pool.query(`insert into staff_pay_rates (org_id, user_id, label, rate_minor, effective_from) values ($1, $2, 'Coach', 2000, '2001-01-01') on conflict do nothing`, [org_id, id]);
   await pool.query(
     `insert into time_entries (org_id, user_id, clock_in, clock_out, source, original_clock_in, original_clock_out) values
      ($1, $2, $3::timestamptz, $3::timestamptz + interval '4 hours', 'staff', $3::timestamptz, $3::timestamptz + interval '4 hours'),
@@ -45,7 +47,7 @@ test("hours, a missed clock-out, approval and the spreadsheet", async ({ page })
   await expect.poll(async () => (await pool.query(`select count(*)::int n from time_entries where user_id = $1 and clock_out is null and clock_in < '2019-06-01'`, [id])).rows[0].n).toBe(0);
 
   await page.goto("/payroll");
-  await page.getByRole("link", { name: new RegExp(month === "2019-03" ? "Mar 1.*2019" : "Apr 1.*2019") }).first().click();
+  await page.getByRole("link", { name: new RegExp(`${mm === "03" ? "Mar" : "Apr"} 1.*${y}`) }).first().click();
   await page.getByRole("button", { name: "Recalculate from current entries" }).click();
   await expect.poll(async () => (await pool.query(`select gross_minor from payroll_runs where org_id = $1 and from_date = $2`, [org_id, `${month}-01`])).rows[0].gross_minor).toBeGreaterThan(8000);
   await approve();

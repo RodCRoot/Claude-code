@@ -35,6 +35,9 @@ const STAFF = [
   "/today",
   "/people",
   "/people/new",
+  "/people/groups",
+  "/people/merge",
+  "/people?coach=none",
   "/people/tasks",
   "/people/leads",
   "/people/leads/new",
@@ -175,6 +178,7 @@ const ROLES: Role[] = [
     routes: STAFF,
     dynamic: [
       ["/people?kind=athletes", /^\/people\/[0-9a-f-]{36}$/],
+      ["/people/groups", /^\/people\/groups\/[0-9a-f-]{36}$/],
       ["/billing/invoices", /^\/billing\/invoices\/[0-9a-f-]{36}$/],
       ["/billing/memberships", /^\/billing\/memberships\/[0-9a-f-]{36}$/],
       ["/payroll", /^\/payroll\/runs\/[0-9a-f-]{36}$/],

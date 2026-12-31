@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { Callout, Card, CardBody, PageHeader } from "@/components/ui";
 import { db } from "@/db";
 import { groups } from "@/db/schema";
@@ -14,7 +14,7 @@ export default async function BuilderPage({ searchParams }: { searchParams: SP }
   const v = await requireCap("science.manage");
   const p = await searchParams;
   const existing = sp1(p.id) ? await getQuestionnaire(db, v, sp1(p.id)) : null;
-  const gs = await db.select({ id: groups.id, name: groups.name }).from(groups).where(eq(groups.orgId, v.orgId)).orderBy(asc(groups.name));
+  const gs = await db.select({ id: groups.id, name: groups.name }).from(groups).where(and(eq(groups.orgId, v.orgId), eq(groups.active, true))).orderBy(asc(groups.name));
   return (
     <>
       <BackLink href="/science/wellness">Wellness</BackLink>

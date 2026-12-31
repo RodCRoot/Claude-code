@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui";
 import { db } from "@/db";
@@ -27,7 +27,7 @@ export default async function HabitsPage({ searchParams }: { searchParams: SP })
   const canLog = athlete ? await canOnAthlete(db, v, athlete.id, "training.log") : false;
   const manage = can(v, "science.manage");
   const all = manage ? await listHabits(db, v) : [];
-  const gs = manage ? await db.select({ id: groups.id, name: groups.name }).from(groups).where(eq(groups.orgId, v.orgId)).orderBy(asc(groups.name)) : [];
+  const gs = manage ? await db.select({ id: groups.id, name: groups.name }).from(groups).where(and(eq(groups.orgId, v.orgId), eq(groups.active, true))).orderBy(asc(groups.name)) : [];
 
   return (
     <>

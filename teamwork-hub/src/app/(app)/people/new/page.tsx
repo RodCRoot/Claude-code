@@ -15,7 +15,7 @@ export default async function NewAthletePage() {
     .where(and(eq(people.orgId, v.orgId), sql`not exists (select 1 from athletes a where a.person_id = ${people.id})`))
     .orderBy(asc(people.lastName), asc(people.firstName))
     .limit(500);
-  const groupRows = await db.select({ id: groups.id, name: groups.name }).from(groups).where(eq(groups.orgId, v.orgId)).orderBy(asc(groups.name));
+  const groupRows = await db.select({ id: groups.id, name: groups.name }).from(groups).where(and(eq(groups.orgId, v.orgId), eq(groups.active, true))).orderBy(asc(groups.name));
   return (
     <>
       <PageHeader kicker="People" title="Register an athlete" description="Creates the athlete, links or creates a guardian, and sets up a household and payer account. Possible duplicates are flagged for your review — nothing is merged automatically." />

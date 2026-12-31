@@ -176,6 +176,41 @@ export async function reserveCredits(
 
 export type Settlement = "consume" | "release" | "forfeit";
 
+/** A check-in taken by mistake can be undone, after which the booking settles again under the next key. */
+async function settleKeys(tx: Tx, bookingId: string) {
+  const rows = await tx.select({ key: creditLedger.idempotencyKey }).from(creditLedger).where(eq(creditLedger.bookingId, bookingId));
+  const undone = rows.filter((r) => r.key.startsWith(`unsettle:${bookingId}:`)).length;
+  const at = (n: number) => (n === 0 ? `settle:${bookingId}` : `settle:${bookingId}:${n + 1}`);
+  return { undone, current: at(undone) };
+}
+
+/**
+ * Undo a check-in: the used credit goes back to being held for the booking, so a later cancel, no-show
+ * or check-in settles it normally. False when the credit was corrected or restored by hand meanwhile.
+ * Callers must hold the booking row lock.
+ */
+export async function unsettleReservation(tx: Tx, r: { bookingId: string; actorUserId: string; reason: string }) {
+  const c = await bookingNetCharge(tx, r.bookingId);
+  if (!c || c.cost === 0) return true; // nothing was charged for this booking
+  if (!c.settled || c.corrections || c.staffRestored || c.net !== c.cost) return false;
+  const { undone } = await settleKeys(tx, r.bookingId);
+  await tx.select({ id: creditBuckets.id }).from(creditBuckets).where(eq(creditBuckets.id, c.reserveBucketId)).for("update");
+  await tx.insert(creditLedger).values({
+    orgId: c.orgId,
+    bucketId: c.reserveBucketId,
+    athleteId: c.athleteId,
+    kind: "reserve",
+    deltaAvailable: 0,
+    deltaReserved: c.cost,
+    bookingId: r.bookingId,
+    actorUserId: r.actorUserId,
+    reason: r.reason,
+    idempotencyKey: `unsettle:${r.bookingId}:${undone + 1}`,
+  });
+  await tx.update(creditBuckets).set({ reserved: sql`${creditBuckets.reserved} + ${c.cost}` }).where(eq(creditBuckets.id, c.reserveBucketId));
+  return true;
+}
+
 /**
  * Settle a booking's reservation exactly once.
  * consume: attended (credit used). release: cancelled in time (credit returned).
@@ -186,6 +221,7 @@ export async function settleReservation(tx: Tx, s: { bookingId: string; outcome:
   if (!reserve) return { settled: false, reason: "no_reservation" as const };
   const cost = reserve.deltaReserved;
   const [bucket] = await tx.select().from(creditBuckets).where(eq(creditBuckets.id, reserve.bucketId)).for("update");
+  const { current } = await settleKeys(tx, s.bookingId);
   const inserted = await tx
     .insert(creditLedger)
     .values({
@@ -198,7 +234,7 @@ export async function settleReservation(tx: Tx, s: { bookingId: string; outcome:
       bookingId: s.bookingId,
       actorUserId: s.actorUserId ?? null,
       reason: s.reason ?? null,
-      idempotencyKey: `settle:${s.bookingId}`,
+      idempotencyKey: current,
     })
     .onConflictDoNothing({ target: creditLedger.idempotencyKey })
     .returning();
@@ -220,7 +256,7 @@ export async function restoreCredit(tx: Tx, r: { bookingId: string; actorUserId:
   if (!settle) return { restored: false };
   // Net-aware: a release, or an attendance correction, may already have given the credit back.
   const charge = await bookingNetCharge(tx, r.bookingId);
-  if (!charge || charge.net <= 0) return { restored: false };
+  if (!charge || !charge.settled || charge.net <= 0) return { restored: false };
   const cost = charge.net;
   const bucketId = charge.lastChargeBucketId;
   await tx.select({ id: creditBuckets.id }).from(creditBuckets).where(eq(creditBuckets.id, bucketId)).for("update");
@@ -264,7 +300,7 @@ export async function bookingNetCharge(tx: Tx, bookingId: string) {
   return {
     cost: reserve.deltaReserved,
     net,
-    settled: rows.some((e) => e.idempotencyKey === `settle:${bookingId}`),
+    settled: rows.filter((e) => e.idempotencyKey.startsWith(`settle:${bookingId}`)).length > rows.filter((e) => e.idempotencyKey.startsWith(`unsettle:${bookingId}:`)).length,
     corrections: corrections.length,
     staffRestored: rows.some((e) => e.idempotencyKey === `restore:${bookingId}`),
     lastChargeBucketId: lastCharge?.bucketId ?? reserve.bucketId,

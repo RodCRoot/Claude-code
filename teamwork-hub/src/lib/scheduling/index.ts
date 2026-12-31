@@ -2,7 +2,7 @@
  * Scheduling module public API. Other modules should import from "@/lib/scheduling".
  * All mutations take (tx, viewer, input) and must run inside db.transaction().
  */
-export { bookSession, cancelBooking, markAttendance, promoteWaitlist, rescheduleBooking, restoreBookingCredit, upcomingBookingsFor } from "./booking";
+export { bookSession, cancelBooking, markAttendance, promoteWaitlist, rescheduleBooking, restoreBookingCredit, undoCheckIn, upcomingBookingsFor } from "./booking";
 export type { BookInput, BookResult, CancelInput, CancelResult, CancelMode, AttendanceOutcome } from "./booking";
 export { checkEligibility, resolveEntitlement, requiresEntitlement, ageOn, locationBlockMessage } from "./eligibility";
 export type { Entitlement, EligibilityResult, LocationBlock } from "./eligibility";

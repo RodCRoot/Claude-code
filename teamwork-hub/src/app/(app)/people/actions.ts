@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { requireViewer } from "@/lib/auth/viewer";
-import { formToObject, safeAction, type ActionState } from "@/lib/actions";
+import { formToObject, safeAction, UserError, type ActionState } from "@/lib/actions";
 import {
   addGuardian,
   addNote,
@@ -19,6 +19,9 @@ import {
   updateGuardianship,
   updatePerson,
 } from "@/lib/people/mutations";
+import { readPeopleFilter } from "@/lib/people/filter";
+import { bulkUpdatePeople, saveGroup, setGroupActive, setGroupCoach, type BulkChange, type BulkTarget } from "@/lib/people/groups";
+import { mergePeople } from "@/lib/people/merge";
 import { updatePersonCustomFields } from "@/lib/people/custom-fields";
 
 const checkbox = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
@@ -154,4 +157,66 @@ export const updateCustomFieldsAction = safeAction(async (_prev: ActionState, fd
   revalidatePath(`/people/${id}`);
   revalidatePath("/people");
   return { ok: true, message: res.changed ? "Custom fields saved." : "No changes." };
+});
+
+const DONE: Record<BulkChange["do"], (n: number, what: string) => string> = {
+  tag: (n, w) => `Tagged ${n} with "${w}".`,
+  untag: (n, w) => `Removed "${w}" from ${n}.`,
+  group: (n, w) => `Added ${n} to ${w}.`,
+  ungroup: (n, w) => `Removed ${n} from ${w}.`,
+  coach: (n, w) => `${w} now coaches ${n} more.`,
+  uncoach: (n, w) => `Took ${n} off ${w}.`,
+};
+
+/** One change to the ticked people, to everyone the list address matches (`everyone=1`), or to picked athletes. */
+export const bulkPeopleAction = safeAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const s = (k: string) => String(fd.get(k) ?? "");
+  const res = await db.transaction(async (tx) => {
+    const target: BulkTarget =
+      fd.get("everyone") === "1"
+        ? { filter: (await readPeopleFilter(tx, v.orgId, (k) => s(`f_${k}`) || undefined)).filter }
+        : fd.has("athleteId")
+          ? { athleteIds: fd.getAll("athleteId").map(String) }
+          : { personIds: fd.getAll("personId").map(String) };
+    const how = s("do");
+    if (how === "tag" || how === "untag") return { how, ...(await bulkUpdatePeople(tx, v, target, { do: how, tag: s("tag") })) } as const;
+    if (how === "group" || how === "ungroup") return { how, ...(await bulkUpdatePeople(tx, v, target, { do: how, groupId: s("groupId") })) } as const;
+    if (how === "coach" || how === "uncoach") return { how, ...(await bulkUpdatePeople(tx, v, target, { do: how, coachUserId: s("coachUserId") })) } as const;
+    throw new UserError("Choose what to do.");
+  });
+  revalidatePath("/people", "layout");
+  const same = res.selected - res.changed;
+  return { ok: true, message: `${DONE[res.how](res.changed, res.what)}${same > 0 ? ` ${same} needed no change or ${same === 1 ? "is" : "are"} not an athlete.` : ""}` };
+});
+
+export const saveGroupAction = safeAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const id = String(fd.get("groupId") ?? "") || undefined;
+  const g = await db.transaction((tx) => saveGroup(tx, v, formToObject(fd), id));
+  revalidatePath("/people", "layout");
+  if (!id) redirect(`/people/groups/${g.id}`);
+  return { ok: true, message: "Saved." };
+});
+
+export const groupActiveAction = safeAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  await db.transaction((tx) => setGroupActive(tx, v, String(fd.get("groupId")), fd.get("active") === "1"));
+  revalidatePath("/people", "layout");
+  return { ok: true, message: "Done." };
+});
+
+export const groupCoachAction = safeAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  await db.transaction((tx) => setGroupCoach(tx, v, String(fd.get("groupId")), String(fd.get("coachUserId")), fd.get("op") !== "remove"));
+  revalidatePath("/people", "layout");
+  return { ok: true };
+});
+
+export const mergePeopleAction = safeAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const keep = String(fd.get("keep") ?? "");
+  await db.transaction((tx) => mergePeople(tx, v, keep, String(fd.get("dup") ?? "")));
+  revalidatePath("/", "layout");
+  redirect(`/people/${keep}?merged=1`);
 });

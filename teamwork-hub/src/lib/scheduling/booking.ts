@@ -4,7 +4,7 @@ import { athletes, bookings, creditLedger, memberships, people, scheduleSessions
 import { UserError } from "@/lib/actions";
 import { audit } from "@/lib/audit";
 import { AuthzError, athleteCapabilities, can, type Viewer } from "@/lib/authz/policy";
-import { InsufficientCreditsError, reserveCredits, resettleBookingCharge, restoreCredit, settleReservation, type Settlement } from "@/lib/credits";
+import { InsufficientCreditsError, reserveCredits, resettleBookingCharge, restoreCredit, settleReservation, unsettleReservation, type Settlement } from "@/lib/credits";
 import { enqueue } from "@/lib/jobs";
 import { membershipPolicy, weeklyCapMessage } from "@/lib/membership-policy";
 import { addDaysYmd, DEFAULT_TZ, fmt, localToUtc, localYmd, startOfWeekYmd } from "@/lib/time";
@@ -552,6 +552,21 @@ export async function markAttendance(
     });
   }
   return { status: input.outcome, changed: true, creditDelta: correction?.creditDelta ?? null };
+}
+
+/** A check-in on the wrong person: back to booked, with the credit held again as if it never happened. */
+export async function undoCheckIn(tx: Tx, v: Viewer, input: { bookingId: string }) {
+  const { booking, session } = await lockBooking(tx, v, input.bookingId);
+  if (v.role === "kiosk" || !canRunSession(v, session)) throw new AuthzError("Only schedule managers or this session's coach can take attendance.");
+  if (session.status === "cancelled") throw new UserError("This session was cancelled.");
+  if (booking.status !== "attended") throw new UserError("They are not checked in.");
+  const who = await athleteName(tx, booking.athleteId);
+  const label = who ? `${who.first} ${who.last}` : "Athlete";
+  if (!(await unsettleReservation(tx, { bookingId: booking.id, actorUserId: v.userId, reason: "Check-in undone" })))
+    throw new UserError("The credit for this visit was already corrected by hand. Mark a no-show instead.");
+  await tx.update(bookings).set({ status: "booked", checkedInAt: null, checkInMethod: null, updatedAt: new Date() }).where(eq(bookings.id, booking.id));
+  await audit(tx, actorOf(v), "booking.check_in_undo", "booking", booking.id, { summary: `${label} check-in undone — ${session.title}`, before: { status: "attended", checkedInAt: booking.checkedInAt }, after: { status: "booked" } });
+  return { label };
 }
 
 /** Staff override: give back a consumed/forfeited credit (e.g. excused no-show). Once per booking; reason required. */

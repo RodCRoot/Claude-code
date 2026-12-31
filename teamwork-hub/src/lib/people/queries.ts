@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db";
+import { todayLocal } from "@/lib/time";
 import {
   alerts,
   athletes,
@@ -33,6 +34,8 @@ export type PeopleFilter = {
   kind?: "all" | "athletes" | "guardians" | "staff" | "leads" | "inactive";
   groupId?: string;
   tagId?: string;
+  /** Athletes this coach can see today, or "none" for athletes no coach has. */
+  coach?: string;
   /** Custom field equality filter (key must be a defined field; caller validates). */
   custom?: { key: string; value: string };
   page?: number;
@@ -40,15 +43,10 @@ export type PeopleFilter = {
 
 export const PAGE_SIZE = 25;
 
-/**
- * Staff directory search. Coaches only see their assigned athletes (and those
- * athletes' guardians' names, not contact details). Families never use this.
- */
-export async function searchPeople(tx: Tx, v: Viewer, f: PeopleFilter) {
+/** Who a directory filter matches for this viewer, or null when they can see no one. Also decides who "everyone in this list" is for bulk actions. */
+export async function peopleWhere(tx: Tx, v: Viewer, f: PeopleFilter): Promise<SQL | null> {
   if (!isStaff(v)) throw new AuthzError();
   const scope = await accessibleAthleteIds(tx, v, "profile.read");
-  const page = Math.max(1, f.page ?? 1);
-
   const conds = [eq(people.orgId, v.orgId), isNull(people.archivedAt)];
   if (f.q?.trim()) {
     const like = `%${f.q.trim()}%`;
@@ -70,11 +68,17 @@ export async function searchPeople(tx: Tx, v: Viewer, f: PeopleFilter) {
   if (kind === "leads") conds.push(sql`(${people.status} in ('lead','prospect') or exists (select 1 from leads l where l.person_id = ${people.id} and l.converted_at is null))`);
   if (f.groupId) conds.push(sql`exists (select 1 from athletes a join group_members gm on gm.athlete_id = a.id where a.person_id = ${people.id} and gm.group_id = ${f.groupId})`);
   if (f.tagId) conds.push(sql`exists (select 1 from person_tags pt where pt.person_id = ${people.id} and pt.tag_id = ${f.tagId})`);
+  if (f.coach) {
+    const day = todayLocal();
+    const has = sql`exists (select 1 from athletes a join coach_assignments ca on (ca.athlete_id = a.id or ca.group_id in (select gm.group_id from group_members gm where gm.athlete_id = a.id))
+      where a.person_id = ${people.id} and (ca.starts_on is null or ca.starts_on <= ${day}) and (ca.ends_on is null or ca.ends_on >= ${day}) ${f.coach === "none" ? sql`` : sql`and ca.coach_user_id = ${f.coach}`})`;
+    conds.push(f.coach === "none" ? sql`exists (select 1 from athletes a where a.person_id = ${people.id}) and not ${has}` : has);
+  }
   if (f.custom && /^[a-z][a-z0-9_]{0,39}$/.test(f.custom.key)) conds.push(sql`(${people.customFields} ->> ${f.custom.key}) = ${f.custom.value}`);
 
   if (scope !== "all") {
     // Coaches: their athletes, plus guardians of those athletes.
-    if (scope.length === 0) return { rows: [], total: 0, page, pageSize: PAGE_SIZE };
+    if (scope.length === 0) return null;
     conds.push(
       or(
         sql`exists (select 1 from athletes a where a.person_id = ${people.id} and a.id in ${scope})`,
@@ -82,8 +86,18 @@ export async function searchPeople(tx: Tx, v: Viewer, f: PeopleFilter) {
       )!,
     );
   }
+  return and(...conds)!;
+}
 
-  const where = and(...conds);
+/**
+ * Staff directory search. Coaches only see their assigned athletes (and those
+ * athletes' guardians' names, not contact details). Families never use this.
+ */
+export async function searchPeople(tx: Tx, v: Viewer, f: PeopleFilter) {
+  const page = Math.max(1, f.page ?? 1);
+  const where = await peopleWhere(tx, v, f);
+  if (!where) return { rows: [], total: 0, page, pageSize: PAGE_SIZE };
+
   const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(people).where(where);
   const rows = await tx
     .select({

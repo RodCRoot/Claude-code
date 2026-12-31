@@ -431,3 +431,11 @@ Current behaviour first; each answer is a setting or a small change.
 - **Past-due badges** on a roster need the billing view right. Coaches see forms and holds, not money.
 - **Movement screen** is health data because a 0 means pain. The page points at pain and left-right differences; it does not call a total "at risk", because the research does not support that.
 - **Body weight** can be typed by staff with health access. The audit log records that it changed, never the number.
+
+## Closures, groups and bulk changes (2026-12-31)
+- **Closing the gym** cancels classes that have not started, returns credits and sends the normal "class cancelled" notice, one per class. Classes generated later for those days start out cancelled. Staff can still add a one-off class on a closed day (a holiday special). A closure for one location leaves classes with no location alone.
+- **Reopening** brings classes back empty. Families were told the class was off, so they choose again. A class covered by two closures returns when the last one is reopened.
+- **Coach access:** a coach sees only athletes assigned directly or through a group. Owners, admins and front desk staff can change that; coaches cannot. Archiving a group ends the access it gave.
+- **"Everyone in this list"** is worked out again on the server from the same filters as the page, never from ids sent by the browser. The audit log keeps every person affected.
+- **The People download** has contact details, groups, tags and guardians. It has no health, payment or note data, and each download is audited.
+- **Merging duplicates** is for owners and admins because it widens who sees what. Nothing is deleted: the duplicate is archived with a pointer. A signature seals a form to the record it was signed on, so signed forms keep that name and count for the kept athlete. An opt-out from texts or email on either record wins. Public sharing choices (showcase, wins, news) never move; the merge asks for the records to be swapped instead. Different birthdays, a parent-child link, two working logins, or two spots in one class stop the merge.
