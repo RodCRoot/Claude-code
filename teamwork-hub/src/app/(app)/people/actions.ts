@@ -22,6 +22,7 @@ import {
 import { readPeopleFilter } from "@/lib/people/filter";
 import { bulkUpdatePeople, saveGroup, setGroupActive, setGroupCoach, type BulkChange, type BulkTarget } from "@/lib/people/groups";
 import { mergePeople } from "@/lib/people/merge";
+import { signOffSkill } from "@/lib/people/skills";
 import { updatePersonCustomFields } from "@/lib/people/custom-fields";
 
 const checkbox = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
@@ -219,4 +220,12 @@ export const mergePeopleAction = safeAction(async (_prev: ActionState, fd: FormD
   await db.transaction((tx) => mergePeople(tx, v, keep, String(fd.get("dup") ?? "")));
   revalidatePath("/", "layout");
   redirect(`/people/${keep}?merged=1`);
+});
+
+export const signOffSkillAction = safeAction(async (_prev: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const done = fd.get("done") === "true";
+  await db.transaction((tx) => signOffSkill(tx, v, { athleteId: String(fd.get("athleteId") ?? ""), skillId: String(fd.get("skillId") ?? ""), done }));
+  revalidatePath("/people", "layout");
+  return { ok: true, message: done ? "Signed off." : "Sign-off removed." };
 });

@@ -31,6 +31,7 @@ import { messagingSettings, recipientForPerson, routeForAthlete, type MessagingS
 import { systemSend } from "@/lib/messaging/threads";
 import { addDaysYmd, fmt, fmtDate, todayLocal } from "@/lib/time";
 import { renderTemplate } from "./templates";
+import { eventBills, sessionReminders, spotOffers } from "./upcoming";
 import { getRule, ruleConditions, TRIGGERS, type RuleConditions } from "./rules";
 
 /** Narrows evaluation to one entity. Without a scope, scan-style triggers examine the whole org. */
@@ -42,6 +43,9 @@ export type Scope = {
   formRequestId?: string;
   paymentAttemptId?: string;
   membershipId?: string;
+  bookingId?: string;
+  invoiceId?: string;
+  waitlistEntryId?: string;
 };
 
 /** One thing that happened, to be told to some people. */
@@ -93,7 +97,17 @@ export async function findCandidates(
   const sportOk = async (athleteId: string) => !cond.sport || (await athleteSport(tx, athleteId))?.toLowerCase() === cond.sport.toLowerCase();
   const days = cond.days ?? TRIGGERS.find((t) => t.key === trigger)?.defaultDays ?? 7;
 
+  const ahead = { tx, orgId, cond, scope, days, now, s, limit: SCAN_LIMIT };
   switch (trigger) {
+    case "session_reminder":
+      return sessionReminders(ahead);
+    case "event_registered":
+      return eventBills(ahead, "registered");
+    case "event_payment_due":
+      return eventBills(ahead, "payment_due");
+    case "event_spot_offered":
+      return spotOffers(ahead);
+
     case "session_cancelled":
     case "session_changed":
     case "assessment_completed": {
@@ -458,6 +472,12 @@ function scopeFor(trigger: AutomationTrigger, c: Candidate, p: Scope): Scope {
       return { membershipId: c.entityId };
     case "athlete":
       return { athleteId: c.entityId };
+    case "booking":
+      return { bookingId: c.entityId };
+    case "invoice":
+      return { invoiceId: c.entityId };
+    case "waitlist_entry":
+      return { waitlistEntryId: c.entityId };
     default:
       return trigger ? p : {};
   }
@@ -583,6 +603,12 @@ export type PreviewItem = {
 /** Sample records an admin can preview a rule against. */
 export async function sampleOptions(tx: Tx, orgId: string, trigger: AutomationTrigger): Promise<{ id: string; label: string }[]> {
   switch (trigger) {
+    // The preview scans for these, so there is no record to pick.
+    case "session_reminder":
+    case "event_registered":
+    case "event_payment_due":
+    case "event_spot_offered":
+      return [];
     case "session_cancelled":
     case "session_changed":
     case "assessment_completed": {
@@ -668,6 +694,8 @@ function scopeFromSample(trigger: AutomationTrigger, id: string | undefined): Sc
       return { membershipId: id };
     case "attendance_lapsed":
       return { athleteId: id };
+    default:
+      return {};
   }
 }
 

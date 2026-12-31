@@ -1,4 +1,5 @@
 import { GroupsAndCoachesCard } from "./groups-card";
+import { SkillsSection } from "./skills-section";
 import { mergedInto } from "@/lib/people/merge";
 import { CommunityProfileCard } from "@/components/community/profile-card";
 import { AlumniProfileCard } from "@/components/newswatch/cards";
@@ -366,6 +367,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
                 </ul>
               </InfoSection>
             ) : null}
+            {athlete ? <SkillsSection v={v} athleteId={athlete.id} /> : null}
             <InfoSection title="Tags">
               {d.tags.length === 0 && !manage ? <p className="text-ink-3">No tags.</p> : null}
               {d.tags.length ? (

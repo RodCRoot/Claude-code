@@ -77,7 +77,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                   Find duplicates
                 </ButtonLink>
               ) : null}
-              <a href={qs({ page: undefined }).replace("/people?", "/people/export?")} className={buttonClass("secondary")}>
+              <a download href={qs({ page: undefined }).replace("/people?", "/people/export?")} className={buttonClass("secondary")}>
                 Download list
               </a>
               <ButtonLink href="/people/new">Register athlete</ButtonLink>

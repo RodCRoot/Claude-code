@@ -361,7 +361,11 @@ export type AutomationTrigger =
   | "renewal_upcoming"
   | "membership_restart_upcoming"
   | "attendance_lapsed"
-  | "lead_created";
+  | "lead_created"
+  | "session_reminder"
+  | "event_registered"
+  | "event_payment_due"
+  | "event_spot_offered";
 
 export const automationRules = pgTable("automation_rules", {
   id: id(),

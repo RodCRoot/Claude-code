@@ -1,0 +1,2 @@
+ALTER TABLE "skill_definitions" ADD COLUMN "archived_at" timestamp with time zone;--> statement-breakpoint
+CREATE UNIQUE INDEX "person_skills_once_uq" ON "person_skills" USING btree ("athlete_id","skill_id");

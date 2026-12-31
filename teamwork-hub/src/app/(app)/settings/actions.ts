@@ -8,6 +8,7 @@ import { formToObject, safeAction, type ActionState } from "@/lib/actions";
 import { recheckIntegrations, updateOrgSettings } from "@/lib/settings";
 import { beginMfaEnrollment, changeRole, confirmMfaEnrollment, createResetToken, disableMfa, inviteUser, setUserDisabled } from "@/lib/auth/accounts";
 import { env } from "@/lib/env";
+import { saveSkill, setSkillArchived } from "@/lib/people/skills";
 import { createFieldDef, setFieldDefArchived, updateFieldDef } from "@/lib/people/custom-fields";
 import { POLICY_FIELDS, saveMembershipPolicy } from "@/lib/membership-policy";
 
@@ -111,3 +112,18 @@ export async function archiveCustomFieldAction(fd: FormData) {
   revalidatePath("/settings/custom-fields");
   revalidatePath("/people");
 }
+
+export const saveSkillAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const name = await db.transaction((tx) => saveSkill(tx, v, formToObject(fd)));
+  revalidatePath("/settings/skills");
+  return { ok: true, message: `${name} saved.` };
+});
+
+export const archiveSkillAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const archive = fd.get("archive") === "true";
+  await db.transaction((tx) => setSkillArchived(tx, v, String(fd.get("id")), archive));
+  revalidatePath("/settings/skills");
+  return { ok: true, message: archive ? "Archived." : "Back on the checklist." };
+});

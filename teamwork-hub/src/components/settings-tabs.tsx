@@ -11,6 +11,7 @@ export function SettingsTabs({ current }: { current: string }) {
           { key: "go-live", href: "/settings/go-live", label: "Go-live readiness" },
           { key: "users", href: "/settings/users", label: "Users & roles" },
           { key: "custom-fields", href: "/settings/custom-fields", label: "Custom fields" },
+          { key: "skills", href: "/settings/skills", label: "Skills" },
           { key: "engagement", href: "/settings/engagement", label: "Engagement" },
           { key: "growth", href: "/settings/growth", label: "Growth" },
           { key: "showcase", href: "/settings/showcase", label: "Showcase & recaps" },

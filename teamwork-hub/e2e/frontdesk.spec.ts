@@ -69,6 +69,8 @@ test("roster shows what is owed, checks people in, and takes a walk-in in one st
   await eli.getByRole("button", { name: "Undo check-in for Eli Parker" }).click();
   await expect(eli.getByRole("button", { name: "Check in Eli Parker" })).toBeVisible();
   await expect(eli).not.toContainText("Checked in");
+  // Leave nobody booked in a class happening now: the kiosk tests check Eli in too.
+  await pool.query(`update bookings set status = 'cancelled', cancelled_at = now() where session_id = $1 and status = 'booked'`, [id]);
 });
 
 test("a parent scans the kiosk code, signs in, and checks their child in", async ({ page, browser }) => {

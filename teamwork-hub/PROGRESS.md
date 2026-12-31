@@ -324,3 +324,9 @@ One migration: `0045_facility_closures` (one table, two columns). No new setting
 - **Undo a check-in** on the class page; the credit is held again.
 - **Bugs found by the new tests and fixed before release:** the closing preview showed 0 bookings for every class; a class under two closures stayed cancelled after both were reopened.
 - **Checks:** vitest 1984 passed in 121 files. Full browser suite at the closures commit: 738 passed, 2 failed, 2 skipped. The 2 were the payroll test on both screen sizes: it could not run twice on one database because an approved payroll run cannot be deleted. The test is fixed. After the later work only these were rerun, on desktop and phone: groups, front desk, payroll, and the accessibility checks for people, schedule and Today. All pass.
+
+### After checkpoint 26: skill checklist
+Migration `0046_skill_checklist` (one column, one unique index). The feature list called skills verified, but no screen could create or record one. Settings > Skills keeps the list; sign-offs are on the athlete's profile.
+
+### After checkpoint 26: class reminder and camp messages
+Four new automation triggers, no migration: class reminder, camp sign-up received, camp payment due, waitlist spot offered. All rules start off. Sample wording is in the demo seed only; a real gym writes its own under Messages > Automations. The hourly worker scan picks them up, and each message is re-checked just before it is sent.

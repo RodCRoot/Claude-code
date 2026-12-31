@@ -34,27 +34,28 @@ test("make a group, add an athlete and a coach, archive it", async ({ page, brow
 test("tick people in the list and change them together", async ({ page }) => {
   test.skip(test.info().project.name === "mobile", "The tick boxes are on the table, which phones do not show.");
   await login(page, USERS.erin);
+  const tag = `Bulk ${Date.now() % 1000000}`;
   await page.goto("/people?kind=all");
   page.on("dialog", (d) => d.accept());
   await page.locator('input[name="personId"]').nth(0).check();
   await page.locator('input[name="personId"]').nth(1).check();
   await expect(page.getByText("2 people selected")).toBeVisible();
   await page.getByLabel("What to do").selectOption("tag");
-  await page.getByLabel("Tag", { exact: true }).last().fill("Bulk two");
+  await page.getByLabel("Tag", { exact: true }).last().fill(tag);
   await checkPage(page);
   await page.getByRole("button", { name: "Apply" }).click();
-  await expect(page.getByText('Tagged 2 with "Bulk two".')).toBeVisible();
+  await expect(page.getByText(`Tagged 2 with "${tag}".`)).toBeVisible();
   await expect(page.locator('input[name="personId"]:checked')).toHaveCount(0);
 
   await page.getByLabel("Select everyone on this page").check();
   await page.getByRole("button", { name: /^Select all \d+ in this list$/ }).click();
   await page.getByLabel("What to do").selectOption("tag");
-  await page.getByLabel("Tag", { exact: true }).last().fill("Bulk all");
+  await page.getByLabel("Tag", { exact: true }).last().fill(`${tag} all`);
   await page.getByRole("button", { name: "Apply" }).click();
-  await expect(page.getByText(/^Tagged \d+ with "Bulk all"\.$/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`^Tagged \\d+ with "${tag} all"\\.`))).toBeVisible();
   const { n, all } = await one<{ n: number; all: number }>(
-    `select (select count(*)::int from person_tags pt join tags t on t.id = pt.tag_id where t.name = 'Bulk all') as n, (select count(*)::int from people where archived_at is null and org_id = (select org_id from users where email = $1)) as all`,
-    [USERS.erin],
+    `select (select count(*)::int from person_tags pt join tags t on t.id = pt.tag_id where t.name = $2) as n, (select count(*)::int from people where archived_at is null and org_id = (select org_id from users where email = $1)) as all`,
+    [USERS.erin, `${tag} all`],
   );
   expect(n).toBe(all);
 

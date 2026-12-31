@@ -386,6 +386,8 @@ export const skillDefinitions = pgTable("skill_definitions", {
   name: text("name").notNull(),
   category: text("category").notNull().default("level"),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Archived skills leave the checklist; what athletes already earned stays. */
+  archivedAt: ts("archived_at"),
 });
 
 export const personSkills = pgTable("person_skills", {
@@ -398,7 +400,7 @@ export const personSkills = pgTable("person_skills", {
     .references(() => skillDefinitions.id),
   awardedAt: ts("awarded_at").notNull().defaultNow(),
   awardedBy: uuid("awarded_by"),
-});
+}, (t) => [uniqueIndex("person_skills_once_uq").on(t.athleteId, t.skillId)]);
 
 /** Check-in alerts (e.g. "collect updated waiver"). Shown to staff and minimal-form at kiosk. */
 export const alerts = pgTable("alerts", {

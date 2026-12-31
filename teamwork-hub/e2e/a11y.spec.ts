@@ -127,6 +127,7 @@ const STAFF = [
   "/settings",
   "/settings/users",
   "/settings/custom-fields",
+  "/settings/skills",
   "/settings/engagement",
   "/settings/showcase",
   "/settings/community",

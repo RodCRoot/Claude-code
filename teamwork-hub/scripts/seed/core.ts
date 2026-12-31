@@ -236,7 +236,7 @@ export async function seedCore(ctx: SeedCtx) {
     { personId: ctx.people.dana_brooks, tagId: tNew.id },
   ]);
   await tx.insert(skillDefinitions).values(
-    ["Level 1", "Level 2", "Level 3", "Adult Performance"].map((name, i) => ({ orgId, name, category: "level", sortOrder: i })),
+    ["Bodyweight squat", "Hip hinge", "Trap bar deadlift", "Hang clean"].map((name, i) => ({ orgId, name, category: "Lifting", sortOrder: i })),
   );
   await tx.insert(notes).values([
     { orgId, subjectPersonId: ctx.people.maya_parker, authorUserId: ctx.users.marcus, body: "Great intent on approach jumps this week. (sample note)", visibility: "coaches_assigned" },

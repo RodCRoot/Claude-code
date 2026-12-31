@@ -9,6 +9,7 @@ import { DomainError } from "@/lib/messaging/errors";
 export type AutomationRule = typeof automationRules.$inferSelect;
 
 export const TRIGGERS: { key: AutomationTrigger; label: string; help: string; daysLabel?: string; defaultDays?: number }[] = [
+  { key: "session_reminder", label: "Class reminder", help: "A booked class or appointment starts within N days. Bookings made inside that time get no reminder.", daysLabel: "Starts within (days)", defaultDays: 1 },
   { key: "session_changed", label: "Session changed", help: "Time, coach or location of a booked session changed (sent by Schedule via notify.session_changed)." },
   { key: "session_cancelled", label: "Session cancelled", help: "A booked session was cancelled (sent by Schedule via notify.session_cancelled)." },
   { key: "assessment_completed", label: "Assessment completed", help: "An assessment session was marked completed; reaches linked leads and attendees." },
@@ -18,6 +19,9 @@ export const TRIGGERS: { key: AutomationTrigger; label: string; help: string; da
   { key: "membership_restart_upcoming", label: "Membership restart upcoming", help: "A hold or in-season term ends within N days (Billing schedules this check when the hold or term is created); reaches people authorized on the payer account.", daysLabel: "Restarts within (days)", defaultDays: 14 },
   { key: "attendance_lapsed", label: "Attendance lapsed", help: "An active athlete has not attended for N days (but attended within the last 120).", daysLabel: "No attendance for (days)", defaultDays: 14 },
   { key: "lead_created", label: "Lead created", help: "A new lead arrived (web inquiry or staff entry); reaches the lead contact." },
+  { key: "event_registered", label: "Camp sign-up received", help: "A family signed up for a camp, clinic or event; reaches people who can see the bill. Siblings signed up together make one message." },
+  { key: "event_payment_due", label: "Camp payment due", help: "An unpaid camp or clinic spot is released within N days; reaches people who can pay the bill. Not sent while a payment is processing.", daysLabel: "Released within (days)", defaultDays: 1 },
+  { key: "event_spot_offered", label: "Waitlist spot offered", help: "A camp or clinic spot opened for an athlete on the waitlist; reaches people who can take it." },
 ];
 
 export const triggerLabel = (k: string) => TRIGGERS.find((t) => t.key === k)?.label ?? k;
