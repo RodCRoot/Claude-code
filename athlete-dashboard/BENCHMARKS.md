@@ -38,6 +38,10 @@ For girls, high school softball players averaged a 3-rep max of 1.06 ± 0.19 x b
 - Differences of 5 to 15% usually do not raise injury risk ([Afonso 2025](https://consensus.app/papers/details/w:bcf5bbe5-f6c8-4a74-9e99-b43731d11b1b/?utm_source=claude_code)), and findings conflict ([Guan 2022](https://consensus.app/papers/details/w:5dc5d1c2-f637-48a3-9e4f-ab610645031e/?utm_source=claude_code)). The 10% flag means retest and look.
 - Teamwork runs two jumps and keeps them apart. **Countermovement jump:** Hawkin plates, hands on hips, standardized. **Standing vertical:** OVR, arm swing. Arm swing adds height, so each has its own history, goal and norms.
 
+**Spotting tiredness when height looks normal:** see [JUMP_FATIGUE.md](JUMP_FATIGUE.md).
+
+**Growth:** more than 7.2 cm a year counted as fast, with more growth-related injuries, in [Monasterio 2023](https://consensus.app/papers/details/w:a8d22d33-d2dc-42b7-a373-745c9575f874/?utm_source=claude_code). The dashboard uses that line for its coach-only note.
+
 ## Jump momentum: power for bigger athletes
 
 Body mass (kg) x takeoff speed (m/s). A lineman will not jump as high as a receiver, but moving more mass at speed takes a lot of power, and this gives credit for it. It is calculated from each force plate jump. It has no published norm here, only Teamwork's own percentile.

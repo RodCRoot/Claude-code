@@ -15,6 +15,12 @@ Open `index.html` in any browser. The eight athletes in it are made up.
 
 Gym TV shows first name, last initial, results, sport and streaks. It never shows flags, bodyweight, recovery, missed sessions or notes.
 
+## On each profile
+
+- **Jump check** compares the latest force plate day with the athlete's own normal: height, and how they got it. Coaches get a flag only when it is 3 days old or less. Why and how: [JUMP_FATIGUE.md](JUMP_FATIGUE.md).
+- **My goal** is one goal the athlete picks with a coach. It also prints on the parent report. A goal typed on screen stays on that device. For every device, use `pick_test`, `pick_target`, `pick_by` and `pick_why` in `athletes.csv`.
+- **Growth notes** sit behind the coach-only button: height gained, a heads-up above 7.2 cm (2.8 in) a year, and weight changes of 5% or more. They are never flags. Measure standing height every 3 months.
+
 ## Put in real athletes
 
 **Weekly sync (best).** See below. It makes a `dashboard.html` with your athletes already in it.

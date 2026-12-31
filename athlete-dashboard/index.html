@@ -21,6 +21,8 @@
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 /* High school graduation year for someone in this grade right now. Real athletes: just type the year, like gradYear: 2028. */
 const classOf = grade => { const d = new Date(); return d.getFullYear() + (d.getMonth() >= 6 ? 1 : 0) + 12 - grade; };
+/* Averages of each force plate day: [days ago, height in, time to takeoff s, dip depth in, average braking force as % of bodyweight, peak braking velocity m/s] */
+const jumpDays = rows => rows.map(([d, height, takeoff, depth, brake, brakeVel]) => ({ date: ago(d), height, takeoff, rsimod: +(height * .0254 / takeoff).toFixed(3), depth, brake, brakeVel }));
 const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return ymd(d); };
 
 /* Sample-only shortcuts. Real data can list the rows directly:
@@ -72,6 +74,8 @@ const ATHLETES = [
     attendance: trainDays([1, 2, 3, 4, 5], 12, { missed: [16, 31], excused: [24], makeups: [30] }),
     recovery: nights([[7.6, 66, 4, 12.4], [7.9, 71, 3, 13.8], [7.4, 64, 4, 9.2], [8.1, 74, 3, 14.6], [7.8, 70, 3, 11.0], [8.0, 73, 3, 15.2], [8.3, 78, 2, null]]),
     bodyOptIn: true,          // athlete and parent both said yes. Leave it out and weight never shows on the page.
+    jumpDays: jumpDays([[35,17.0,.90,12.4,198,1.42],[28,17.2,.89,12.5,201,1.44],[21,17.3,.90,12.3,200,1.43],[14,17.6,.88,12.6,204,1.45],[7,17.9,.88,12.5,206,1.46]]),
+    goalCard: { test: 'vertical', target: 19.5, by: ago(-45), set: ago(84), why: 'I want to win at the point of attack.' },
     body: [{ date: ago(84), weight: 198, lean: 166 }, { date: ago(42), weight: 202, lean: 170 }, { date: ago(5), weight: 205, lean: 174 }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Chin rises on step two of the start. Cue the push, not the reach.',
@@ -97,6 +101,8 @@ const ATHLETES = [
     },
     attendance: trainDays([1, 3], 12, { missed: [9], makeups: [25] }),
     recovery: nights([[7.2, 61, 4, 10.1], [7.5, 63, 4, 12.6], [7.0, 58, 5, 8.4], [7.8, 67, 3, 13.1], [7.1, 60, 4, 9.6], [7.9, 69, 3, 11.8], [7.6, 66, 3, null]]),
+    jumpDays: jumpDays([[30,12.7,.91,11.2,186,1.28],[23,12.8,.92,11.4,184,1.3],[16,13.0,.90,11.3,188,1.29],[9,13.1,.90,11.1,189,1.31]]),
+    goalCard: { test: 'vertical', target: 14.5, by: ago(-60), set: ago(70), why: 'Hit over the block.' },
     body: [{ date: ago(70), weight: 141, lean: 110 }, { date: ago(8), weight: 143, lean: 113 }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Heavy match week. Keep jumps low and quality high.',
@@ -123,6 +129,8 @@ const ATHLETES = [
     },
     attendance: trainDays([1, 2, 4], 12, { missed: [8, 21], makeups: [19] }),
     recovery: nights([[7.0, 60, 4, 11.2], [7.4, 66, 3, 13.0], [6.9, 58, 5, 9.8], [7.7, 70, 3, 14.1], [7.2, 63, 4, 10.7], [7.5, 68, 3, 12.9], [7.6, 69, 3, null]]),
+    jumpDays: jumpDays([[32,16.0,.93,12.0,192,1.36],[25,16.2,.92,12.1,194,1.38],[18,16.3,.94,11.9,193,1.35],[11,16.5,.93,12.0,195,1.39]]),
+    goalCard: { test: 'sprint10', target: 1.66, by: ago(-30), set: ago(75), why: 'Beat out more ground balls.' },
     body: [{ date: ago(72), weight: 171, lean: 146 }, { date: ago(6), weight: 176, lean: 151 }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Re-run the 10 and 25 off one start next session.',
@@ -134,6 +142,7 @@ const ATHLETES = [
     phase: 'Winter Strength', nextTest: ago(-13),
     goals: { sprint10: 2.00, sprint25: 3.95, vertical: 12.0, broad: 74 },
     tests: {
+      height:   [{ date: ago(181), value: 59.0 }, { date: ago(90), value: 60.0 }, { date: ago(6), value: 60.9 }],
       splits: [{ date: ago(63), t10: 2.15, t25: 4.18, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' },
                { date: ago(8),  t10: 2.10, t25: 4.07, run10: 'A', run25: 'A', start: '2-point', timing: 'electronic' }],
       vertical: [{ date: ago(63), value: 10.3 }, { date: ago(35), value: 10.8 }, { date: ago(8), value: 11.3 }],
@@ -145,6 +154,8 @@ const ATHLETES = [
     },
     attendance: trainDays([2, 4], 12, { missed: [7], excused: [12] }),
     recovery: nights([[8.8, 78, 2, 7.2], [9.1, 82, 2, 8.0], [8.6, 76, 3, 6.4], [9.0, 80, 2, 8.8], [8.9, 81, 2, 7.0], [9.2, 84, 1, 7.9], [9.0, 83, 2, null]]),
+    jumpDays: jumpDays([[29,10.6,.92,9.8,171,1.12],[22,10.8,.93,9.6,170,1.1],[15,10.9,.91,10.1,173,1.14],[8,11.0,.92,9.9,174,1.13]]),
+    goalCard: { test: 'attendance', target: 12, by: '', set: ago(20), why: 'Make the travel team.' },
     body: [{ date: ago(60), weight: 92, lean: null }, { date: ago(5), weight: 95, lean: null }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Learning the hinge fast. Movement first, load second.',
@@ -172,6 +183,8 @@ const ATHLETES = [
     },
     attendance: trainDays([1, 2, 3, 4], 3, { missed: [5] }),
     recovery: nights([[7.8, 72, 3, 12.2], [8.0, 75, 3, 13.4], [7.9, 74, 3, 12.8], [7.7, 73, 3, 14.9], [7.1, 64, 5, 16.2], [6.4, 55, 6, 17.0], [5.8, 46, 7, null]]),
+    jumpDays: jumpDays([[19,17.0,.91,12.8,205,1.46],[16,17.1,.90,12.7,207,1.48],[12,17.2,.91,12.9,206,1.47],[9,17.0,.92,12.7,204,1.45],[5,17.1,.91,12.8,206,1.47],[2,16.9,1.04,15.4,180,1.21]]),
+    goalCard: { test: 'sprint40', target: 4.60, by: ago(-90), set: ago(210), why: 'Get behind the back line.' },
     body: [{ date: ago(205), weight: 160, lean: 139 }, { date: ago(4), weight: 163, lean: 142 }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Home on break until mid January. Training alone in the mornings too.',
@@ -196,6 +209,8 @@ const ATHLETES = [
     },
     attendance: trainDays([1, 3, 5], 12, { missed: [14], makeups: [28] }),
     recovery: nights([[8.1, 72, 3, 9.0], [7.8, 69, 3, 11.1], [8.3, 75, 2, 7.8], [8.0, 73, 3, 10.4], [7.9, 71, 3, 9.9], [8.4, 77, 2, 10.8], [8.2, 76, 2, null]]),
+    jumpDays: jumpDays([[31,10.8,.91,10.4,178,1.24],[24,11.0,.90,10.5,180,1.25],[17,11.1,.91,10.2,179,1.26],[10,11.2,.90,10.4,183,1.27]]),
+    goalCard: { test: 'broad', target: 80, by: ago(-50), set: ago(77), why: 'Faster out of the crouch.' },
     body: [{ date: ago(74), weight: 126, lean: 98 }, { date: ago(6), weight: 129, lean: 102 }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Ready to move from goblet to front squat.',
@@ -223,6 +238,8 @@ const ATHLETES = [
     },
     attendance: trainDays([1, 3, 4], 12, { missed: [0, 1, 3, 11] }),
     recovery: nights([[6.8, 57, 4, 13.3], [7.0, 60, 4, 12.2], [6.6, 55, 5, 14.0], [7.2, 62, 4, 11.5], [6.9, 58, 4, 13.7], [7.1, 61, 4, 12.4], [7.3, 63, 3, null]]),
+    jumpDays: jumpDays([[34,15.4,.95,12.2,188,1.33],[20,15.6,.94,12.1,190,1.35]]),
+    goalCard: { test: 'sprint10', target: 1.68, by: ago(-40), set: ago(68), why: 'First step past my defender.' },
     body: [{ date: ago(64), weight: 157, lean: 133 }, { date: ago(22), weight: 158, lean: 134 }],
     membership: { status: 'active', waiver: 'missing' },
     notes: 'Games on Tuesday and Friday. Ask about school load.',
@@ -252,6 +269,8 @@ const ATHLETES = [
     attendance: trainDays([1, 2, 3, 4, 5], 12, { missed: [13, 28], makeups: [16, 38] }),
     recovery: nights([[7.5, 68, 3, 13.1], [7.3, 65, 4, 14.4], [7.9, 72, 3, 10.0], [7.6, 70, 3, 14.8], [7.4, 66, 4, 12.6], [7.8, 71, 3, 13.9], [7.7, 70, 3, null]]),
     bodyOptIn: true,          // athlete and parent both said yes. Leave it out and weight never shows on the page.
+    jumpDays: jumpDays([[45,17.6,.89,12.9,203,1.47],[38,17.8,.88,13.0,205,1.49],[31,17.9,.89,12.8,207,1.48],[24,18.0,.88,13.0,206,1.5]]),
+    goalCard: { test: 'sprint40', target: 4.60, by: ago(-75), set: ago(82), why: 'Run a college time.' },
     body: [{ date: ago(80), weight: 176, lean: 155 }, { date: ago(21), weight: 180, lean: 159 }],
     membership: { status: 'active', waiver: 'signed' },
     notes: 'Hand time from the field last weekend looks off. Retest on the gates.',
@@ -282,6 +301,7 @@ const TEST_TYPES = {
   rsimod:      { name: 'RSI modified',        unit: '',   better: 'high', dec: 2, reviewPct: 25, range: [0.05, 1.5] },
   takeoff:     { name: 'Time to takeoff',     unit: 's',  better: 'low',  dec: 2, reviewPct: 30, range: [0.3, 2] },
   braking:     { name: 'Braking impulse',     unit: 'N·s', better: 'high', dec: 0, reviewPct: 30, range: [10, 400] },
+  height:      { name: 'Standing height', unit: 'in', better: 'high', dec: 1, reviewPct: 6, range: [40, 90], how: 'shoes off, against a wall. Every 3 months' },
   asym:        { name: 'Left/right asymmetry', unit: '%', better: 'zero', dec: 1, range: [-60, 60] },   // + = left does more, - = right
   frontsquat:  { name: 'Front squat',         unit: 'lb', better: 'high', dec: 0, reviewPct: 25, kind: 'lift', range: [5, 900] },
   gobletsquat: { name: 'Goblet squat',        unit: 'lb', better: 'high', dec: 0, reviewPct: 40, kind: 'lift', range: [5, 250] },
@@ -364,6 +384,12 @@ const CONFIG = {
   groups: ['High School', 'Middle School', 'College', 'All Girls'],
   // Groups follow the grade, and the grade follows gradYear. Everyone moves up on July 1. Last grade in each group:
   gradeGroups: [['Youth', 5], ['Middle School', 8], ['High School', 12], ['College', 99]],
+  /* Jump check. Smallest change that counts, in percent, against the athlete's own last few jump days. Height and depth are twice the
+     normal test-to-test wobble in a 2026 youth academy study (about 4% and 9%). The others are starting points: adjust them as data comes in.
+     softDip is the braking speed (m/s) under which an NBA force plate paper drops the jump. Here it only asks for another jump. */
+  jumpCheck: { height: 8, takeoff: 12, rsimod: 15, depth: 18, brake: 12, brakeVel: 10, softDip: 1.2, minDays: 3, lookBack: 60, freshDays: 3 },
+  fastGrowth: 2.8,         // inches a year. Above 7.2 cm a year was the fast group in a 20-year academy study
+  weightNotePct: 5,        // coach-only note when bodyweight has moved this much in about 4 months
   outlierPct: 8,                 // entry form warns above this
   missedLimit: 2, missedWindowDays: 14,
   asymLimit: 10,                 // percent. A prompt to look closer, not an injury prediction.
@@ -525,6 +551,9 @@ th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--
 .privbox{margin-top:.9rem;background:var(--panel2);border:1px solid var(--line2);border-radius:.9rem;padding:1rem 1.1rem}
 .privbox h3{font:600 1.05rem var(--txt);margin:.2rem 0 .3rem}.privbox ul{list-style:none;margin:0 0 1rem;padding:0}.privbox li{border-top:1px solid var(--line2);padding:.65rem 0}
 .privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem}.privbox .do{color:var(--ink)}
+
+.jc{width:100%;border-collapse:collapse;margin:1rem 0 .4rem;font-size:1rem}.jc th,.jc td{text-align:right;padding:.5rem .2rem;border-top:1px solid var(--line2);font-variant-numeric:tabular-nums}.jc th:first-child{text-align:left;font-weight:500}.jc thead th{border:0;color:var(--ink2);font-weight:500;font-size:.9rem}.jc small{color:var(--ink2)}.jc th:first-child small{display:block}.jc .st{justify-content:flex-end;white-space:nowrap}@media(max-width:420px){.jc th,.jc td{padding:.45rem .1rem;font-size:.95rem}}
+.goalbar{height:.7rem;border-radius:.35rem;background:var(--panel2);border:1px solid var(--line2);overflow:hidden;margin-top:1rem}.goalbar i{display:block;height:100%;background:var(--volt)}
 
 /* team view */
 .teamgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1.25rem;margin:1.25rem 0}
@@ -692,7 +721,7 @@ function cleanAthlete(a, i) {                       // tolerate missing pieces, 
     if (Array.isArray(rows)) tests[k] = rows.filter(r => r && validDate(r.date)).map(r => ({ ...r }));
   const dated = x => (Array.isArray(x) ? x : []).filter(r => r && validDate(r.date)).sort((p, q) => p.date < q.date ? -1 : 1);
   return { goals: {}, membership: {}, ...a, id: String(a.id || a.name || i), name: String(a.name || 'No name'),
-    tests, attendance: dated(a.attendance), recovery: dated(a.recovery), body: dated(a.body).map(b => a.bodyOptIn === true ? b : { ...b, lean: null }), goals: a.goals || {}, membership: a.membership || {},
+    tests, attendance: dated(a.attendance), recovery: dated(a.recovery), jumpDays: dated(a.jumpDays), body: dated(a.body).map(b => a.bodyOptIn === true ? b : { ...b, lean: null }), goals: a.goals || {}, membership: a.membership || {},
     group: liveGroups(a), schoolTeams: [].concat(a.schoolTeams || []), clubTeams: [].concat(a.clubTeams || []), history: Array.isArray(a.history) ? a.history : [] };
 }
 function loadRoster() {
@@ -943,6 +972,9 @@ function flags(a) {
   const as = hist(a, 'asym').last;
   if (as && Math.abs(as.v) > CONFIG.asymLimit)
     add('warn', 'asymmetry', `Left/right difference is ${f(Math.abs(as.v), 1)}%, with the ${as.v > 0 ? 'left' : 'right'} side doing more (${nice(as.date)}).`, 'Retest with three clean jumps and ask about soreness. If it repeats, add single-leg work.');
+  const jc = jumpCheck(a);
+  if (jc?.m && daysAgo(jc.last.date) <= CONFIG.jumpCheck.freshDays && ['low', 'how', 'run'].includes(jc.state))
+    add('warn', 'jumpcheck', jc.state === 'low' ? `Jump is ${f(-jc.m.height.pct)}% under normal (${nice(jc.last.date)})${jc.how.length ? `, and ${listOf(jc.how)}` : ''}.` : jc.state === 'run' ? `Three jump days in a row off normal on ${listOf(jc.run.map(k => RUN_WORDS[k]))}.` : `Jump height looks normal, but the jump changed: ${listOf(jc.how)} (${nice(jc.last.date)}).`, (jc.soft ? 'The dip was slow, so check effort first. ' : '') + 'Ask about sleep, soreness and games. Retest three jumps. If it holds, cut jumps and sprints today.');
   const r = recovery(a);
   if (r && (r.sleepDown || r.recDown))
     add('warn', 'recovery', `${r.sleepDown && r.recDown ? 'Sleep and recovery are' : r.sleepDown ? 'Sleep is' : 'Recovery is'} down ${CONFIG.recoveryDownDays} days in a row. Last night: ${f(r.last.sleep, 1)} h, recovery ${f(r.last.recovery)}%.`, 'Keep technique, cut volume today, and talk about bedtime.');
@@ -1100,7 +1132,7 @@ function attendanceCard(a) {
   const say = `${t.done} of ${t.total} training days done.`, more = t.missed14.length >= CONFIG.missedLimit ? `You missed ${t.missed14.length} in the last two weeks. Let's get you back in this week.` : t.rate === 100 ? 'You have not missed one. Keep stacking days.' : t.rate >= 85 ? 'That is the kind of consistency that shows up on testing day.' : 'More days in the gym is your fastest way to improve.';
   const letter = { attended: '', missed: '×', excused: 'e', makeup: '+' };
   return card('Attendance', say, more, `<div class="days" role="img" aria-label="${t.done} attended, ${t.total - t.done} missed ${t.label}">${t.win.map(s => `<span class="${esc(s.status)}" tabindex="0" data-tip="${esc(nice(s.date) + ': ' + s.status)}">${letter[s.status] ?? ''}</span>`).join('')}</div><p class="key">Each box is a session ${t.label}. × missed, e excused, + makeup.</p>
-    <div class="nums">${num(f(t.rate), '%', t.label)}${num(t.streak, '', 'session streak')}${num(t.owed, '', t.owed === 1 ? 'makeup owed' : 'makeups owed')}</div>` +
+    <div class="nums">${num(f(t.rate), '%', t.label)}${num(sessionsThisMonth(a), '', 'sessions this month')}${num(t.streak, '', 'session streak')}${num(t.owed, '', t.owed === 1 ? 'makeup owed' : 'makeups owed')}</div>` +
     math([`Rate: ${t.done} ÷ ${t.total} = ${f(t.rate / 100, 3)} = ${f(t.rate)}%. Excused days are left out.`, `Makeups owed, last ${CONFIG.makeupWindowDays} days: ${t.missed} missed − ${t.made} made up = ${t.owed}`]));
 }
 
@@ -1135,7 +1167,8 @@ function sizeCard(a) {
   const now = rows.at(-1), up = now.v - rows[0].v, lift = TEST_TYPES[sq.lift].name.toLowerCase(), trap = hist(a, 'trapbar').best, bw = bodyweight(a);
   const say = up >= .005 ? `You ${lift} ${f(now.v, 2)}x your bodyweight, up from ${f(rows[0].v, 2)}x.` : `You ${lift} ${f(now.v, 2)}x your bodyweight.`;
   const more = now.v >= sq.std ? `That clears our ${sq.std}x standard. Being strong for your size is a big part of being an athlete.` : `Our standard is ${sq.std}x. Being strong for your size is a big part of being an athlete.`;
-  return card(T, say, more, lineChart(rows, { fmt: v => f(v, 2), goal: sq.std, label: 'Squat max divided by bodyweight' }) +
+  const grew = up < -.005 && now.max > rows[0].max ? ` Your max is up ${f(now.max - rows[0].max)} lb${a.age < 19 ? '. You are growing, so the ratio takes time to catch up. That is normal' : ', so you did not get weaker'}.` : '';
+  return card(T, say, more + grew, lineChart(rows, { fmt: v => f(v, 2), goal: sq.std, label: 'Squat max divided by bodyweight' }) +
     `<div class="nums">${num(f(now.v, 2), 'x', 'now')}${num(sq.std, 'x', 'standard')}${rows.length > 1 ? num(signed(up, 2), 'x', `since ${nice(rows[0].date)}`) : ''}${trap && bw ? num(f(trap / bw, 2), 'x', 'trap bar deadlift') : ''}</div>` + why + bodyDetails(a) +
     math([`Now: ${f(now.max, 1)} lb max ÷ ${a.bodyOptIn ? f(weightNear(a, now.date)) + ' lb' : 'bodyweight'} = ${f(now.v, 2)}x`, rows.length > 1 && `Change: ${f(now.v, 2)} − ${f(rows[0].v, 2)} = ${signed(up, 2)}x`]));
 }
@@ -1203,14 +1236,118 @@ function renderAttention() {
   $('#attn').innerHTML = `<h2>Needs attention</h2><p class="big">${list.length ? `${plural(list.length, 'athlete')} to check today` : blank ? 'No flags today' : visible().length ? 'Everyone is on track today' : 'No athletes in this filter'}</p>${blank ? `<p>${plural(blank, 'athlete')} ${blank === 1 ? 'has' : 'have'} no recent data, so we can’t say how they are doing.</p>` : ''}` +
     list.flatMap(({ a, fl }) => fl.slice().sort((x, y) => (y.sev === 'bad') - (x.sev === 'bad')).map(x => `<div class="flag"><div class="hd"><button class="name" data-id="${esc(a.id)}">${esc(a.name)}</button>${dot(x.sev)}</div><p>${esc(x.reason)}</p><p>Next: ${esc(x.next)}</p>${x.key ? `<div class="acts"><button class="btn sm" data-review="accept" data-key="${esc(x.key)}">Accept as real</button><button class="btn sm" data-review="discard" data-key="${esc(x.key)}">Discard</button></div>` : ''}</div>`)).join('');
 }
+/* ============================ jump check, growth, goal ============================ */
+/* Compares the latest force plate day with the athlete's own recent normal. Height is the result; the rest is HOW they got it.
+   Tired athletes can hold jump height by dipping longer or deeper, so two changes in the how count even when height looks fine. */
+function jumpCheck(a) {
+  const C = CONFIG.jumpCheck, last = a.jumpDays.at(-1); if (!last) return null;
+  const prior = a.jumpDays.filter(x => x.date < last.date && daysAgo(x.date) - daysAgo(last.date) <= C.lookBack).slice(-6);
+  if (prior.length < C.minDays) return { last, need: C.minDays - prior.length };
+  const m = {};
+  for (const k of ['height', 'takeoff', 'rsimod', 'depth', 'brake', 'brakeVel']) {
+    const v = prior.map(x => x[k]).filter(isN); if (v.length < C.minDays || !isN(last[k])) continue;
+    const usual = v.reduce((x, y) => x + y, 0) / v.length, sd = Math.sqrt(v.reduce((x, y) => x + (y - usual) ** 2, 0) / (v.length - 1));
+    const limit = Math.max(C[k], v.length >= 5 ? 2 * sd / usual * 100 : 0), pct = (last[k] - usual) / usual * 100;     // a naturally up-and-down athlete gets a wider band
+    m[k] = { now: last[k], usual, pct, limit, run: runOf(a, last, k), off: k === 'depth' ? Math.abs(pct) >= limit : k === 'takeoff' ? pct >= limit : pct <= -limit };
+  }
+  if (!m.height) return { last, need: 1 };
+  const low = m.height.off, slow = m.takeoff ? m.takeoff.off : !low && !!m.rsimod?.off;                                  // RSI is height over time, so it never counts twice
+  const how = [slow && 'slower off the floor', m.depth?.off && (m.depth.pct > 0 ? 'dipping deeper' : 'dipping less'), m.brakeVel?.off ? 'dropping slower' : '', m.brake?.off && 'braking with less force'].filter(Boolean);
+  const run = Object.keys(m).filter(k => k !== 'rsimod' && m[k].run), soft = !!m.brakeVel && last.brakeVel < C.softDip && m.brakeVel.usual >= C.softDip;
+  const gap = (daysAgo(prior[0].date) - daysAgo(last.date)) / prior.length;                                              // once a week or less is too thin to read tiredness day to day
+  return { last, prior, m, low, how, run, soft, sparse: gap >= 6.5, state: low ? 'low' : how.length >= 2 ? 'how' : run.length ? 'run' : how.length ? 'one' : 'ok' };
+}
+/* Small slips that keep happening: three jump days in a row at least one standard deviation off, all the same way */
+function runOf(a, last, k) {
+  const rows = a.jumpDays.filter(x => x.date <= last.date && isN(x[k])), now = rows.slice(-3), base = rows.slice(-11, -3).map(x => x[k]);
+  if (now.length < 3 || base.length < 5 || daysAgo(now[0].date) - daysAgo(last.date) > 21) return false;
+  const mean = base.reduce((x, y) => x + y, 0) / base.length, sd = Math.sqrt(base.reduce((x, y) => x + (y - mean) ** 2, 0) / (base.length - 1));
+  const z = now.map(x => (x[k] - mean) / (sd || mean * .01));
+  return k === 'takeoff' ? z.every(v => v >= 1) : k === 'depth' ? z.every(v => v >= 1) || z.every(v => v <= -1) : z.every(v => v <= -1);
+}
+const RUN_WORDS = { height: 'jump height', takeoff: 'time to takeoff', depth: 'dip depth', brake: 'braking force', brakeVel: 'braking speed' };
+const listOf = x => x.length < 2 ? x.join('') : x.slice(0, -1).join(', ') + ' and ' + x.at(-1);
+function jumpCheckCard(a) {
+  const c = jumpCheck(a), T = 'Jump check: today vs your normal';
+  if (!c) return card(T, 'No force plate days to compare yet.', '');
+  if (c.need) return card(T, `${f(c.last.height, 1)} inches on ${nice(c.last.date)}.`, `${plural(c.need, 'more jump day')} and we will know what normal looks like for you.`);
+  const h = c.m.height, cap = x => x[0].toUpperCase() + x.slice(1);
+  const say = c.state === 'low' ? `${f(h.now, 1)} inches, ${f(-h.pct)}% under your usual ${f(h.usual, 1)}.` : c.state === 'how' ? `Same height, different jump: ${f(h.now, 1)} inches.` : `${f(h.now, 1)} inches. Your usual is ${f(h.usual, 1)}.`;
+  const more = c.state === 'low' ? `${c.how.length ? cap(listOf(c.how)) + ' too. ' : ''}You may be tired. Tell your coach how you slept and what you did yesterday.` : c.state === 'how' ? `${cap(listOf(c.how))}. That can mean tired legs. Tell your coach how you feel.` : c.state === 'run' ? `Three jump days in a row have been a little off on ${listOf(c.run.map(k => RUN_WORDS[k]))}. Tell your coach how you feel.` : c.state === 'one' ? `One thing changed: ${c.how[0]}. We will see if it happens again.` : 'You are jumping the way you normally do.';
+  const names = { height: ['Jump height', 'in', 1], takeoff: ['Time to takeoff', 's', 2], rsimod: ['RSI modified', '', 2], depth: ['Dip depth', 'in', 1], brake: ['Braking force', '% BW', 0], brakeVel: ['Braking speed', 'm/s', 2] };
+  const rows = Object.keys(names).filter(k => c.m[k]).map(k => { const x = c.m[k], [n, u, d] = names[k]; return `<tr><th scope="row">${n}${u ? `<small> ${u}</small>` : ''}</th><td>${f(x.now, d)}</td><td>${f(x.usual, d)}</td><td>${dot(x.off ? 'warn' : 'ok').replace(/>[^<>]+<\/span>$/, `>${signed(x.pct, 0) || 0}%</span>`)}</td></tr>`; }).join('');
+  return card(T, say, more + (c.soft ? ' That dip was slow for you. Take one more jump at full effort.' : '') + (c.sparse ? ' You jump about once a week, so read this as a trend, not a daily check.' : ''), `<table class="jc"><thead><tr><th scope="col">${nice(c.last.date)}</th><th scope="col">Now</th><th scope="col">Usual</th><th scope="col">Change</th></tr></thead><tbody>${rows}</tbody></table>
+    <details><summary>Why we look past jump height</summary><div class="why"><p><b>Tired legs can hide.</b> In studies, athletes often got back to their normal height while still taking longer to jump. So we also check how you jumped.</p><p><b>It is a question, not a verdict.</b> Good training, a new cue or a rushed test can change these too. A diamond means the change is bigger than normal day-to-day wobble.</p></div></details>` +
+    math([`Usual = average of ${plural(c.prior.length, 'jump day')} before this one`, ...Object.keys(names).filter(k => c.m[k]).map(k => { const x = c.m[k]; return `${names[k][0]}: (${f(x.now, 2)} − ${f(x.usual, 2)}) ÷ ${f(x.usual, 2)} = ${signed(x.pct, 1)}%. Counts at ${f(x.limit)}%${k === 'depth' ? ' either way' : ''}`; })]));
+}
+/* Coach-only facts about growth. Never shown to the athlete, never a flag in the attention list. */
+function growthNotes(a) {
+  const out = [], hs = hist(a, 'height').rows, h1 = hs.at(-1), h0 = h1 && hs.filter(x => daysAgo(x.date) - daysAgo(h1.date) >= 75 && daysAgo(x.date) - daysAgo(h1.date) <= 400).sort((x, y) => x.date > y.date ? -1 : 1)[0];
+  if (h0) {
+    const span = daysAgo(h0.date) - daysAgo(h1.date), rate = (h1.v - h0.v) / span * 365, fast = rate > CONFIG.fastGrowth;
+    out.push({ now: fast, text: `Grew ${f(h1.v - h0.v, 1)} in since ${nice(h0.date)}, a pace of ${f(rate, 1)} in a year.`, do: fast ? 'Growing fast. Ease off on jump and sprint volume, ask about sore knees and heels, and expect form to feel off for a while.' : '' });
+  }
+  const ws = a.body.filter(b => isN(b.weight)), w1 = ws.at(-1), w0 = w1 && ws.find(x => daysAgo(x.date) - daysAgo(w1.date) <= 125);
+  if (w0 && w0 !== w1) {
+    const d = w1.weight - w0.weight, pct = d / w0.weight * 100, big = Math.abs(pct) >= CONFIG.weightNotePct, r = ratioTrend(a);
+    out.push({ now: big, text: `Bodyweight ${Math.abs(d) < .5 ? 'is steady' : `${d > 0 ? 'up' : 'down'} ${f(Math.abs(d), 0)} lb (${f(Math.abs(pct), 1)}%)`} since ${nice(w0.date)}.`,
+      do: [big && d < 0 ? 'Ask how eating, sleep and energy are going, and check in with a parent. Do not make it about the number.' : '', r && r.max > 0 && r.ratio < -.005 ? 'Squat max is up while the ratio is down, so growth is the reason, not lost strength.' : ''].filter(Boolean).join(' ') });
+  }
+  return out;
+}
+function ratioTrend(a) {
+  const sq = squat(a), rows = sq ? sq.h.rows.map(x => { const w = weightNear(a, x.date); return w ? { r: x.v / w, max: x.v } : null; }).filter(Boolean) : [];
+  return rows.length > 1 ? { ratio: rows.at(-1).r - rows[0].r, max: rows.at(-1).max - rows[0].max } : null;
+}
+/* One goal the athlete picks with a coach. Typed here it is kept on this device; put it in athletes.csv to keep it for good. */
+const GOAL_TESTS = () => ['attendance', ...Object.keys(TEST_TYPES).filter(k => !['splits', 'asym', 'height', 'takeoff', 'braking', 'weight', 'lean'].includes(k) && !TEST_TYPES[k].calc)];
+const goalName = k => k === 'attendance' ? 'Sessions in a month' : TEST_TYPES[k].name + (isLift(k) ? ' (estimated max)' : '');
+function goalOf(a) {
+  const g = store.get('goalCards', {})[a.id] || a.goalCard; if (!g || !GOAL_TESTS().includes(g.test) || !isN(g.target)) return null;
+  if (g.test === 'attendance') { const now = sessionsThisMonth(a); return { ...g, now, unit: '', dec: 0, start: 0, left: g.target - now, done: now >= g.target, share: now / g.target }; }
+  const T = TEST_TYPES[g.test], h = hist(a, g.test), low = T.better === 'low', now = h.best, before = h.rows.filter(x => !g.set || x.date <= g.set).map(x => x.v), start = before.length ? (low ? Math.min(...before) : Math.max(...before)) : h.base?.v ?? null;
+  const left = now === null ? null : low ? now - g.target : g.target - now, room = start === null ? 0 : low ? start - g.target : g.target - start;
+  return { ...g, now, unit: isLift(g.test) ? 'lb' : T.unit, dec: isLift(g.test) ? 0 : T.dec, start, left, done: left !== null && left <= 1e-9, share: room > 0 && left !== null ? (room - left) / room : 0 };
+}
+const sessionsThisMonth = a => a.attendance.filter(s => s.date.startsWith(TODAY().slice(0, 7)) && daysAgo(s.date) >= 0 && ['attended', 'makeup'].includes(s.status)).length;
+function goalCardView(a) {
+  const g = goalOf(a), btn = `<button class="btn sm" id="goalBtn" style="margin-top:1rem">${g ? 'Change goal' : 'Pick a goal'}</button>`;
+  if (!g) return card('My goal', 'No goal picked yet.', 'Pick one thing to chase with your coach.', btn);
+  const u = g.unit ? ' ' + g.unit : '', by = validDate(g.by) ? ` by ${nice(g.by)}` : '';
+  const say = g.done ? `Goal hit: ${f(g.target, g.dec)}${u}. Pick the next one.` : g.now === null ? `Get to ${f(g.target, g.dec)}${u}${by}.` : `${f(g.left, g.dec)}${u || (g.left === 1 ? ' session' : ' sessions')} to go${by}.`;
+  const share = Math.max(0, Math.min(1, g.done ? 1 : g.share));
+  return card('My goal', say, `${goalName(g.test)}: ${g.now === null ? 'not tested yet' : `${f(g.now, g.dec)} now`}, goal ${f(g.target, g.dec)}.${g.why ? ` “${esc(g.why)}”` : ''}`, `<div class="goalbar" role="img" aria-label="${f(share * 100)}% of the way"><i style="width:${f(share * 100, 1)}%"></i></div>` + btn);
+}
+function openGoal() {
+  const a = current(), g = goalOf(a), v = g || { test: 'vertical', target: '', by: '', why: '' };
+  $('#testDlg').classList.remove('wideDlg');
+  $('#testDlg').innerHTML = `<form id="goalForm" novalidate><h2 id="testTitle">${esc(first(a))}'s goal</h2><p style="color:var(--ink2)">Let the athlete choose. One goal at a time.</p>
+    <div class="field"><label for="goT">What do you want to improve?</label><select id="goT">${GOAL_TESTS().map(k => `<option value="${k}"${k === v.test ? ' selected' : ''}>${goalName(k)}</option>`).join('')}</select></div>
+    <div class="two"><div class="field"><label for="goV">Target</label><input id="goV" type="number" inputmode="decimal" step="any" value="${v.target}"></div><div class="field"><label for="goD">By when</label><input id="goD" type="date" min="${TODAY()}" value="${esc(v.by || '')}"></div></div>
+    <div class="field"><label for="goW">Why does it matter to you?</label><input id="goW" maxlength="80" value="${esc(v.why || '')}"></div><p class="key" id="goNow"></p><div id="goM" aria-live="polite"></div>
+    <div class="dlgacts"><button class="btn go" type="submit">Save goal</button><button class="btn" type="button" data-close>Close</button></div></form>`;
+  goalNow(); if (!$('#testDlg').open) $('#testDlg').showModal();
+}
+function goalNow() { const a = current(), k = $('#goT').value, b = k === 'attendance' ? sessionsThisMonth(a) : hist(a, k).best; $('#goNow').textContent = b === null ? 'No result on file yet.' : k === 'attendance' ? `${plural(b, 'session')} so far this month.` : `Best on file: ${f(b, isLift(k) ? 0 : TEST_TYPES[k].dec)} ${isLift(k) ? 'lb' : TEST_TYPES[k].unit || ''}`; }
+function saveGoal() {
+  const a = current(), test = $('#goT').value, target = readNum('#goV'), T = TEST_TYPES[test], b = test === 'attendance' ? null : hist(a, test).best;
+  const no = m => { $('#goM').innerHTML = `<p class="note">${m}</p>`; };
+  if (!isN(target) || target <= 0) return no('Enter a target number.');
+  if (test === 'attendance' ? target > 31 : T.range && !isLift(test) && (target < T.range[0] || target > T.range[1])) return no('That target is outside the believable range.');
+  if (b !== null && (T.better === 'low' ? target >= b : target <= b)) return no(`Best on file is already ${f(b, isLift(test) ? 0 : T.dec)}. Pick something past it.`);
+  const all = store.get('goalCards', {}); all[a.id] = { test, target, by: $('#goD').value, why: $('#goW').value.trim(), set: TODAY() };
+  if (!store.set('goalCards', all)) return no('This browser would not save it.');
+  $('#testDlg').close(); renderAll();
+}
+
 /* Injury history, surgeries and coach notes. Closed every time an athlete is opened, so the athlete is not looking at it.
    The button says the same thing for everyone. A number means there is something to read; the bright edge means it affects training now. */
 const activeCare = a => a.history.filter(x => x.status !== 'cleared');
 function privatePanel(a) {
-  const n = a.history.length + (a.notes ? 1 : 0), now = activeCare(a).length;
+  const grow = growthNotes(a), n = a.history.length + (a.notes ? 1 : 0) + grow.filter(x => x.now).length, now = activeCare(a).length + grow.filter(x => x.now).length;
   const list = a.history.slice().sort((x, y) => (x.status === 'cleared') - (y.status === 'cleared') || (x.date < y.date ? 1 : -1));
-  const row = x => `<li><div class="hd"><b>${esc([x.side ? x.side[0].toUpperCase() + x.side.slice(1) + ' side' : '', x.what].filter(Boolean).join(', '))}</b>${dot(x.status === 'cleared' ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${x.status === 'cleared' ? 'Cleared' : 'Watch now'}</span>`)}</div><p>${esc(x.type === 'surgery' ? 'Surgery' : x.type === 'injury' ? 'Injury' : 'Note')}${validDate(x.date) ? `, ${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}</p>${x.train ? `<p class="do"><b>In training:</b> ${esc(x.train)}</p>` : ''}</li>`;
-  return `<div class="priv"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
+  const row = x => `<li><div class="hd"><b>${esc([x.what, x.side].filter(Boolean).join(', '))}</b>${dot(x.status === 'cleared' ? 'ok' : 'warn').replace(/>[^<>]+<\/span>$/, `>${x.status === 'cleared' ? 'Cleared' : 'Watch now'}</span>`)}</div><p>${esc(x.type === 'surgery' ? 'Surgery' : x.type === 'injury' ? 'Injury' : 'Note')}${validDate(x.date) ? `, ${new Date(x.date + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}` : ''}</p>${x.train ? `<p class="do"><b>In training:</b> ${esc(x.train)}</p>` : ''}</li>`;
+  return `<div class="priv"><button class="btn sm${now ? ' now' : ''}" id="privBtn" aria-expanded="${ui.private}">${ui.private ? 'Hide coach only' : `Coach only${n ? ` (${n})` : ''}`}</button>${ui.private ? `<div class="privbox">${list.length ? `<h3>Injuries and surgeries</h3><ul>${list.map(row).join('')}</ul>` : '<p>No injuries or surgeries on file. That means none were written down, so ask.</p>'}${grow.length ? `<h3>Growth</h3><ul>${grow.map(x => `<li><p style="color:var(--ink)">${x.text}</p>${x.do ? `<p class="do"><b>In training:</b> ${x.do}</p>` : ''}</li>`).join('')}</ul>` : ''}${a.notes ? `<h3>Coach notes</h3><p>${esc(a.notes)}</p>` : ''}<p class="key">Only what we need to train safely. Not on the parent report or gym TV.</p></div>` : ''}</div>`;
 }
 function renderProfile() {
   const a = current();
@@ -1221,7 +1358,7 @@ function renderProfile() {
   $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, gradeText(a), a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
     <dl class="facts">${fact('School', a.school)}${fact('Grade', gradeText(a))}${fact('School teams', a.schoolTeams.join(', '))}${fact('Club teams', a.clubTeams.join(', ') || (a.schoolTeams.length ? 'None listed' : ''))}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
     <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Force plate jump', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div>${privatePanel(a)}</section>
-    <div class="grid"><div class="col">${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${recoveryCard(a)}${sizeCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
+    <div class="grid"><div class="col">${goalCardView(a)}${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${jumpCheckCard(a)}${recoveryCard(a)}${sizeCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
 }
 function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); renderTeam(); }
 function pick(id, scroll) { ui.id = id; ui.private = false; if (!$('#team').hidden) setView(false); setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
@@ -1469,13 +1606,18 @@ function reportData(a) {
   else focus = ['Setting a starting point', `We will test ${n} and set the first goals together.`];
   return { wins: wins.sort((x, y) => x.rank - y.rank).slice(0, 3), focus, at };
 }
+function goalLine(a) {
+  const g = goalOf(a); if (!g) return '';
+  const u = g.unit ? ' ' + g.unit : '';
+  return `<h3>The goal ${esc(first(a))} picked</h3><p>${goalName(g.test)}: ${f(g.target, g.dec)}${u}${validDate(g.by) ? ` by ${nice(g.by)}` : ''}. ${g.done ? 'Done. Time for a new one.' : g.now === null ? 'First test is coming up.' : `${f(g.now, g.dec)}${u} so far.`}${g.why ? ` “${esc(g.why)}”` : ''}</p>`;
+}
 function paper(a) {
   const d = reportData(a);
   return `<article class="paper"><header><div><p>Teamwork progress report</p><h2>${esc(a.name)}</h2></div><p style="text-align:right">${nice(TODAY(), 1)}<br>Coach ${esc(a.coach || 'Teamwork')}</p></header>
     <h3>${d.wins.length === 3 ? 'Three wins' : 'Wins'}</h3><div class="wins">${d.wins.map(w => `<div class="win"><strong>${w.big}</strong><p>${w.text}</p><p>${w.why}</p></div>`).join('') || '<p>First tests are coming up. Wins will show here after that.</p>'}</div>
     <h3>One focus area: ${d.focus[0].toLowerCase()}</h3><div class="focus">${d.focus[1]}</div>
     <div class="rowx"><div><h3>Attendance</h3><p>${d.at.total ? `${d.at.done} of ${d.at.total} training days ${d.at.label}.${d.at.owed ? ` ${plural(d.at.owed, 'makeup session')} available.` : ' Nothing to make up.'}` : 'No sessions on record yet.'}</p></div><div><h3>Next testing date</h3><p>${a.nextTest && daysAgo(a.nextTest) <= 0 ? new Date(a.nextTest + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '. Good sleep and a normal breakfast is all the prep needed.' : 'To be scheduled. We will let you know.'}</p></div></div>
-    ${a.parentNote ? `<h3>From the coach</h3><p>${esc(a.parentNote)}</p>` : ''}
+    ${goalLine(a)}${a.parentNote ? `<h3>From the coach</h3><p>${esc(a.parentNote)}</p>` : ''}
     <p class="end">Questions? Ask Coach ${esc(a.coach || 'at the front desk')} any time. Lift numbers are estimates from sets of several reps, not max attempts.</p></article>`;
 }
 function openReport(all) {
@@ -1529,6 +1671,7 @@ document.addEventListener('click', e => {
   else if ('edit' in b.dataset) { $('#tV').innerHTML = ''; $('#tB').innerHTML = checkBtn; $('#tF input')?.focus(); }
   else if ('close' in b.dataset) b.closest('dialog').close();
   else if (b.dataset.sort) { team.dir = team.sort === b.dataset.sort ? -team.dir : ['name', 'status', 'sprint40', 'sprint10'].includes(b.dataset.sort) ? 1 : -1; team.sort = b.dataset.sort; renderTeam(); $(`[data-sort="${team.sort}"]`).focus(); }
+  else if (b.id === 'goalBtn') openGoal();
   else if (b.id === 'privBtn') { ui.private = !ui.private; renderProfile(); $('#privBtn').focus(); }
   else if (b.id === 'toggleTeam') setView($('#team').hidden); else if (b.id === 'openTv') openTv(); else if (b.id === 'allReports') openReport(true);
   else if (b.id === 'toGroup') openGroup(); else if (b.id === 'toSingle') openTest(); else if (b.id === 'gReview') reviewGroup(); else if (b.id === 'gSave') saveGroup(); else if (b.id === 'gBack') unreview();
@@ -1542,7 +1685,7 @@ document.addEventListener('click', e => {
 function afterFilter() { const v = visible(); if (v.length && !v.some(a => a.id === current()?.id)) ui.id = v[0].id; ui.private = false; renderAll(); }
 $('#q').addEventListener('input', e => { ui.q = e.target.value; afterFilter(); });
 $('#coach').addEventListener('change', e => { ui.coach = e.target.value; afterFilter(); });
-document.addEventListener('change', e => { if (e.target.id === 'tT' || e.target.id === 'tA') testFields(); if (e.target.id === 'gT') openGroup(e.target.value, $('#gD').value);
+document.addEventListener('change', e => { if (e.target.id === 'tT' || e.target.id === 'tA') testFields(); if (e.target.id === 'goT') { $('#goV').value = ''; goalNow(); } if (e.target.id === 'gT') openGroup(e.target.value, $('#gD').value);
   if (e.target.id === 'rkTest' || e.target.id === 'rkBy') { const id = e.target.id; team[id === 'rkTest' ? 'test' : 'by'] = e.target.value; renderTeam(); $('#' + id).focus(); }
   if (['gSame', 'gGate', 'gStart', 'gD'].includes(e.target.id)) { unreview(); document.querySelectorAll('#gRows .gr').forEach(groupMark); }
   if (e.target.classList.contains('sure')) unreview();
@@ -1553,7 +1696,7 @@ $('#tv').addEventListener('close', closeTv);
 $('#tv').addEventListener('click', e => tvStep(e.clientX < innerWidth / 3 ? -1 : 1));
 document.addEventListener('keydown', e => { if ($('#tv').open && ['ArrowRight', 'ArrowLeft', ' '].includes(e.key)) { e.preventDefault(); tvStep(e.key === 'ArrowLeft' ? -1 : 1); } });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('#tv').open) $('#tv').close(); });
-document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } });
+document.addEventListener('submit', e => { if (e.target.id === 'testForm') { e.preventDefault(); checkResult(); } if (e.target.id === 'goalForm') { e.preventDefault(); saveGoal(); } });
 const tip = $('#tip');
 function showTip(e) { const t = e.target.closest?.('[data-tip]'); if (!t) return tip.classList.remove('on'); tip.textContent = t.dataset.tip; const r = t.getBoundingClientRect(), w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(6, r.top - tip.offsetHeight - 6) + 'px'; tip.classList.add('on'); }
 document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip); document.addEventListener('focusout', () => tip.classList.remove('on')); addEventListener('scroll', () => tip.classList.remove('on'), { passive: true });

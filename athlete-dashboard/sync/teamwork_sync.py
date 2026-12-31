@@ -42,13 +42,15 @@ HAWKIN = {
     "takeoff": ["Time To Takeoff(s)", "Time to Takeoff"],
     "braking": ["Braking Net Impulse(N.s)", "Braking Impulse(N.s)", "Eccentric Braking Impulse(N.s)"],
     "asym": ["L|R Avg. Braking Force(%)", "L|R Braking Impulse Index(%)", "L|R Avg. Propulsive Force(%)", "L|R Propulsive Impulse Index(%)"],
+    "depth_m": ["Countermovement Depth(m)"], "depth_cm": ["Countermovement Depth(cm)"], "depth_in": ["Countermovement Depth(in)"],
+    "brake_pct": ["Avg. Relative Braking Force(%)", "Avg. Relative Braking Force(%BW)"], "brake_n": ["Avg. Braking Force(N)"], "brake_vel": ["Peak Braking Velocity(m/s)"],
     "bw_lb": ["Body Weight(lb)"], "bw_kg": ["Body Weight(kg)"], "bw_n": ["System Weight(N)", "Body Weight(N)"],
 }
 CMJ_TYPE_ID = "7nNduHeM5zETPjHxvm7s"
-TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean"} | {k for k, _ in LIFTS}
-UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
+TESTS = {"splits", "sprint10", "sprint25", "sprint40", "vertical", "standvert", "rsimod", "takeoff", "braking", "asym", "broad", "weight", "lean", "height"} | {k for k, _ in LIFTS}
+UNITS = {"sprint10": "s", "sprint25": "s", "sprint40": "s", "vertical": "in", "standvert": "in", "height": "in", "momentum": "kg.m/s", "broad": "in", "rsimod": "m/s", "takeoff": "s", "braking": "N.s", "asym": "%"}
 ROSTER_COLS = ["name", "aliases", "zenplanner_id", "birth_date", "age", "sex", "sport", "position", "school", "grad_year", "school_teams", "club_teams", "groups", "coach", "member_since", "phase", "next_test",
-               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "notes", "parent_note", "active"]
+               "goal_40", "goal_10", "goal_25", "goal_vertical", "goal_standing", "goal_broad", "goal_weight", "membership", "waiver", "body_opt_in", "pick_test", "pick_target", "pick_by", "pick_why", "notes", "parent_note", "active"]
 INJURY_COLS = ["athlete", "type", "what", "side", "date", "status", "in_training"]      # injuries.csv: type injury or surgery, status active or cleared
 GRADE_GROUPS = [("Youth", 5), ("Middle School", 8), ("High School", 12), ("College", 99)]   # last grade in each. Keep the same as CONFIG.gradeGroups
 SCHOOL_CUTOFF = (8, 1)                              # must be 5 by this date to start kindergarten. Used only to estimate a missing grad_year
@@ -297,12 +299,16 @@ class Sync:
     # ---------------------------------------------------------------- Hawkin
     def jump(self, tid, who, d, m):
         """m = {squashed label: value}. Keeps one row per jump; the best jump of the day is chosen later."""
-        self.metric_labels |= {k for k in m if re.search("jumpheight|rsi|takeoff|braking|^lr|weight", k)}
+        self.metric_labels |= {k for k in m if re.search("jumpheight|rsi|takeoff|braking|depth|^lr|weight", k)}
         g = {k: next((num(m[squash(c)]) for c in cands if num(m.get(squash(c))) is not None), None) for k, cands in HAWKIN.items()}
         inches = g["height_in"] or (g["height_m"] or (g["height_cm"] or 0) / 100) / 0.0254
         lb = g["bw_lb"] or (g["bw_kg"] or (g["bw_n"] or 0) / N_PER_KG) * KG_LB
         if inches:
             out = {"vertical": round(inches, 1), "rsimod": g["rsimod"], "takeoff": g["takeoff"], "braking": g["braking"], "asym": g["asym"], "weight": round(lb, 1) or None}
+            deep = abs(g["depth_in"] or (g["depth_m"] or (g["depth_cm"] or 0) / 100) / 0.0254)       # Hawkin may give depth as a negative number
+            out["depth"] = deep or None
+            out["brake"] = g["brake_pct"] or (g["brake_n"] / (lb / KG_LB * N_PER_KG) * 100 if g["brake_n"] and lb else None)     # percent of bodyweight, so growing does not change it
+            out["brakeVel"] = abs(g["brake_vel"] or 0) or None             # downward speed, so Hawkin may give it as a negative number
             if lb: out["momentum"] = round(lb / KG_LB * (2 * N_PER_KG * inches * 0.0254) ** .5, 1)      # body mass x takeoff speed
             self.put("hawkin", (tid,), who, "", d, "jump", {k: round(v, 3) for k, v in out.items() if v is not None})
 
@@ -385,6 +391,10 @@ class Sync:
             if grad:
                 names = [g for g, _ in GRADE_GROUPS]; grade, now = grade_group(int(grad))
                 p["gradYear"] = int(grad); p["group"] = [now] + [g for g in p["group"] if g not in names]
+            if pick(r, "pick_test"):                                  # the one goal the athlete chose
+                gt, gv = squash(pick(r, "pick_test")), num(pick(r, "pick_target"))
+                if gt in TESTS | {"attendance"} and gv: p["goalCard"] = {"test": gt, "target": gv, "by": day(pick(r, "pick_by")) or "", "why": pick(r, "pick_why")}
+                else: self.flag("athletes.csv", name, "", "pick_test or pick_target is not usable", "Use a test name like vertical, sprint10 or attendance, and a number")
             p["schoolTeams"], p["clubTeams"] = ([x.strip() for x in pick(r, c).split(";") if x.strip()] for c in ("school_teams", "club_teams"))
             opted = pick(r, "body_opt_in").lower() in ("yes", "y", "true", "1")
             if opted: people[aid]["bodyOptIn"] = True
@@ -449,9 +459,10 @@ class Sync:
         return list(people.values())
 
     def fill(self, a, rows):
-        tests, lifts, jumps, visits, rec, body, calls = {}, {}, {}, {}, {}, {}, {}
+        tests, lifts, jumps, visits, rec, body, calls, every = {}, {}, {}, {}, {}, {}, {}, {}
         for source, d, kind, v in rows:
             if kind == "jump":
+                every.setdefault(d, []).append(v)
                 if v["vertical"] > jumps.get(d, {"vertical": 0})["vertical"]: jumps[d] = v
             elif kind == "attendance":                              # one mark per day; being there wins
                 rank = ["excused", "missed", "makeup", "attended"]
@@ -467,6 +478,9 @@ class Sync:
             for k in ("vertical", "momentum", "rsimod", "takeoff", "braking", "asym"):
                 if k in j: tests.setdefault(k, {}).setdefault(d, {})[(j[k], None, None, None, None)] = {"date": d, "value": j[k]}
             if "weight" in j: body.setdefault(d, {}).setdefault("weight", j["weight"])
+        # The jump check uses the day's average, which picks up tiredness better than the best jump
+        mean = lambda js, k: (lambda x: round(sum(x) / len(x), 3) if x else None)([j[k] for j in js if j.get(k) is not None])
+        a["jumpDays"] = [{"date": d, "height": mean(js, "vertical"), **{k: mean(js, k) for k in ("takeoff", "rsimod", "depth", "brake", "brakeVel")}, "jumps": len(js)} for d, js in sorted(every.items())][-60:]
         for lift, days in lifts.items():                            # best set of the day; sets over 10 reps only when that is all there is
             for d, sets in days.items():
                 live = {m: s for m, s in sets.items() if calls.get((lift, d, m)) != "discard"}
@@ -538,8 +552,8 @@ class Sync:
         if page.count(slot) != 1: raise RuntimeError("index.html has no synced-data slot")
         save("dashboard.html", page.replace(slot, slot + blob.replace("<", "\\u003c")))
         # Same page for the gym TV or a shared tablet, with the coach-only parts taken out of the file itself
-        hide = ("history", "notes", "bodyOptIn")
-        shared = [{**{k: v for k, v in a.items() if k not in hide}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
+        hide = ("history", "notes", "bodyOptIn", "jumpDays")
+        shared = [{**{k: v for k, v in a.items() if k not in hide}, "tests": {k: v for k, v in a["tests"].items() if k != "height"}, "body": [{**b, "lean": None} for b in a["body"]], "goals": {k: v for k, v in a["goals"].items() if k != "weight"}} for a in slim]
         save("dashboard-shared.html", page.replace(slot, slot + pack(shared).replace("<", "\\u003c")))
 
 

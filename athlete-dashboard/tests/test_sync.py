@@ -153,4 +153,16 @@ class SyncTest(unittest.TestCase):
             os.environ["HAWKIN_REFRESH_TOKEN"] = "wrong"; self.assertEqual(len(self.run_sync(code=1)["pat-sample"]["tests"]["vertical"]), 1)   # failure is reported, old data kept
         finally: s.shutdown(); s.server_close(); os.environ.pop("HAWKIN_REFRESH_TOKEN"); os.environ.pop("HAWKIN_API_BASE")
 
+    def test_jump_days_goal_and_shared_page(self):
+        self.fill(); self.run_sync("--no-hawkin")
+        cols = ["Test ID", "Athlete", "Test Type", "Timestamp", "Trial", "Jump Height(m)", "Time To Takeoff(s)", "Countermovement Depth(m)", "Avg. Braking Force(N)", "Peak Braking Velocity(m/s)", "Body Weight(kg)"]
+        self.w("hk2.csv", cols, [dict(zip(cols, r)) for r in (["j1", "Pat Sample", "Countermovement Jump", iso(3) + " 10:00", 1, .40, .80, -.30, 1600, -1.40, 80], ["j2", "Pat Sample", "Countermovement Jump", iso(3) + " 10:01", 2, .44, .90, -.34, 1700, -1.50, 80])])
+        a = self.run_sync("--no-hawkin")["pat-sample"]; d = next(x for x in a["jumpDays"] if x["date"] == iso(3))
+        self.assertEqual((d["jumps"], d["takeoff"], d["brakeVel"]), (2, .85, 1.45))
+        self.assertAlmostEqual(d["height"], .42 / .0254, 1); self.assertAlmostEqual(d["depth"], .32 / .0254, 1); self.assertAlmostEqual(d["brake"], 1650 / (80 * 9.80665) * 100, 0)
+        self.assertAlmostEqual(next(x["value"] for x in a["tests"]["vertical"] if x["date"] == iso(3)), .44 / .0254, 1)       # tests keep the best jump, the jump check uses the average
+        rows = lambda f: (self.d / "out" / f).read_text().count('"brakeVel": 1.45') + (self.d / "out" / f).read_text().count('"brakeVel":1.45')
+        self.assertEqual((rows("dashboard.html") > 0, rows("dashboard-shared.html")), (True, 0))                             # coaches only
+
+
 if __name__ == "__main__": unittest.main()

@@ -20,7 +20,7 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
   const start = src.indexOf("id: 'marcus-bell'"), end = src.indexOf("id: 'ava-lind'"); let blk = src.slice(start, end);
   blk = blk.replace(/value: ([\d.]+)/g, (_, v) => 'value: ' + +(v * 1.03).toFixed(3)).replace(/t10: ([\d.]+), t25: ([\d.]+)/g, (_, x, y) => `t10: ${(x * 1.05).toFixed(2)}, t25: ${(y * 1.05).toFixed(2)}`)
     .replace(/reps: (\d+)/g, (_, r) => 'reps: ' + (+r + 1)).replace('missed: [16, 31]', 'missed: [2, 9, 16]').replace('[8.3, 78, 2, null]', '[6.2, 51, 6, null]').replace('weight: 205, lean: 174', 'weight: 211, lean: 171')
-    .replace('age: 17', 'age: 16').replace(/notes: '[^']*'/, "notes: 'Changed.'");
+    .replace('[7,17.9,.88,12.5,206,1.46]', '[7,16.0,1.05,15.6,170,1.10]').replace('target: 19.5', 'target: 20.5').replace('age: 17', 'age: 16').replace(/notes: '[^']*'/, "notes: 'Changed.'");
   const tmp = path.join(out, 'edited.html'); fs.writeFileSync(tmp, src.slice(0, start) + blk + src.slice(end));
   const e = await open({}, 'file://' + tmp), c2 = await cards(e), c1 = seen[0], say = s => e.$$eval('#profile .say', x => x.map(q => q.textContent)); await say();
   const says1 = await (async () => { await p.click('.who[data-id="marcus-bell"]'); return p.$$eval('#profile .say', x => x.map(q => q.textContent)); })(), says2 = await say();
@@ -64,6 +64,33 @@ let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log((c ? 'PASS ' : 'F
   for (const t of kinds) { await p.selectOption('#gT', t); if (t === 'splits') await p.check('#gSame'); const i = p.locator('.gr').first().locator('.gi input'), n = await i.count(), v = t === 'splits' ? ['1.71', '3.30'] : ['200', '3']; for (let k = 0; k < n; k++) await i.nth(k).fill(v[k]); if (!(await p.locator('.gm').first().innerText()).trim()) silent.push(t); }
   ok(!silent.length, `All ${kinds.length} test types are checked in the group sheet ${silent}`);
 
+  // Jump check: same height with a changed strategy, three small slips in a row, height drop, too little data, effort check, once-a-week note
+  const jc = await p.evaluate(() => {
+    const day = (d, h, t, dep, b, v) => ({ date: ago(d), height: h, takeoff: t, rsimod: h * .0254 / t, depth: dep, brake: b, brakeVel: v });
+    const base = [[30, 16], [27, 16.2], [24, 15.8], [21, 16.1], [18, 15.9], [15, 16]].map(([d, h], k) => [d, h, k === 5 ? 1 : k]).map(([d, h, i]) => day(d, h, .9 + (i % 3 - 1) * .01, 12 + (i % 3 - 1) * .2, 200 + (i % 3 - 1) * 3, 1.4 + (i % 3 - 1) * .02));
+    const go = days => jumpCheck({ jumpDays: days }), last = go([...base, day(2, 16.1, 1.05, 15, 165, 1.15)]);
+    return { how: last.state, n: last.how.length, soft: last.soft, sparse: last.sparse, ok: go([...base, day(2, 16.1, .9, 12, 201, 1.41)]).state, low: go([...base, day(2, 14, .9, 12, 200, 1.4)]).state,
+      run: go([...base, day(8, 16, .92, 12, 200, 1.4), day(5, 16, .92, 12, 200, 1.4), day(2, 16, .92, 12, 200, 1.4)]).state, two: go([...base, day(5, 16, .92, 12, 200, 1.4), day(2, 16, .92, 12, 200, 1.4)]).state,
+      better: go([...base, day(8, 16.6, .87, 12, 206, 1.44), day(5, 16.6, .87, 12, 206, 1.44), day(2, 16.7, .87, 12, 206, 1.44)]).state, need: go(base.slice(0, 3)).need,
+      weekly: go([day(23, 16, .9, 12, 200, 1.4), day(16, 16, .9, 12, 200, 1.4), day(9, 16, .9, 12, 200, 1.4), day(2, 16, .9, 12, 200, 1.4)]).sparse,
+      flagged: ROSTER.filter(a => flags(a).some(f => f.type === 'jumpcheck')).map(a => a.id), paper: ROSTER.map(paper).join(' ').match(/Jump check|braking/i) };
+  });
+  ok(jc.how === 'how' && jc.n === 4 && jc.soft && !jc.sparse && jc.ok === 'ok' && jc.low === 'low' && jc.run === 'run' && jc.two === 'ok' && jc.better === 'ok' && jc.need === 1 && jc.weekly && jc.flagged.join() === 'jordan-hayes' && !jc.paper, `Jump check: ${JSON.stringify(jc)}`);
+  // Growth: fast at 7.3 cm a year, not at 6.6; weight notes both ways; none of it outside the coach panel
+  const grow = await p.evaluate(() => {
+    const mk = (cm, w1) => ({ tests: { height: [{ date: ago(365), value: 60 }, { date: ago(0), value: 60 + cm / 2.54 }] }, body: [{ date: ago(100), weight: 100 }, { date: ago(1), weight: w1 }], lifts: [], age: 13 });
+    const g = (cm, w) => { const a = { ...ROSTER[3], ...mk(cm, w) }; return growthNotes(a).map(x => x.now); };
+    const out = ROSTER.map(a => { pick(a.id); return $('#profile').textContent + paper(a); }).join(' ');
+    return { fast: g(7.3, 104), slow: g(6.6, 106), loss: g(3, 94), leak: /Growing fast|Bodyweight (up|down)|Grew \d/.test(out) };
+  });
+  ok(grow.fast.join() === 'true,false' && grow.slow.join() === 'false,true' && grow.loss.join() === 'false,true' && !grow.leak, `Growth and weight notes, coach only: ${JSON.stringify(grow)}`);
+  // Goal: refuses a target already beaten, saves a good one, shows on the profile and the parent report
+  await p.evaluate(() => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); pick('owen-park'); });
+  await p.click('#goalBtn'); await p.selectOption('#goT', 'vertical'); await p.fill('#goV', '5'); await p.click('#goalForm [type=submit]'); const refused = /already/.test(await p.textContent('#goM'));
+  await p.fill('#goV', '14'); await p.fill('#goW', 'Block a shot <b>'); await p.click('#goalForm [type=submit]');
+  const gl = await p.evaluate(() => ({ shut: !$('#testDlg').open, card: $('#profile').textContent.includes('Block a shot <b>'), paper: paper(current()).includes('Block a shot &lt;b&gt;'), month: sessionsThisMonth(current()) === current().attendance.filter(x => x.date.slice(0, 7) === TODAY().slice(0, 7) && ['attended', 'makeup'].includes(x.status)).length }));
+  ok(refused && gl.shut && gl.card && gl.paper && gl.month, `Goal card: ${JSON.stringify({ refused, ...gl })}`);
+  await p.evaluate(() => { store.set('goalCards', {}); renderAll(); });
   // Force plate jump and arm-swing jump never share a history or a norm; 1.4x applies to both sexes
   const j = await p.evaluate(() => { const m = ROSTER.find(a => a.id === 'marcus-bell'), girl = ROSTER.find(a => a.sex === 'F' && a.age > 12); return { cmj: hist(m, 'vertical').best, ovr: hist(m, 'standvert').best, cmjNorm: normFor(m, 'vertical') || null, ovrNorm: normFor(m, 'standvert')?.sport, std: [squat(m).std, squat(girl).std] }; });
   ok(j.cmj === 18.1 && j.ovr === 23.5 && j.cmjNorm === null && j.ovrNorm === 'Football' && j.std.join() === '1.4,1.4', 'Jump tests stay apart, squat standard is 1.4 for both sexes: ' + JSON.stringify(j));
