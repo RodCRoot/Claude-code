@@ -384,6 +384,7 @@ const CONFIG = {
   groups: ['High School', 'Middle School', 'College', 'All Girls'],
   // Groups follow the grade, and the grade follows gradYear. Everyone moves up on July 1. Last grade in each group:
   gradeGroups: [['Youth', 5], ['Middle School', 8], ['High School', 12], ['College', 99]],
+  retestDays: 56, retestTests: ['vertical', 'sprint10', 'squat'],   // retest reminder: every 8 weeks. 'squat' = whichever squat they use
   /* Jump check. Smallest change that counts, in percent, against the athlete's own last few jump days. Height and depth are twice the
      normal test-to-test wobble in a 2026 youth academy study (about 4% and 9%). The others are starting points: adjust them as data comes in.
      softDip is the braking speed (m/s) under which an NBA force plate paper drops the jump. Here it only asks for another jump. */
@@ -553,6 +554,7 @@ th,td{text-align:left;padding:.4rem .7rem .4rem 0;border-bottom:1px solid var(--
 .privbox li:first-child{border:0}.privbox .hd{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}.privbox li p{color:var(--ink2);font-size:.97rem}.privbox .do{color:var(--ink)}
 
 .jc{width:100%;border-collapse:collapse;margin:1rem 0 .4rem;font-size:1rem}.jc th,.jc td{text-align:right;padding:.5rem .2rem;border-top:1px solid var(--line2);font-variant-numeric:tabular-nums}.jc th:first-child{text-align:left;font-weight:500}.jc thead th{border:0;color:var(--ink2);font-weight:500;font-size:.9rem}.jc small{color:var(--ink2)}.jc th:first-child small{display:block}.jc .st{justify-content:flex-end;white-space:nowrap}@media(max-width:420px){.jc th,.jc td{padding:.45rem .1rem;font-size:.95rem}}
+.jc .good{color:var(--volt)}.start th:first-child{white-space:normal}.due{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:0 1.5rem}.startrow{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem}.startrow div{display:grid}.startrow span{font-size:.85em}
 .goalbar{height:.7rem;border-radius:.35rem;background:var(--panel2);border:1px solid var(--line2);overflow:hidden;margin-top:1rem}.goalbar i{display:block;height:100%;background:var(--volt)}
 
 /* team view */
@@ -1210,6 +1212,36 @@ function progressCard(a) {
   return card('Progress over time', say, more, `<div class="prog">${items.map(x => `<div><h3>${x[1]}</h3>${lineChart(x.at(-1).rows, { fmt: x[2], goal: x[3], goalText: x.length > 5 && x[4] ? x[4] : null, label: x[1], h: 160, w: 300 })}</div>`).join('')}</div>` + table, 'wide');
 }
 
+/* First result against the latest one, not the best, so it stays honest when a number slips. */
+const STARTED = () => ['vertical', 'standvert', 'broad', 'sprint10', 'sprint40', ...LIFT_KEYS(), 'rsimod'];
+function sinceStart(a) {
+  return STARTED().map(k => { const h = hist(a, k), x = h.base, y = h.last; if (!x || x.date === y.date) return null;
+    const diff = y.v - x.v, up = (TEST_TYPES[k].better === 'low' ? -diff : diff) / x.v * 100, same = f(y.v, TEST_TYPES[k].dec) === f(x.v, TEST_TYPES[k].dec);
+    return { k, first: x, last: y, diff: same ? 0 : diff, up: same ? 0 : up }; }).filter(Boolean);
+}
+const startName = k => (k === 'vertical' ? 'Force plate jump' : TEST_TYPES[k].name) + (isLift(k) ? ', est. max' : '');
+function startTable(rows) {
+  return `<table class="jc start"><thead><tr><th scope="col">Test</th><th scope="col">First</th><th scope="col">Latest</th><th scope="col">Change</th></tr></thead><tbody>${rows.map(x => { const T = TEST_TYPES[x.k], u = isLift(x.k) ? 'lb' : T.unit;
+    return `<tr><th scope="row">${startName(x.k)}<small> ${[u, `since ${nice(x.first.date, x.first.date.slice(0, 4) !== TODAY().slice(0, 4))}`].filter(Boolean).join(', ')}</small></th><td>${f(x.first.v, T.dec)}</td><td>${f(x.last.v, T.dec)}</td><td>${x.up > 0 ? '<b class="good">' : '<b>'}${x.diff ? signed(x.diff, T.dec) : 'Same'}</b></td></tr>`; }).join('')}</tbody></table>`;
+}
+function startCard(a) {
+  const rows = sinceStart(a), T = 'Since you started'; if (!rows.length) return card(T, 'Your first tests are the starting line.', 'Test again and this shows how far you have come.');
+  const plain = rows.filter(x => x.k !== 'rsimod'), best = (plain.length ? plain : rows).slice().sort((x, y) => y.up - x.up)[0], better = rows.filter(x => x.up > 0).length;
+  const say = best.up > 0 ? `${best.k === 'vertical' ? 'Force plate jump' : TEST_TYPES[best.k].name}: ${f(best.first.v, TEST_TYPES[best.k].dec)} to ${show(best.k, best.last.v)}${isLift(best.k) ? ' est. max' : ''}.` : 'Not past your first tests yet.';
+  return card(T, say, better === rows.length ? `Better on ${better === 1 ? 'the one test' : `all ${better} tests`} you have done twice.` : `Better on ${better} of ${plural(rows.length, 'test')}. ${better ? 'The rest is what we work on next.' : 'Let’s find out why together.'}`, startTable(rows) + (rows.some(x => TEST_TYPES[x.k].better === 'low') ? '<p class="key">Sprints: a minus is faster.</p>' : ''));
+}
+/* Who is due to test again. Coaches see it in Team view, never as a flag: being due is a calendar thing, not a problem. */
+function retestDue(a) {
+  const booked = validDate(a.nextTest) && daysAgo(a.nextTest) <= 0 ? a.nextTest : null;
+  const due = CONFIG.retestTests.map(k => { const key = k === 'squat' ? (squat(a)?.lift || (CONFIG.squatStandard(a.age) < 1.4 ? 'gobletsquat' : 'frontsquat')) : k; if (!TEST_TYPES[key]) return null;
+    const last = hist(a, key).last, days = last ? daysAgo(last.date) : null; return days === null || days >= CONFIG.retestDays ? { key, days } : null; }).filter(Boolean);
+  return due.length ? { a, due, booked, worst: Math.max(...due.map(x => x.days ?? 0)) } : null;
+}
+function retestCard(list) {
+  const rows = list.map(retestDue).filter(Boolean).sort((x, y) => !!x.booked - !!y.booked || y.worst - x.worst), open = rows.filter(x => !x.booked).length, wk = CONFIG.retestDays / 7;
+  return `<section class="card wide" id="retest"><h2>Due for a retest</h2><p class="say">${rows.length ? `${plural(rows.length, 'athlete')} ${rows.length === 1 ? 'is' : 'are'} due. ${open ? `${open} with no date booked.` : 'All have a date booked.'}` : 'Everyone is up to date.'}</p><p class="more">Due means ${f(wk)} weeks or more since the last jump, 10-yard sprint or squat, or never tested.</p>${rows.length ? `<ol class="rank due">${rows.map(x => `<li><span></span><button data-id="${esc(x.a.id)}">${esc(x.a.name)}</button><span class="v">${x.booked ? nice(x.booked) : 'Book it'}</span><p>${x.due.map(d => `${TEST_TYPES[d.key].name}: ${d.days === null ? 'never tested' : `${plural(Math.floor(d.days / 7), 'week')} ago`}`).join('. ')}.${activeCare(x.a).length ? ' <b>Read Coach only first.</b>' : ''}</p></li>`).join('')}</ol>` : ''}</section>`;
+}
+
 /* ============================ page ============================ */
 const ui = { id: null, q: '', group: 'All', coach: 'All', private: false };
 const current = () => ROSTER.find(a => a.id === ui.id) || ROSTER[0];
@@ -1358,7 +1390,7 @@ function renderProfile() {
   $('#profile').innerHTML = `<section class="card hero"><div class="id"><span class="av" aria-hidden="true">${esc(initials(a))}</span><div><h2>${esc(a.name)}</h2><p class="sub">${esc([a.age, gradeText(a), a.sport, a.position].filter(Boolean).join(', '))}</p></div><span style="margin-left:auto">${dot(statusFor(a))}</span></div>
     <dl class="facts">${fact('School', a.school)}${fact('Grade', gradeText(a))}${fact('School teams', a.schoolTeams.join(', '))}${fact('Club teams', a.clubTeams.join(', ') || (a.schoolTeams.length ? 'None listed' : ''))}${fact('Training group', groupsOf(a).join(' + '))}${fact('Coach', a.coach)}${fact('Member since', a.memberSince ? new Date(a.memberSince + 'T12:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '')}${fact('Phase', a.phase)}${fact('Next testing', a.nextTest ? `${nice(a.nextTest)}, ${inDays(a.nextTest)}` : '')}</dl>
     <div class="kpis">${kpi(sk === 'sprint40' ? 'Best 40' : 'Best 10', f(hs.best, 2), hs.best === null ? '' : 's', isN(a.goals[sk]) ? `Goal ${f(a.goals[sk], 2)}` : 'No goal set')}${kpi('Force plate jump', f(hv.best, 1), hv.best === null ? '' : 'in', isN(a.goals.vertical) ? `Goal ${f(a.goals.vertical, 1)}` : 'No goal set')}${kpi(sq && sq.lift === 'gobletsquat' ? 'Goblet squat' : 'Front squat', sq && sq.ratio ? f(sq.ratio, 2) : '–', sq && sq.ratio ? 'x BW' : '', `Standard ${CONFIG.squatStandard(a.age)}x`)}${kpi('Attendance', f(at.rate), at.rate === null ? '' : '%', at.total ? `${at.done} of ${at.total} ${at.label}` : 'No sessions yet')}</div>${privatePanel(a)}</section>
-    <div class="grid"><div class="col">${goalCardView(a)}${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${jumpCheckCard(a)}${recoveryCard(a)}${sizeCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
+    <div class="grid"><div class="col">${goalCardView(a)}${startCard(a)}${speedCard(a)}${sprintCard(a)}${jumpCard(a)}</div><div class="col">${strengthCard(a)}${attendanceCard(a)}${jumpCheckCard(a)}${recoveryCard(a)}${sizeCard(a)}</div></div>${benchmarksCard(a)}${progressCard(a)}`;
 }
 function renderAll() { renderShell(); renderRoster(); renderAttention(); renderProfile(); renderTeam(); }
 function pick(id, scroll) { ui.id = id; ui.private = false; if (!$('#team').hidden) setView(false); setHash(id); renderRoster(); renderProfile(); if (scroll) $('#profile').scrollIntoView({ block: 'start' }); }
@@ -1551,6 +1583,7 @@ function renderTeam() {
     <section class="card"><h2>Rankings</h2><div class="pickrow"${tests.length ? '' : ' hidden'}><select id="rkTest" aria-label="Test">${tests.map(k => `<option value="${k}"${k === team.test ? ' selected' : ''}>${TEST_TYPES[k].name}</option>`).join('')}</select><select id="rkBy" aria-label="Rank by"><option value="change"${team.by === 'change' ? ' selected' : ''}>Most improved</option><option value="best"${team.by === 'best' ? ' selected' : ''}>Best result</option></select></div>
       <ol class="rank">${rk.slice(0, 10).map((x, i) => `<li><span class="n">${i + 1}</span><button data-id="${esc(x.a.id)}">${esc(x.a.name)}</button><span class="v">${team.by === 'best' ? show(team.test, x.v) : '+' + f(x.pct, 1) + '%'}</span><p>${team.by === 'best' ? `Age ${x.a.age}, ${esc(x.a.sport)}` : `${show(team.test, x.base.v)} to ${show(team.test, x.v)} since ${nice(x.base.date)}`}</p>${team.by === 'best' && T.better === 'low' ? '' : `<div class="bar"><i style="width:${f((team.by === 'best' ? x.v : x.pct) / top * 100, 1)}%"></i></div>`}</li>`).join('') || '<li><span></span><span>No one has two results yet.</span></li>'}</ol>
       <p class="key">${team.by === 'best' ? 'Raw results. Ages and sexes are mixed unless you filter.' : 'Percent better than each athlete’s own first result, so a middle schooler can lead. Newer and younger athletes often improve fastest.'}</p></section></div>
+    ${retestCard(list)}
     <section class="card wide"><h2>Everyone</h2><p class="more">Tap a heading to sort. Tap a name to open the profile. Lifts are estimated maxes.</p><div class="tablewrap"><table class="big-table"><thead><tr>${cols.map(([k, l]) => `<th${team.sort === k ? ` aria-sort="${team.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}">${l}${team.sort === k ? (team.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(({ a }) => `<tr>${cols.map(([k]) => `<td>${cell(a, k)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
 }
 function setView(on) { $('#team').hidden = !on; $('#solo').hidden = on; $('#toggleTeam').setAttribute('aria-pressed', on); $('#toggleTeam').textContent = on ? 'Athlete view' : 'Team view'; renderTeam(); }
@@ -1580,16 +1613,16 @@ function closeTv() { clearInterval(tvTimer); if (document.fullscreenElement) doc
 
 /* ============================ parent report ============================ */
 function reportData(a) {
-  const wins = [], add = (big, text, why, rank) => wins.push({ big, text, why, rank }), n = esc(first(a)), at = attendance(a);
+  const wins = [], add = (big, text, why, rank, key) => wins.push({ big, text, why, rank, key }), n = esc(first(a)), at = attendance(a);
   const hv = hist(a, 'vertical'), up = gain('vertical', hv), h40 = hist(a, 'sprint40'), sk = gain('sprint40', h40) || (h40.best !== null && hist(a, 'sprint10').best === null) ? 'sprint40' : 'sprint10', hs = hist(a, sk), fast = gain(sk, hs), hb = hist(a, 'broad'), bu = gain('broad', hb);
-  if (up > 0) add(`+${f(up, 1)} in`, `${n}'s jump went from ${f(hv.base.v, 1)} to ${f(hv.best, 1)} inches since ${nice(hv.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1);
+  if (up > 0) add(`+${f(up, 1)} in`, `${n}'s jump went from ${f(hv.base.v, 1)} to ${f(hv.best, 1)} inches since ${nice(hv.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1, 'vertical');
   const hv2 = hist(a, 'standvert'), up2 = gain('standvert', hv2);
-  if (!(up > 0) && up2 > 0) add(`+${f(up2, 1)} in`, `${n}'s standing vertical went from ${f(hv2.base.v, 1)} to ${f(hv2.best, 1)} inches since ${nice(hv2.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1);
-  if (fast >= 0.01) add(`${f(fast, 2)} s faster`, `The ${sk === 'sprint40' ? '40-yard dash' : '10-yard sprint'} went from ${f(hs.base.v, 2)} to ${f(hs.best, 2)} seconds.`, sk === 'sprint40' ? 'This is the speed coaches time and remember.' : 'Most plays are won in the first few steps.', 2);
+  if (!(up > 0) && up2 > 0) add(`+${f(up2, 1)} in`, `${n}'s standing vertical went from ${f(hv2.base.v, 1)} to ${f(hv2.best, 1)} inches since ${nice(hv2.base.date)}.`, 'Jump height shows leg power, which carries over to sprinting and most sports.', 1, 'standvert');
+  if (fast >= 0.01) add(`${f(fast, 2)} s faster`, `The ${sk === 'sprint40' ? '40-yard dash' : '10-yard sprint'} went from ${f(hs.base.v, 2)} to ${f(hs.best, 2)} seconds.`, sk === 'sprint40' ? 'This is the speed coaches time and remember.' : 'Most plays are won in the first few steps.', 2, sk);
   const g1 = LIFT_KEYS().map(k => ({ k, h: hist(a, k) })).map(x => ({ ...x, up: gain(x.k, x.h) })).sort((x, y) => y.up / (y.h.base?.v || 1) - x.up / (x.h.base?.v || 1))[0];
-  if (g1 && g1.up >= 1) add(`+${f(g1.up)} lb`, `Estimated best on the ${TEST_TYPES[g1.k].name.toLowerCase()} is up from ${f(g1.h.base.v)} to ${f(g1.h.best)} pounds.`, 'Stronger legs and hips help an athlete start, stop and land with control.', 3);
+  if (g1 && g1.up >= 1) add(`+${f(g1.up)} lb`, `Estimated best on the ${TEST_TYPES[g1.k].name.toLowerCase()} is up from ${f(g1.h.base.v)} to ${f(g1.h.best)} pounds.`, 'Stronger legs and hips help an athlete start, stop and land with control.', 3, g1.k);
   if (at.rate >= 85) add(`${at.done} of ${at.total}`, `${n} made ${f(at.rate)}% of training days ${at.label}.`, 'Showing up is what makes the other numbers move.', 4);
-  if (bu >= 1) add(`+${f(bu)} in`, `Broad jump went from ${f(hb.base.v)} to ${f(hb.best)} inches.`, 'Jumping forward is the same push used to accelerate.', 5);
+  if (bu >= 1) add(`+${f(bu)} in`, `Broad jump went from ${f(hb.base.v)} to ${f(hb.best)} inches.`, 'Jumping forward is the same push used to accelerate.', 5, 'broad');
   if (at.streak >= 3) add(`${at.streak} in a row`, `${n} has not missed any of the last ${at.streak} sessions.`, 'Habits like this last longer than any one test.', 6);
   if (wins.length < 3 && at.done) add(plural(at.done, 'session'), `${n} put in ${plural(at.done, 'session')} ${at.label}.`, 'Every session builds the base.', 7);
   if (wins.length < 3 && hv.best !== null) add(`${f(hv.best, 1)} in`, `Current best jump is on record.`, 'It gives us a clear starting point to beat.', 8);
@@ -1606,6 +1639,10 @@ function reportData(a) {
   else focus = ['Setting a starting point', `We will test ${n} and set the first goals together.`];
   return { wins: wins.sort((x, y) => x.rank - y.rank).slice(0, 3), focus, at };
 }
+function startLine(a, wins) {                        // up to four gains the wins above did not already show, so the page still prints on one sheet
+  const rows = sinceStart(a).filter(x => x.up > 0 && x.k !== 'rsimod' && !wins.some(w => w.key === x.k)).sort((x, y) => y.up - x.up).slice(0, 4); if (!rows.length) return '';
+  return `<h3>Also up since ${esc(first(a))} started</h3><div class="startrow">${rows.map(x => `<div><b>${f(x.first.v, TEST_TYPES[x.k].dec)} to ${show(x.k, x.last.v)}</b><span>${startName(x.k)}</span></div>`).join('')}</div>`;
+}
 function goalLine(a) {
   const g = goalOf(a); if (!g) return '';
   const u = g.unit ? ' ' + g.unit : '';
@@ -1617,7 +1654,7 @@ function paper(a) {
     <h3>${d.wins.length === 3 ? 'Three wins' : 'Wins'}</h3><div class="wins">${d.wins.map(w => `<div class="win"><strong>${w.big}</strong><p>${w.text}</p><p>${w.why}</p></div>`).join('') || '<p>First tests are coming up. Wins will show here after that.</p>'}</div>
     <h3>One focus area: ${d.focus[0].toLowerCase()}</h3><div class="focus">${d.focus[1]}</div>
     <div class="rowx"><div><h3>Attendance</h3><p>${d.at.total ? `${d.at.done} of ${d.at.total} training days ${d.at.label}.${d.at.owed ? ` ${plural(d.at.owed, 'makeup session')} available.` : ' Nothing to make up.'}` : 'No sessions on record yet.'}</p></div><div><h3>Next testing date</h3><p>${a.nextTest && daysAgo(a.nextTest) <= 0 ? new Date(a.nextTest + 'T12:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + '. Good sleep and a normal breakfast is all the prep needed.' : 'To be scheduled. We will let you know.'}</p></div></div>
-    ${goalLine(a)}${a.parentNote ? `<h3>From the coach</h3><p>${esc(a.parentNote)}</p>` : ''}
+    ${startLine(a, d.wins)}${goalLine(a)}${a.parentNote ? `<h3>From the coach</h3><p>${esc(a.parentNote)}</p>` : ''}
     <p class="end">Questions? Ask Coach ${esc(a.coach || 'at the front desk')} any time. Lift numbers are estimates from sets of several reps, not max attempts.</p></article>`;
 }
 function openReport(all) {
