@@ -90,12 +90,14 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const name = `${person.preferredName ?? person.firstName} ${person.lastName}`;
   const age = ageFrom(person.dateOfBirth);
 
+  const canEdit = manage || (!!athlete && d.caps.includes("profile.write"));
   const tabs = [
     { key: "overview", href: `/people/${personId}`, label: "Overview" },
     ...(athlete ? [{ key: "attendance", href: `/people/${personId}?tab=attendance`, label: "Attendance" }] : []),
     { key: "family", href: `/people/${personId}?tab=family`, label: "Family & billing" },
     ...(athlete ? [{ key: "timeline", href: `/people/${personId}?tab=timeline`, label: "Timeline" }] : []),
     ...(staff ? [{ key: "notes", href: `/people/${personId}?tab=notes`, label: `Notes (${d.notes.length})` }] : []),
+    ...(canEdit ? [{ key: "edit", href: `/people/${personId}?tab=edit`, label: "Edit details" }] : []),
   ];
   const tab = tabs.some((t) => t.key === sp.tab) ? sp.tab! : "overview";
 
@@ -104,10 +106,16 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
     : [];
   // Same query and checks the overview tab always used (attendanceHistory enforces profile.read).
   const attendance = athlete ? await attendanceHistory(db, v, athlete.id) : null;
+  const now = new Date();
+  // Newest first, with bookings still to come at the front: split them so "recent" never lists next week.
+  const upcoming = (attendance?.history ?? []).filter((h) => h.startsAt > now && h.status === "booked").slice(-5).reverse();
+  const recent = (attendance?.history ?? []).filter((h) => h.startsAt <= now).slice(0, 5);
   const lastVisit = attendance?.history.find((h) => h.status === "attended")?.startsAt ?? null;
   // Membership summary only for staff who can already see every membership (/billing/memberships).
-  const memberships = athlete && can(v, "billing.view_all") ? (await listMemberships(db, v)).filter((r) => r.m.athleteId === athlete.id) : null;
+  const memberships = athlete && can(v, "billing.view_all") ? await listMemberships(db, v, { athleteId: athlete.id }) : null;
   const currentMembership = memberships ? (memberships.find((r) => LIVE_MEMBERSHIP.includes(r.m.status)) ?? memberships[0] ?? null) : null;
+
+  const liveMembership = currentMembership && LIVE_MEMBERSHIP.includes(currentMembership.m.status) ? currentMembership.m.id : null;
 
   const actions = (
     <>
@@ -131,13 +139,18 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
           Performance
         </ButtonLink>
       ) : null}
+      {liveMembership && can(v, "billing.manage") ? (
+        <ButtonLink href={`/billing/memberships/${liveMembership}`} variant="secondary" size="sm">
+          Hold, change or cancel
+        </ButtonLink>
+      ) : null}
       {athlete && can(v, "billing.view_all") ? (
         <ButtonLink href={`/people/${personId}/membership-status`} variant="secondary" size="sm">
           Membership status
         </ButtonLink>
       ) : null}
-      {manage ? (
-        <ButtonLink href={`/people/${personId}#edit-contact`} variant="secondary" size="sm">
+      {canEdit ? (
+        <ButtonLink href={`/people/${personId}?tab=edit`} variant="secondary" size="sm">
           Edit
         </ButtonLink>
       ) : null}
@@ -422,13 +435,129 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         <div className="min-w-0">
           <Tabs tabs={tabs} current={tab} />
 
+      {tab === "edit" ? (
+        <div className="space-y-4">
+          {manage ? (
+            <Card id="edit-contact">
+              <CardHeader title="Contact details" kicker="Edit" />
+              <CardBody>
+                <ActionForm action={updatePersonAction} className="grid gap-3 sm:grid-cols-2">
+                  <input type="hidden" name="personId" value={personId} />
+                  <Field label="First name" htmlFor="p-first">
+                    <Input id="p-first" name="firstName" defaultValue={person.firstName} required />
+                  </Field>
+                  <Field label="Last name" htmlFor="p-last">
+                    <Input id="p-last" name="lastName" defaultValue={person.lastName} required />
+                  </Field>
+                  <Field label="Preferred name" htmlFor="p-pref">
+                    <Input id="p-pref" name="preferredName" defaultValue={person.preferredName ?? ""} />
+                  </Field>
+                  <Field label="Date of birth" htmlFor="p-dob">
+                    <Input id="p-dob" name="dateOfBirth" type="date" defaultValue={person.dateOfBirth ?? ""} />
+                  </Field>
+                  <Field label="Email" htmlFor="p-email">
+                    <Input id="p-email" name="email" type="email" defaultValue={person.email ?? ""} />
+                  </Field>
+                  <Field label="Phone" htmlFor="p-phone">
+                    <Input id="p-phone" name="phone" type="tel" defaultValue={person.phone ?? ""} />
+                  </Field>
+                  <div className="sm:col-span-2">
+                    <SubmitButton size="sm">Save contact</SubmitButton>
+                  </div>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {athlete && d.caps.includes("profile.write") ? (
+            <Card>
+              <CardHeader title="Athlete profile" kicker="Training identity" />
+              <CardBody>
+                <ActionForm action={updateAthleteAction} className="grid gap-3 sm:grid-cols-3">
+                  <input type="hidden" name="athleteId" value={athlete.id} />
+                  <input type="hidden" name="personId" value={personId} />
+                  <Field label="Sport" htmlFor="a-sport">
+                    <Input id="a-sport" name="sport" defaultValue={athlete.sport ?? ""} />
+                  </Field>
+                  <Field label="Position" htmlFor="a-pos">
+                    <Input id="a-pos" name="position" defaultValue={athlete.position ?? ""} />
+                  </Field>
+                  <Field label="Level / rank" htmlFor="a-level">
+                    <Input id="a-level" name="level" defaultValue={athlete.level ?? ""} />
+                  </Field>
+                  <Field label="School" htmlFor="a-school">
+                    <Input id="a-school" name="school" defaultValue={athlete.school ?? ""} />
+                  </Field>
+                  <Field label="Grad year" htmlFor="a-grad">
+                    <Input id="a-grad" name="gradYear" inputMode="numeric" defaultValue={athlete.gradYear ?? ""} />
+                  </Field>
+                  <Field label="Status" htmlFor="a-active">
+                    <Select id="a-active" name="active" defaultValue={String(athlete.active)}>
+                      <option value="true">Active</option>
+                      <option value="false">Inactive</option>
+                    </Select>
+                  </Field>
+                  <Field label="Inactive reason" htmlFor="a-reason" className="sm:col-span-2">
+                    <Input id="a-reason" name="inactiveReason" defaultValue={athlete.inactiveReason ?? ""} />
+                  </Field>
+                  <div className="self-end">
+                    <SubmitButton size="sm">Save profile</SubmitButton>
+                  </div>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          {athlete && staff ? <AlumniProfileCard v={v} athleteId={athlete.id} firstName={person.preferredName ?? person.firstName} /> : null}
+        </div>
+      ) : null}
+
       {tab === "overview" ? (
         <div className="space-y-4">
+          {upcoming.length || recent.length ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+          {upcoming.length ? (
+            <Card>
+              <CardHeader title="Coming up" action={<Link href={`/people/${personId}?tab=attendance`} className="text-xs font-semibold text-brand hover:underline">View all<span className="sr-only"> attendance</span> ›</Link>} />
+              <ul className="divide-y divide-edge text-sm">
+                {upcoming.map((h) => (
+                  <li key={h.bookingId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                    <span className="min-w-0">
+                      <span className="font-medium">{h.title}</span>
+                      <span className="block text-xs text-ink-3">
+                        {fmt(h.startsAt, "EEE MMM d · h:mm a")}
+                        {h.coachName ? ` · ${h.coachName}` : ""}
+                      </span>
+                    </span>
+                    <StatusBadge status={h.status} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+          {recent.length ? (
+            <Card>
+              <CardHeader title="Recent visits" action={<Link href={`/people/${personId}?tab=attendance`} className="text-xs font-semibold text-brand hover:underline">View all<span className="sr-only"> attendance</span> ›</Link>} />
+              <ul className="divide-y divide-edge text-sm">
+                {recent.map((h) => (
+                  <li key={h.bookingId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                    <span className="min-w-0">
+                      <span className="font-medium">{h.title}</span>
+                      <span className="block text-xs text-ink-3">
+                        {fmt(h.startsAt, "EEE MMM d · h:mm a")}
+                        {h.coachName ? ` · ${h.coachName}` : ""}
+                      </span>
+                    </span>
+                    <StatusBadge status={h.status} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+            </div>
+          ) : null}
           {athlete ? <OpportunitiesCard viewer={v} athleteId={athlete.id} /> : null}
           {athlete && staff ? <JourneyPanel v={v} athleteId={athlete.id} /> : null}
           {athlete && staff ? <CommunityProfileCard v={v} athleteId={athlete.id} /> : null}
           {athlete && staff ? <WinsProfileCard v={v} athleteId={athlete.id} /> : null}
-          {athlete && staff ? <AlumniProfileCard v={v} athleteId={athlete.id} firstName={person.preferredName ?? person.firstName} /> : null}
           {staff ? (
             <Card>
               <CardHeader title="Follow-ups" kicker={`${d.tasks.length} open task${d.tasks.length === 1 ? "" : "s"}`} />
@@ -491,100 +620,12 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
             </Card>
           ) : null}
 
-          {manage ? (
-            <Card id="edit-contact">
-              <CardHeader title="Contact details" kicker="Edit" />
-              <CardBody>
-                <ActionForm action={updatePersonAction} className="grid gap-3 sm:grid-cols-2">
-                  <input type="hidden" name="personId" value={personId} />
-                  <Field label="First name" htmlFor="p-first">
-                    <Input id="p-first" name="firstName" defaultValue={person.firstName} required />
-                  </Field>
-                  <Field label="Last name" htmlFor="p-last">
-                    <Input id="p-last" name="lastName" defaultValue={person.lastName} required />
-                  </Field>
-                  <Field label="Preferred name" htmlFor="p-pref">
-                    <Input id="p-pref" name="preferredName" defaultValue={person.preferredName ?? ""} />
-                  </Field>
-                  <Field label="Date of birth" htmlFor="p-dob">
-                    <Input id="p-dob" name="dateOfBirth" type="date" defaultValue={person.dateOfBirth ?? ""} />
-                  </Field>
-                  <Field label="Email" htmlFor="p-email">
-                    <Input id="p-email" name="email" type="email" defaultValue={person.email ?? ""} />
-                  </Field>
-                  <Field label="Phone" htmlFor="p-phone">
-                    <Input id="p-phone" name="phone" type="tel" defaultValue={person.phone ?? ""} />
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <SubmitButton size="sm">Save contact</SubmitButton>
-                  </div>
-                </ActionForm>
-              </CardBody>
-            </Card>
-          ) : null}
 
-          {athlete && d.caps.includes("profile.write") ? (
-            <Card>
-              <CardHeader title="Athlete profile" kicker="Training identity" />
-              <CardBody>
-                <ActionForm action={updateAthleteAction} className="grid gap-3 sm:grid-cols-3">
-                  <input type="hidden" name="athleteId" value={athlete.id} />
-                  <input type="hidden" name="personId" value={personId} />
-                  <Field label="Sport" htmlFor="a-sport">
-                    <Input id="a-sport" name="sport" defaultValue={athlete.sport ?? ""} />
-                  </Field>
-                  <Field label="Position" htmlFor="a-pos">
-                    <Input id="a-pos" name="position" defaultValue={athlete.position ?? ""} />
-                  </Field>
-                  <Field label="Level / rank" htmlFor="a-level">
-                    <Input id="a-level" name="level" defaultValue={athlete.level ?? ""} />
-                  </Field>
-                  <Field label="School" htmlFor="a-school">
-                    <Input id="a-school" name="school" defaultValue={athlete.school ?? ""} />
-                  </Field>
-                  <Field label="Grad year" htmlFor="a-grad">
-                    <Input id="a-grad" name="gradYear" inputMode="numeric" defaultValue={athlete.gradYear ?? ""} />
-                  </Field>
-                  <Field label="Status" htmlFor="a-active">
-                    <Select id="a-active" name="active" defaultValue={String(athlete.active)}>
-                      <option value="true">Active</option>
-                      <option value="false">Inactive</option>
-                    </Select>
-                  </Field>
-                  <Field label="Inactive reason" htmlFor="a-reason" className="sm:col-span-2">
-                    <Input id="a-reason" name="inactiveReason" defaultValue={athlete.inactiveReason ?? ""} />
-                  </Field>
-                  <div className="self-end">
-                    <SubmitButton size="sm">Save profile</SubmitButton>
-                  </div>
-                </ActionForm>
-              </CardBody>
-            </Card>
-          ) : null}
 
           <CustomFieldsCard personId={personId} items={await customFieldsForView(db, v, personId)} editable={manage} settingsLink={can(v, "settings.manage")} />
 
           {can(v, "crm.manage") ? <CommunicationCard v={v} personId={personId} /> : null}
 
-          {attendance && attendance.history.length ? (
-            <Card>
-              <CardHeader title="Recent visits" action={<Link href={`/people/${personId}?tab=attendance`} className="text-xs font-semibold text-brand hover:underline">View all<span className="sr-only"> attendance</span> ›</Link>} />
-              <ul className="divide-y divide-edge text-sm">
-                {attendance.history.slice(0, 5).map((h) => (
-                  <li key={h.bookingId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-                    <span className="min-w-0">
-                      <span className="font-medium">{h.title}</span>
-                      <span className="block text-xs text-ink-3">
-                        {fmt(h.startsAt, "EEE MMM d · h:mm a")}
-                        {h.coachName ? ` · ${h.coachName}` : ""}
-                      </span>
-                    </span>
-                    <StatusBadge status={h.status} />
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : null}
         </div>
       ) : null}
 

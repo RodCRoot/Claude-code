@@ -3,7 +3,7 @@ import { ZP_VOCAB } from "@/lib/zenplanner/vocab";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Badge, Callout, Card, CardBody, CardHeader, Field, Input, PageHeader, Select, StatusBadge, Table, Td, Th } from "@/components/ui";
+import { Badge, buttonClass, Callout, Card, CardBody, CardHeader, Field, Input, PageHeader, Select, StatusBadge, Table, Td, Th } from "@/components/ui";
 import { can } from "@/lib/authz/policy";
 import { isBillingStaff } from "@/lib/billing/access";
 import { REQUEST_CHANNELS } from "@/db/schema";
@@ -48,7 +48,15 @@ function ChannelSelect({ id }: { id: string }) {
   );
 }
 
-export default async function MembershipPage({ params }: { params: Promise<{ id: string }> }) {
+const CHANGES = [
+  { key: "hold", label: "Put on hold" },
+  { key: "plan", label: "Change plan" },
+  { key: "season", label: "Switch to In Season" },
+  { key: "cancel", label: "Cancel membership" },
+] as const;
+
+export default async function MembershipPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ do?: string }> }) {
+  const want = (await searchParams).do;
   const v = await requireBillingViewer();
   const { id } = await params;
   const d = await membershipDetail(db, v, id).catch(() => null);
@@ -65,6 +73,8 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
   const net = await periodPrice(db, d.m, d.version);
   const commitment = commitmentStatus(d.m, d.version, today, net.net);
   const cancelPreview = staff && live && !ext ? await cancellationPreview(db, v.orgId, d.m.id, today) : null;
+  const canAct = manage && !ext && !providerBilled && live;
+  const act = canAct ? CHANGES.find((x) => x.key === want)?.key : undefined;
   const inSeasonPlans = plans.filter((p) => /in.?season/i.test(p.name));
   const suggestedRestart = addMonthsYmd(today, policy.defaultHoldMonths);
   // Autopay + agreement (families who can pay the account, and billing staff).
@@ -110,74 +120,126 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
           ) : null}
         </Callout>
       ) : null}
-      {live && (autopayCapable || agreement || manage) ? (
-        <div className="mb-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
-          {autopayCapable ? (
-            <Card>
-              <CardHeader title="Autopay" action={d.m.autopay && autopayMethod ? <Badge variant="green">On</Badge> : d.m.autopay ? <Badge variant="red">On, no working method</Badge> : <Badge>Off</Badge>} />
-              <CardBody className="space-y-3 text-sm">
-                <p className="text-ink-2">
-                  {ext
-                    ? "Still billed in the previous system. This choice takes effect only after the membership is moved over."
-                    : d.m.autopay && autopayMethod
-                      ? `Each bill is charged to ${autopayMethod.label} on its due date. A bank payment shows as pending for a few business days and counts as paid only once the bank confirms it.`
-                      : d.m.autopay
-                        ? "Autopay is on, but there is no active saved payment method, so nothing will be charged automatically."
-                        : "Each bill is paid with Pay Now, or at the front desk."}
-                </p>
-                <UnpaidAutopayBills bills={unpaidAutopay} staff={staff} />
-                {manage || canPayHere ? (
-                  methods.length || d.m.autopay ? (
-                    <ActionForm action={setAutopayAction} className="flex flex-wrap items-end gap-2">
-                      <input type="hidden" name="membershipId" value={d.m.id} />
-                      {d.m.autopay ? (
-                        <SubmitButton size="sm" variant="secondary" name="autopay" value="off">Turn autopay off</SubmitButton>
-                      ) : (
-                        <>
-                          <Field label="Pay with" htmlFor="autopayMethod">
-                            <Select id="autopayMethod" name="methodId" defaultValue={methods.find((x) => x.isDefault)?.id ?? methods[0]?.id}>
-                              {methods.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                            </Select>
-                          </Field>
-                          <SubmitButton size="sm" name="autopay" value="on">Turn autopay on</SubmitButton>
-                        </>
-                      )}
-                    </ActionForm>
-                  ) : (
-                    <p className="text-ink-3">No card or bank account is saved for this account yet.</p>
-                  )
-                ) : null}
-                {staff && d.m.payerAccountId ? (
-                  <p><Link href={`/billing/payment-methods?payer=${d.m.payerAccountId}`} className="underline">Payment methods on file and a link to hand over</Link></p>
-                ) : canPayHere ? (
-                  <p><Link href="/billing/payment-methods" className="underline">Manage payment methods</Link></p>
-                ) : null}
-              </CardBody>
-            </Card>
-          ) : null}
+      {canAct ? (
+        <section aria-labelledby="change-h" className="mb-6 space-y-4">
+          <h2 id="change-h" className="sr-only">Change this membership</h2>
+          <nav aria-label="Change this membership" className="flex flex-wrap gap-2">
+            {CHANGES.filter((x) => x.key !== "season" || d.m.kind === "regular").map((x) => (
+              <Link
+                key={x.key}
+                href={act === x.key ? `/billing/memberships/${d.m.id}` : `/billing/memberships/${d.m.id}?do=${x.key}`}
+                scroll={false}
+                aria-current={act === x.key ? "true" : undefined}
+                className={buttonClass(act === x.key ? "primary" : "secondary", "md", "min-h-11")}
+              >
+                {x.label}
+              </Link>
+            ))}
+          </nav>
+          {act === "hold" ? (
           <Card>
-            <CardHeader title="Membership agreement" action={d.m.agreementState === "signed" ? <Badge variant="green">Signed</Badge> : d.m.agreementState === "awaiting" ? <Badge variant="yellow">Awaiting signature</Badge> : <Badge>Not required</Badge>} />
-            <CardBody className="space-y-3 text-sm">
-              {agreement ? (
-                <p className="text-ink-2">
-                  {AGREEMENT_REASON_LABEL[agreement.reason] ?? agreement.reason} · issued {fmtDate(agreement.createdAt)}
-                  {agreement.signedAt ? ` · signed ${fmtDate(agreement.signedAt)}` : ""}.{" "}
-                  <Link href={`/documents/requests/${agreement.formRequestId}`} className="underline">{agreement.signedAt ? "View the signed agreement" : "Review and sign"}</Link>
-                </p>
-              ) : (
-                <p className="text-ink-2">No membership agreement has been issued for this membership.</p>
-              )}
-              {d.m.agreementState === "awaiting" ? <p className="text-ink-2">Until it is signed, reservations may be blocked (gym setting). The signed copy keeps the exact terms shown when it was issued.</p> : null}
-              {manage ? (
-                <ActionForm action={requireAgreementAction}>
-                  <input type="hidden" name="membershipId" value={d.m.id} />
-                  <SubmitButton size="sm" variant="secondary">{agreement ? "Re-issue from current terms" : "Require a membership agreement"}</SubmitButton>
-                </ActionForm>
-              ) : null}
+            <CardHeader title="Add hold" />
+            <CardBody>
+              <ActionForm action={addHoldAction} className="space-y-3" resetOnSuccess>
+                <input type="hidden" name="membershipId" value={d.m.id} />
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Request sent on" htmlFor="hq" required hint="The hold can be backdated to this date"><Input id="hq" name="requestedOn" type="date" required defaultValue={today} /></Field>
+                  <Field label="Sent by" htmlFor="hc" required><ChannelSelect id="hc" /></Field>
+                  <Field label="Hold starts" htmlFor="hs" required><Input id="hs" name="startDate" type="date" required defaultValue={today} /></Field>
+                  <Field label="Firm restart date" htmlFor="hrd" required hint={`Default ${policy.defaultHoldMonths} months`}><Input id="hrd" name="restartDate" type="date" required defaultValue={suggestedRestart} /></Field>
+                </div>
+                <Field label="Reason" htmlFor="hr" required hint="Suggestions are Zen Planner's hold reasons; any text is accepted.">
+                  <Input id="hr" name="reason" required list="zp-hold-reasons" />
+                  <datalist id="zp-hold-reasons">
+                    {ZP_VOCAB.holdReason.values.map((r) => (
+                      <option key={r} value={r} />
+                    ))}
+                  </datalist>
+                </Field>
+                <details className="text-sm">
+                  <summary className="cursor-pointer">Cap override and punch card options</summary>
+                  <div className="mt-2 space-y-2">
+                    <Field label="Hold cap override reason" htmlFor="hor" hint={`Only if this goes past ${policy.holdMaxMonthsPerMembershipYear} months in the membership year`}><Input id="hor" name="overrideReason" /></Field>
+                    <Field label="Unused paid sessions (if the period was already paid)" htmlFor="hus" hint="Leave empty to count from bookings and the weekly limit"><Input id="hus" name="unusedSessions" type="number" min={0} /></Field>
+                    <Field label="Reason for that count" htmlFor="husr"><Input id="husr" name="unusedSessionsReason" /></Field>
+                    <Field label="Grant a punch card anyway (staff decision, reason)" htmlFor="hgm" hint={`Automatic only for ${policy.holdCreditEligibleCommitmentMonths}-month commitments that are active`}><Input id="hgm" name="grantMakeupReason" /></Field>
+                  </div>
+                </details>
+                <SubmitButton>Save hold</SubmitButton>
+              </ActionForm>
             </CardBody>
           </Card>
-        </div>
+          ) : null}
+          {act === "plan" ? (
+          <Card>
+            <CardHeader title="Upgrade / downgrade" />
+            <CardBody>
+              <ActionForm action={changePlanAction} className="space-y-3">
+                <input type="hidden" name="membershipId" value={d.m.id} />
+                <Field label="New plan version" htmlFor="tv" required>
+                  <Select id="tv" name="toVersionId" required>
+                    {plans.filter((p) => p.versionId !== d.m.productVersionId).map((p) => <option key={p.versionId} value={p.versionId}>{p.name} v{p.version} — {formatMoney(p.priceMinor)}/{p.interval}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Effective" htmlFor="eo" required hint="Today = immediately; future = applied at the first renewal on/after this date"><Input id="eo" name="effectiveOn" type="date" required defaultValue={today} /></Field>
+                <Field label="Note" htmlFor="pn"><Input id="pn" name="note" /></Field>
+                <SubmitButton>Change plan</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          ) : null}
+          {act === "season" ? (
+        <Card>
+          <CardHeader title="Switch to In Season" kicker={d.version.commitmentMonths >= 12 ? `Cap: ${policy.inSeasonMaxMonthsPer365Days} months per rolling 365 days` : undefined} />
+          <CardBody>
+            {plans.length === 0 ? <p className="text-sm text-ink-3">Create an In Season membership product first.</p> : (
+              <ActionForm action={startInSeasonAction} className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0" resetOnSuccess>
+                <input type="hidden" name="membershipId" value={d.m.id} />
+                <Field label="In Season plan" htmlFor="isv" required>
+                  <Select id="isv" name="inSeasonVersionId" required>
+                    {(inSeasonPlans.length ? inSeasonPlans : plans).map((p) => <option key={p.versionId} value={p.versionId}>{p.name} v{p.version} — {formatMoney(p.priceMinor)}/{p.interval}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Starts" htmlFor="iss" required><Input id="iss" name="startDate" type="date" required defaultValue={today} /></Field>
+                <Field label="Ends (last day)" htmlFor="ise" required><Input id="ise" name="endDate" type="date" required /></Field>
+                <Field label="Request sent on" htmlFor="isq"><Input id="isq" name="requestedOn" type="date" defaultValue={today} /></Field>
+                <Field label="Sent by" htmlFor="isc"><ChannelSelect id="isc" /></Field>
+                <Field label="Sport / reason" htmlFor="isr" required><Input id="isr" name="reason" required /></Field>
+                <Field label="Cap override reason" htmlFor="iso" hint="Only when over the in-season cap"><Input id="iso" name="overrideReason" /></Field>
+                <div className="self-end sm:col-span-2">
+                  <SubmitButton confirm="Pause the regular membership and add the In Season membership for these dates?">Start In Season term</SubmitButton>
+                </div>
+                <p className="text-xs text-ink-3 sm:col-span-3">The regular membership is paused (not cancelled) for these dates and resumes the day after the end date; its commitment carries over. The In Season membership ends on its end date and never auto-renews.</p>
+              </ActionForm>
+            )}
+          </CardBody>
+        </Card>
+          ) : null}
+          {act === "cancel" ? (
+          <Card>
+            <CardHeader title="Cancel" />
+            <CardBody>
+              <p className="mb-2 text-sm">Earliest end under the terms if requested today: <strong>{fmtDate(earliestCancelDate(d.m, { ...d.version, cancellationNoticeDays: effectiveNoticeDays(d.version.cancellationNoticeDays, policy) }, today))}</strong></p>
+              <ActionForm action={cancelMembershipAction} className="space-y-3">
+                <input type="hidden" name="membershipId" value={d.m.id} />
+                <Field label="Request sent on" htmlFor="cr"><Input id="cr" name="requestedOn" type="date" defaultValue={today} /></Field>
+                <Field label="Sent by" htmlFor="cch"><ChannelSelect id="cch" /></Field>
+                <Field label="Reason" htmlFor="cre" required><Input id="cre" name="reason" required /></Field>
+                <details className="text-sm">
+                  <summary className="cursor-pointer">Override terms (requires reason)</summary>
+                  <div className="mt-2 space-y-2">
+                    <Field label="End date" htmlFor="oc"><Input id="oc" name="overrideCancelAt" type="date" /></Field>
+                    <Field label="Override reason" htmlFor="or"><Input id="or" name="overrideReason" /></Field>
+                  </div>
+                </details>
+                <SubmitButton variant="danger" confirm="Schedule cancellation?">Schedule cancellation</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          ) : null}
+        </section>
       ) : null}
+
       <div className="grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <Card>
           <CardHeader title="Plan & terms" />
@@ -245,7 +307,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
         </Card>
       </div>
 
-      {commitment || cancelPreview ? (
+      {commitment || (cancelPreview && (!canAct || act === "cancel")) ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
           {commitment ? (
             <Card>
@@ -261,7 +323,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
               </CardBody>
             </Card>
           ) : null}
-          {cancelPreview ? (
+          {cancelPreview && (!canAct || act === "cancel") ? (
             <Card>
               <CardHeader title="If the family cancels today" />
               <CardBody>
@@ -278,7 +340,6 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
         </div>
       ) : null}
 
-      {method && !ext && live ? <BillingMethodCard view={method} /> : null}
 
       {manage && providerBilled && live ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
@@ -306,105 +367,75 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
         </div>
       ) : null}
 
-      {manage && !ext && !providerBilled && live ? (
-        <div className="mt-6 grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
+
+
+      {live && (autopayCapable || agreement || manage) ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+          {autopayCapable ? (
+            <Card>
+              <CardHeader title="Autopay" action={d.m.autopay && autopayMethod ? <Badge variant="green">On</Badge> : d.m.autopay ? <Badge variant="red">On, no working method</Badge> : <Badge>Off</Badge>} />
+              <CardBody className="space-y-3 text-sm">
+                <p className="text-ink-2">
+                  {ext
+                    ? "Still billed in the previous system. This choice takes effect only after the membership is moved over."
+                    : d.m.autopay && autopayMethod
+                      ? `Each bill is charged to ${autopayMethod.label} on its due date. A bank payment shows as pending for a few business days and counts as paid only once the bank confirms it.`
+                      : d.m.autopay
+                        ? "Autopay is on, but there is no active saved payment method, so nothing will be charged automatically."
+                        : "Each bill is paid with Pay Now, or at the front desk."}
+                </p>
+                <UnpaidAutopayBills bills={unpaidAutopay} staff={staff} />
+                {manage || canPayHere ? (
+                  methods.length || d.m.autopay ? (
+                    <ActionForm action={setAutopayAction} className="flex flex-wrap items-end gap-2">
+                      <input type="hidden" name="membershipId" value={d.m.id} />
+                      {d.m.autopay ? (
+                        <SubmitButton size="sm" variant="secondary" name="autopay" value="off">Turn autopay off</SubmitButton>
+                      ) : (
+                        <>
+                          <Field label="Pay with" htmlFor="autopayMethod">
+                            <Select id="autopayMethod" name="methodId" defaultValue={methods.find((x) => x.isDefault)?.id ?? methods[0]?.id}>
+                              {methods.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                            </Select>
+                          </Field>
+                          <SubmitButton size="sm" name="autopay" value="on">Turn autopay on</SubmitButton>
+                        </>
+                      )}
+                    </ActionForm>
+                  ) : (
+                    <p className="text-ink-3">No card or bank account is saved for this account yet.</p>
+                  )
+                ) : null}
+                {staff && d.m.payerAccountId ? (
+                  <p><Link href={`/billing/payment-methods?payer=${d.m.payerAccountId}`} className="underline">Payment methods on file and a link to hand over</Link></p>
+                ) : canPayHere ? (
+                  <p><Link href="/billing/payment-methods" className="underline">Manage payment methods</Link></p>
+                ) : null}
+              </CardBody>
+            </Card>
+          ) : null}
           <Card>
-            <CardHeader title="Add hold" />
-            <CardBody>
-              <ActionForm action={addHoldAction} className="space-y-3" resetOnSuccess>
-                <input type="hidden" name="membershipId" value={d.m.id} />
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Request sent on" htmlFor="hq" required hint="The hold can be backdated to this date"><Input id="hq" name="requestedOn" type="date" required defaultValue={today} /></Field>
-                  <Field label="Sent by" htmlFor="hc" required><ChannelSelect id="hc" /></Field>
-                  <Field label="Hold starts" htmlFor="hs" required><Input id="hs" name="startDate" type="date" required defaultValue={today} /></Field>
-                  <Field label="Firm restart date" htmlFor="hrd" required hint={`Default ${policy.defaultHoldMonths} months`}><Input id="hrd" name="restartDate" type="date" required defaultValue={suggestedRestart} /></Field>
-                </div>
-                <Field label="Reason" htmlFor="hr" required hint="Suggestions are Zen Planner's hold reasons; any text is accepted.">
-                  <Input id="hr" name="reason" required list="zp-hold-reasons" />
-                  <datalist id="zp-hold-reasons">
-                    {ZP_VOCAB.holdReason.values.map((r) => (
-                      <option key={r} value={r} />
-                    ))}
-                  </datalist>
-                </Field>
-                <details className="text-sm">
-                  <summary className="cursor-pointer">Cap override and punch card options</summary>
-                  <div className="mt-2 space-y-2">
-                    <Field label="Hold cap override reason" htmlFor="hor" hint={`Only if this goes past ${policy.holdMaxMonthsPerMembershipYear} months in the membership year`}><Input id="hor" name="overrideReason" /></Field>
-                    <Field label="Unused paid sessions (if the period was already paid)" htmlFor="hus" hint="Leave empty to count from bookings and the weekly limit"><Input id="hus" name="unusedSessions" type="number" min={0} /></Field>
-                    <Field label="Reason for that count" htmlFor="husr"><Input id="husr" name="unusedSessionsReason" /></Field>
-                    <Field label="Grant a punch card anyway (staff decision, reason)" htmlFor="hgm" hint={`Automatic only for ${policy.holdCreditEligibleCommitmentMonths}-month commitments that are active`}><Input id="hgm" name="grantMakeupReason" /></Field>
-                  </div>
-                </details>
-                <SubmitButton>Save hold</SubmitButton>
-              </ActionForm>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Upgrade / downgrade" />
-            <CardBody>
-              <ActionForm action={changePlanAction} className="space-y-3">
-                <input type="hidden" name="membershipId" value={d.m.id} />
-                <Field label="New plan version" htmlFor="tv" required>
-                  <Select id="tv" name="toVersionId" required>
-                    {plans.filter((p) => p.versionId !== d.m.productVersionId).map((p) => <option key={p.versionId} value={p.versionId}>{p.name} v{p.version} — {formatMoney(p.priceMinor)}/{p.interval}</option>)}
-                  </Select>
-                </Field>
-                <Field label="Effective" htmlFor="eo" required hint="Today = immediately; future = applied at the first renewal on/after this date"><Input id="eo" name="effectiveOn" type="date" required defaultValue={today} /></Field>
-                <Field label="Note" htmlFor="pn"><Input id="pn" name="note" /></Field>
-                <SubmitButton>Change plan</SubmitButton>
-              </ActionForm>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader title="Cancel" />
-            <CardBody>
-              <p className="mb-2 text-sm">Earliest end under the terms if requested today: <strong>{fmtDate(earliestCancelDate(d.m, { ...d.version, cancellationNoticeDays: effectiveNoticeDays(d.version.cancellationNoticeDays, policy) }, today))}</strong></p>
-              <ActionForm action={cancelMembershipAction} className="space-y-3">
-                <input type="hidden" name="membershipId" value={d.m.id} />
-                <Field label="Request sent on" htmlFor="cr"><Input id="cr" name="requestedOn" type="date" defaultValue={today} /></Field>
-                <Field label="Sent by" htmlFor="cch"><ChannelSelect id="cch" /></Field>
-                <Field label="Reason" htmlFor="cre" required><Input id="cre" name="reason" required /></Field>
-                <details className="text-sm">
-                  <summary className="cursor-pointer">Override terms (requires reason)</summary>
-                  <div className="mt-2 space-y-2">
-                    <Field label="End date" htmlFor="oc"><Input id="oc" name="overrideCancelAt" type="date" /></Field>
-                    <Field label="Override reason" htmlFor="or"><Input id="or" name="overrideReason" /></Field>
-                  </div>
-                </details>
-                <SubmitButton variant="danger" confirm="Schedule cancellation?">Schedule cancellation</SubmitButton>
-              </ActionForm>
+            <CardHeader title="Membership agreement" action={d.m.agreementState === "signed" ? <Badge variant="green">Signed</Badge> : d.m.agreementState === "awaiting" ? <Badge variant="yellow">Awaiting signature</Badge> : <Badge>Not required</Badge>} />
+            <CardBody className="space-y-3 text-sm">
+              {agreement ? (
+                <p className="text-ink-2">
+                  {AGREEMENT_REASON_LABEL[agreement.reason] ?? agreement.reason} · issued {fmtDate(agreement.createdAt)}
+                  {agreement.signedAt ? ` · signed ${fmtDate(agreement.signedAt)}` : ""}.{" "}
+                  <Link href={`/documents/requests/${agreement.formRequestId}`} className="underline">{agreement.signedAt ? "View the signed agreement" : "Review and sign"}</Link>
+                </p>
+              ) : (
+                <p className="text-ink-2">No membership agreement has been issued for this membership.</p>
+              )}
+              {d.m.agreementState === "awaiting" ? <p className="text-ink-2">Until it is signed, reservations may be blocked (gym setting). The signed copy keeps the exact terms shown when it was issued.</p> : null}
+              {manage ? (
+                <ActionForm action={requireAgreementAction}>
+                  <input type="hidden" name="membershipId" value={d.m.id} />
+                  <SubmitButton size="sm" variant="secondary">{agreement ? "Re-issue from current terms" : "Require a membership agreement"}</SubmitButton>
+                </ActionForm>
+              ) : null}
             </CardBody>
           </Card>
         </div>
-      ) : null}
-
-      {manage && !ext && !providerBilled && live && d.m.kind === "regular" ? (
-        <Card className="mt-6">
-          <CardHeader title="Switch to In Season" kicker={d.version.commitmentMonths >= 12 ? `Cap: ${policy.inSeasonMaxMonthsPer365Days} months per rolling 365 days` : undefined} />
-          <CardBody>
-            {plans.length === 0 ? <p className="text-sm text-ink-3">Create an In Season membership product first.</p> : (
-              <ActionForm action={startInSeasonAction} className="grid gap-3 sm:grid-cols-3 [&>*]:min-w-0" resetOnSuccess>
-                <input type="hidden" name="membershipId" value={d.m.id} />
-                <Field label="In Season plan" htmlFor="isv" required>
-                  <Select id="isv" name="inSeasonVersionId" required>
-                    {(inSeasonPlans.length ? inSeasonPlans : plans).map((p) => <option key={p.versionId} value={p.versionId}>{p.name} v{p.version} — {formatMoney(p.priceMinor)}/{p.interval}</option>)}
-                  </Select>
-                </Field>
-                <Field label="Starts" htmlFor="iss" required><Input id="iss" name="startDate" type="date" required defaultValue={today} /></Field>
-                <Field label="Ends (last day)" htmlFor="ise" required><Input id="ise" name="endDate" type="date" required /></Field>
-                <Field label="Request sent on" htmlFor="isq"><Input id="isq" name="requestedOn" type="date" defaultValue={today} /></Field>
-                <Field label="Sent by" htmlFor="isc"><ChannelSelect id="isc" /></Field>
-                <Field label="Sport / reason" htmlFor="isr" required><Input id="isr" name="reason" required /></Field>
-                <Field label="Cap override reason" htmlFor="iso" hint="Only when over the in-season cap"><Input id="iso" name="overrideReason" /></Field>
-                <div className="self-end sm:col-span-2">
-                  <SubmitButton confirm="Pause the regular membership and add the In Season membership for these dates?">Start In Season term</SubmitButton>
-                </div>
-                <p className="text-xs text-ink-3 sm:col-span-3">The regular membership is paused (not cancelled) for these dates and resumes the day after the end date; its commitment carries over. The In Season membership ends on its end date and never auto-renews.</p>
-              </ActionForm>
-            )}
-          </CardBody>
-        </Card>
       ) : null}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
@@ -472,6 +503,7 @@ export default async function MembershipPage({ params }: { params: Promise<{ id:
           </CardBody>
         </Card>
       </div>
+      {method && !ext && live ? <BillingMethodCard view={method} /> : null}
     </>
   );
 }

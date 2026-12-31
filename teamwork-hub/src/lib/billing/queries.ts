@@ -153,7 +153,7 @@ export async function invoiceDetail(tx: Tx, v: Viewer, invoiceId: string) {
   };
 }
 
-export async function listMemberships(tx: Tx, v: Viewer, f: { status?: string; id?: string; q?: string } = {}) {
+export async function listMemberships(tx: Tx, v: Viewer, f: { status?: string; id?: string; q?: string; athleteId?: string } = {}) {
   const scope = await viewablePayerIds(tx, v);
   return tx
     .select({
@@ -181,6 +181,7 @@ export async function listMemberships(tx: Tx, v: Viewer, f: { status?: string; i
         scope === "all" ? sql`true` : payerFilter(scope, memberships.payerAccountId),
         f.status && f.status !== "all" ? eq(memberships.status, f.status as "active") : sql`true`,
         f.id ? eq(memberships.id, f.id) : sql`true`,
+        f.athleteId ? eq(memberships.athleteId, f.athleteId) : undefined,
         f.q?.trim() ? everyWord(f.q, [sql`${people.firstName}`, sql`${people.lastName}`, sql`${products.name}`, sql`coalesce(${payerAccounts.name}, '')`]) : sql`true`,
       ),
     )

@@ -14,6 +14,8 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 test.afterAll(() => pool.end());
 const one = async <T,>(q: string, args: unknown[] = []) => (await pool.query(q, args)).rows[0] as T;
 const checkPage = async (page: Page) => {
+  // Colors fade for a moment after a click; measure them once they have settled.
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)));
   expect(await page.evaluate(() => document.documentElement.scrollWidth), `${page.url()} scrolls sideways`).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(res.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`), `axe on ${page.url()}`).toEqual([]);
@@ -128,4 +130,34 @@ test("the owner changes the request deadlines", async ({ page }) => {
   await page.locator("#rs-slaBreachDays").fill("6");
   await page.getByRole("button", { name: "Save deadlines" }).click();
   await expect(page.getByText("overdue after 6")).toBeVisible();
+});
+
+test("from a profile to a saved hold in three clicks, one form at a time", async ({ page }) => {
+  // A fresh membership per run, so the hold cap never carries over.
+  const m = await one<{ id: string; person_id: string }>(
+    `with src as (select m.*, a.person_id from memberships m join athletes a on a.id = m.athlete_id join people p on p.id = a.person_id where p.first_name = 'Maya' and p.last_name = 'Parker' and m.status = 'active' and m.kind = 'regular' limit 1),
+      p as (insert into people (org_id, first_name, last_name, status) select org_id, 'Holdtest', substr(gen_random_uuid()::text, 1, 6), 'active' from src returning id, org_id),
+      a as (insert into athletes (org_id, person_id) select org_id, id from p returning id, person_id),
+      n as (insert into memberships (org_id, athlete_id, payer_account_id, product_version_id, status, kind, start_date, billing_anchor_day, next_bill_date, billing_provider)
+        select src.org_id, a.id, src.payer_account_id, src.product_version_id, 'active', 'regular', current_date - 40, 1, current_date + 20, 'manual' from src, a returning id)
+     select n.id, a.person_id from n, a`,
+  );
+  await login(page, USERS.erin);
+  await page.goto(`/people/${m.person_id}`);
+  await page.getByRole("link", { name: "Hold, change or cancel" }).click();
+  await page.waitForURL(/\/billing\/memberships\//);
+  await expect(page.getByLabel("Firm restart date")).toHaveCount(0);
+  await checkPage(page);
+  await page.getByRole("link", { name: "Cancel membership" }).click();
+  await expect(page.getByRole("button", { name: "Schedule cancellation" })).toBeVisible();
+  await expect(page.getByText("If the family cancels today")).toBeVisible();
+  await page.getByRole("link", { name: "Put on hold" }).click();
+  await expect(page.getByRole("button", { name: "Schedule cancellation" })).toHaveCount(0);
+  await checkPage(page);
+  await page.locator("#hr").fill("Browser test");
+  await page.getByRole("button", { name: "Save hold" }).click();
+  await expect.poll(async () => (await one<{ n: number }>(`select count(*)::int as n from membership_holds where membership_id = $1`, [m.id])).n).toBe(1);
+  await page.goto(`/people/${m.person_id}?tab=edit`);
+  await expect(page.locator("#p-first")).toHaveValue("Holdtest");
+  await checkPage(page);
 });
