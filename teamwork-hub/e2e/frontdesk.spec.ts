@@ -161,3 +161,24 @@ test("from a profile to a saved hold in three clicks, one form at a time", async
   await expect(page.locator("#p-first")).toHaveValue("Holdtest");
   await checkPage(page);
 });
+
+test("a coach records a movement screen and the family sees it", async ({ page, browser }) => {
+  const id = (await one<{ id: string }>(`select a.id from athletes a join people p on p.id = a.person_id join users u on u.person_id = p.id where u.email = $1`, [USERS.maya])).id;
+  await login(page, USERS.marcus);
+  await page.goto(`/performance/${id}#movement-screen`);
+  const card = page.locator("#movement-screen");
+  await card.getByText("Record a screen").click();
+  for (const box of await card.locator("details select").all()) await box.selectOption("2");
+  await card.locator("#hurdle_step_left").selectOption("3");
+  await card.getByLabel("Pain on the shoulder check").check();
+  await checkPage(page);
+  await card.getByRole("button", { name: "Save screen" }).click();
+  await expect(card.getByText("12 of 21")).toBeVisible();
+  await expect(card.getByText(/Pain: shoulder mobility/)).toBeVisible();
+  const home = await (await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: page.viewportSize() })).newPage();
+  await login(home, USERS.alex);
+  await home.goto(`/performance/${id}`);
+  await expect(home.locator("#movement-screen").getByText("12 of 21")).toBeVisible();
+  await expect(home.getByText("Record a screen")).toHaveCount(0);
+  await home.context().close();
+});

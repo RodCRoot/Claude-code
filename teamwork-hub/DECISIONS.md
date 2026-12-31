@@ -425,3 +425,9 @@ Current behaviour first; each answer is a setting or a small change.
 9. **Parents of 13 to 17.** A parent may connect and disconnect but may not answer questions or rate effort for that age (same as the after-activity check). Keep?
 10. **The iPhone app.** Needs the Apple Developer organization account from the plan above; nothing here starts it.
 
+## Front desk pass (2026-12-31)
+- **Phone check-in code:** signed with the session secret, tied to the organization and the kiosk's location, good for 15 minutes. It never identifies anyone: the family still signs in and can check in only athletes they may book for. A family without the code cannot take attendance.
+- **After signing in** people return to the page they asked for. Only paths inside the app are accepted, so a crafted link cannot send them to another site.
+- **Past-due badges** on a roster need the billing view right. Coaches see forms and holds, not money.
+- **Movement screen** is health data because a 0 means pain. The page points at pain and left-right differences; it does not call a total "at risk", because the research does not support that.
+- **Body weight** can be typed by staff with health access. The audit log records that it changed, never the number.

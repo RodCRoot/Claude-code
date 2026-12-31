@@ -1,3 +1,4 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { and, eq, inArray, lt } from "drizzle-orm";
@@ -184,15 +185,7 @@ export default async function TemplatePage({ params, searchParams }: { params: P
                     </Select>
                   </Field>
                   <Field label="Athlete" htmlFor="is-athlete" hint="Used when sending to one athlete.">
-                    <Select id="is-athlete" name="athleteId" defaultValue="">
-                      <option value="">Choose…</option>
-                      {athletes.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                          {a.active ? "" : " (inactive)"}
-                        </option>
-                      ))}
-                    </Select>
+                    <AthleteSelect id="is-athlete" name="athleteId" empty="Choose…" athletes={athletes.map((a) => ({ id: a.id, name: `${a.name}${a.active ? "" : " (inactive)"}` }))} />
                   </Field>
                   <Field label="Group" htmlFor="is-group" hint="Used when sending to a group (active members).">
                     <Select id="is-group" name="groupId" defaultValue="">

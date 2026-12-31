@@ -12,6 +12,7 @@ import { assignHabit, checkinHabit, createHabit } from "@/lib/science/habits";
 import { createMetric, createTestType, recordTestSession, setKpiTarget, setTrialExcluded } from "@/lib/science/kpis";
 import { deleteActivity, logActivity } from "@/lib/science/load";
 import { createDraftReport, editReport, setReportStatus } from "@/lib/science/reports";
+import { removeMovementScreen, saveMovementScreen } from "@/lib/science/movement-screen";
 import { updateScienceSettings } from "@/lib/science/settings";
 import { addManualObservation, importWearableCsv } from "@/lib/science/wearables";
 import { saveQuestionnaire, submitResponse } from "@/lib/science/wellness";
@@ -179,4 +180,14 @@ export const updateSettingsAction = safeAction(async (_p: ActionState, fd: FormD
     updateScienceSettings(tx, v, { sorenessReviewThreshold: s(fd, "sorenessReviewThreshold"), acwrMinCoveragePct: s(fd, "acwrMinCoveragePct"), acwrAlertHigh: s(fd, "acwrAlertHigh"), acwrAlertLow: s(fd, "acwrAlertLow"), readinessFlagBelow: s(fd, "readinessFlagBelow") }),
   );
   return { ok: true, message: "Thresholds saved." };
+});
+
+export const saveMovementScreenAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  const r = await run((tx, v) => saveMovementScreen(tx, v, { athleteId: s(fd, "athleteId"), screenedOn: s(fd, "screenedOn"), note: opt(fd, "note"), answers: Object.fromEntries(fd) }));
+  return { ok: true, message: `Saved: ${r.total} of 21.` };
+});
+
+export const removeMovementScreenAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  await run((tx, v) => removeMovementScreen(tx, v, s(fd, "id")));
+  return { ok: true, message: "Screen removed." };
 });

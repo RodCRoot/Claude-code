@@ -1,5 +1,6 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import Link from "next/link";
-import { Badge, Select } from "@/components/ui";
+import { Badge } from "@/components/ui";
 import type { ScopedAthlete } from "@/lib/science/access";
 import { FORMULAS, type FormulaKey } from "@/lib/science/formulas";
 import { VENDOR_LABEL, isVendor } from "@/lib/science/kpis";
@@ -23,13 +24,7 @@ export function AthletePicker({ athletes, current, extra = {}, label = "Athlete"
         <label htmlFor="athlete-picker" className="block text-xs font-medium text-ink-3">
           {label}
         </label>
-        <Select id="athlete-picker" name="athlete" defaultValue={current ?? ""} className="min-w-52">
-          {athletes.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </Select>
+        <AthleteSelect id="athlete-picker" name="athlete" athletes={athletes} current={current} className="min-w-52" />
       </div>
       <button type="submit" className="h-10 rounded-lg border border-edge px-3 text-sm font-medium hover:bg-surface-2">
         Show

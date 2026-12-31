@@ -1,3 +1,4 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { athletes, people } from "@/db/schema";
@@ -6,7 +7,7 @@ import { accessibleAthleteIds, athleteScopeFilter, can } from "@/lib/authz/polic
 import { listExports } from "@/lib/exports/bundle";
 import { fmt } from "@/lib/time";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Badge, Callout, Card, CardBody, CardHeader, EmptyState, Field, PageHeader, Select, Table, Td, Th } from "@/components/ui";
+import { Badge, Callout, Card, CardBody, CardHeader, EmptyState, Field, PageHeader, Table, Td, Th } from "@/components/ui";
 import { createExportAction } from "../actions";
 import { ImportTabs } from "../tabs";
 
@@ -59,17 +60,7 @@ export default async function ExportsPage() {
             <ActionForm action={createExportAction} className="space-y-3">
               <input type="hidden" name="kind" value="athlete" />
               <Field label="Athlete" htmlFor="athleteId" required hint="Only athletes whose profile you can access. Health and billing files are included only if you can see them.">
-                <Select id="athleteId" name="athleteId" defaultValue="" required>
-                  <option value="" disabled>
-                    Choose an athlete…
-                  </option>
-                  {orgRoster.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.last}, {a.first}
-                      {a.active ? "" : " (inactive)"}
-                    </option>
-                  ))}
-                </Select>
+                <AthleteSelect id="athleteId" name="athleteId" required empty="Choose an athlete…" athletes={orgRoster.map((a) => ({ id: a.id, name: `${a.last}, ${a.first}${a.active ? "" : " (inactive)"}` }))} />
               </Field>
               {orgRoster.length ? <SubmitButton pendingText="Building export…">Generate athlete export</SubmitButton> : <p className="text-sm text-ink-3">No athletes in your scope.</p>}
             </ActionForm>

@@ -1,3 +1,4 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
@@ -89,13 +90,7 @@ export default async function BookPage({ searchParams }: { searchParams: Promise
                   </Select>
                 </Field>
                 <Field label={staff ? "Athlete" : "Family member"} htmlFor="athlete">
-                  <Select id="athlete" name="athlete" defaultValue={athleteId} className="h-11">
-                    {athletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </Select>
+                  <AthleteSelect id="athlete" name="athlete" current={athleteId} className="h-11" athletes={athletes.map((a) => ({ id: a.id, name: a.label }))} />
                 </Field>
                 <Field label={staff ? "Coach" : "Staff member"} htmlFor="coach">
                   <Select id="coach" name="coach" defaultValue={coachId ?? ""} className="h-11">

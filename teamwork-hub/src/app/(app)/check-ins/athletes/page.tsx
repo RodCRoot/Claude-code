@@ -1,7 +1,8 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { CheckinTrends } from "@/components/checkins/trends";
-import { ButtonLink, EmptyState, PageHeader, Select, buttonClass } from "@/components/ui";
+import { ButtonLink, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { requireStaff } from "@/lib/auth/viewer";
 import { AuthzError } from "@/lib/authz/policy";
 import { CHECKIN_METHODS } from "@/lib/checkins/baseline";
@@ -44,14 +45,7 @@ export default async function AthleteCheckinsPage({ searchParams }: { searchPara
           <label htmlFor="athlete" className="block text-xs font-medium text-ink-3">
             Athlete
           </label>
-          <Select id="athlete" name="id" defaultValue={athlete?.id ?? ""} className="min-w-52">
-            {athlete ? null : <option value="">Choose an athlete…</option>}
-            {athletes.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
+          <AthleteSelect id="athlete" name="id" athletes={athletes} current={athlete?.id} empty={athlete ? undefined : "Choose an athlete…"} className="min-w-52" />
         </div>
         <button type="submit" className={buttonClass("secondary", "md")}>
           Show

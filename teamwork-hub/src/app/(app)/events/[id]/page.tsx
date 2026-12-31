@@ -1,10 +1,11 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Badge, buttonClass, ButtonLink, Callout, Card, CardBody, CardHeader, Field, Input, PageHeader, Select, Stat, StatusBadge, Table, Td, Th } from "@/components/ui";
+import { Badge, buttonClass, ButtonLink, Callout, Card, CardBody, CardHeader, Field, Input, PageHeader, Stat, StatusBadge, Table, Td, Th } from "@/components/ui";
 import { athletes, formTemplates, people } from "@/db/schema";
 import { requireCap } from "@/lib/auth/viewer";
 import { can } from "@/lib/authz/policy";
@@ -271,18 +272,7 @@ export default async function EventDetailPage({ params, searchParams }: { params
             <ActionForm action={joinWaitlistAction} className="mt-3 flex flex-wrap items-end gap-2" resetOnSuccess>
               <input type="hidden" name="eventId" value={e.id} />
               <Field label="Add an athlete to the waitlist" htmlFor="wl-athlete">
-                <Select id="wl-athlete" name="athleteIds" required defaultValue="" className="h-11">
-                  <option value="" disabled>
-                    Choose an athlete
-                  </option>
-                  {roster
-                    .filter((a) => !liveIds.has(a.id) && !lineIds.has(a.id))
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.last}, {a.first}
-                      </option>
-                    ))}
-                </Select>
+                <AthleteSelect id="wl-athlete" name="athleteIds" required empty="Choose an athlete" className="h-11" athletes={roster.filter((a) => !liveIds.has(a.id) && !lineIds.has(a.id)).map((a) => ({ id: a.id, name: `${a.last}, ${a.first}` }))} />
               </Field>
               <Field label="Override age or forms (reason)" htmlFor="wl-override">
                 <Input id="wl-override" name="overrideReason" maxLength={200} className="h-11" />
@@ -304,18 +294,7 @@ export default async function EventDetailPage({ params, searchParams }: { params
                 <input type="hidden" name="eventId" value={e.id} />
                 <input type="hidden" name="key" value={randomUUID()} />
                 <Field label="Athlete" htmlFor="reg-athlete" required>
-                  <Select id="reg-athlete" name="athleteId" required defaultValue="" className="h-11">
-                    <option value="" disabled>
-                      Choose an athlete
-                    </option>
-                    {roster
-                      .filter((a) => !liveIds.has(a.id))
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.last}, {a.first}
-                        </option>
-                      ))}
-                  </Select>
+                  <AthleteSelect id="reg-athlete" name="athleteId" required empty="Choose an athlete" className="h-11" athletes={roster.filter((a) => !liveIds.has(a.id)).map((a) => ({ id: a.id, name: `${a.last}, ${a.first}` }))} />
                 </Field>
                 <Field label="Override age or form requirements (reason)" htmlFor="reg-override" hint="Leave empty to apply the normal checks.">
                   <Input id="reg-override" name="overrideReason" maxLength={200} className="h-11" />

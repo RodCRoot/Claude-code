@@ -86,6 +86,31 @@ export const questionnaireResponses = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Movement screen (seven tests, 0 to 3 each; pain answers make this health data)
+// ---------------------------------------------------------------------------
+
+export type MovementScreenAnswers = Record<string, { score?: number; left?: number; right?: number; clearingPain?: boolean }>;
+
+export const movementScreens = pgTable(
+  "movement_screens",
+  {
+    id: id(),
+    orgId: orgId(),
+    athleteId: uuid("athlete_id")
+      .notNull()
+      .references(() => athletes.id),
+    screenedOn: date("screened_on").notNull(),
+    answers: jsonb("answers").$type<MovementScreenAnswers>().notNull(),
+    /** movement_screen_v1 total at the time of saving, 0 to 21. */
+    total: integer("total").notNull(),
+    note: text("note"),
+    recordedBy: uuid("recorded_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("movement_screens_athlete_idx").on(t.athleteId, t.screenedOn)],
+);
+
+// ---------------------------------------------------------------------------
 // Body heat map (self-reported; never a diagnosis or clearance)
 // ---------------------------------------------------------------------------
 

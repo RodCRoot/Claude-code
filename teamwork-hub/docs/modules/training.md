@@ -215,6 +215,6 @@ with session RPE and duration, for the Sports Science module's sRPE load calcula
 - No athlete video upload, questionnaires/readiness surveys, whiteboard/TV timer, or payments marketplace.
 - Leaderboards are per-lift e1RM only (no custom metrics/tests); reports are a focused subset.
 - VBT data comes from CSV file import or a speed typed next to a set; no live device integration. The live %1RM uses
-  the published curves, not the athlete's own profile. No FMS movement screen (see `NEXT_STEPS.md`).
+  the published curves, not the athlete's own profile. The movement screen is on the athlete progress page (`src/lib/science/movement-screen.ts`).
 - Program templates are versioned by counter only (assignments reference the version number; the
   template content of older versions isn't stored separately — workouts themselves are the frozen record).

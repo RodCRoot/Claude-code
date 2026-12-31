@@ -1,3 +1,4 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import Link from "next/link";
 import { db } from "@/db";
 import { Badge, ButtonLink, Callout, Card, EmptyState, Field, Input, PageHeader, Select } from "@/components/ui";
@@ -112,14 +113,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
           </Select>
         </Field>
         <Field label="Athlete" htmlFor="m-athlete">
-          <Select id="m-athlete" name="athlete" defaultValue={sp.athlete ?? ""}>
-            <option value="">Any</option>
-            {athleteOptions.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
+          <AthleteSelect id="m-athlete" name="athlete" athletes={athleteOptions} current={sp.athlete} empty="Any" />
         </Field>
         <div className="flex items-end">
           <button type="submit" className="h-10 rounded-lg bg-brand px-4 text-sm font-medium text-brand-ink">

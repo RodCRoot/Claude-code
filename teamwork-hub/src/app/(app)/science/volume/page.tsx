@@ -1,3 +1,4 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import { Card, CardBody, CardHeader, EmptyState, Input, PageHeader, Select, Table, Td, Th } from "@/components/ui";
 import { db } from "@/db";
 import { requireViewer } from "@/lib/auth/viewer";
@@ -36,14 +37,7 @@ export default async function VolumePage({ searchParams }: { searchParams: SP })
           <label htmlFor="va" className="block text-xs font-medium text-ink-3">
             Athlete
           </label>
-          <Select id="va" name="athlete" defaultValue={athleteParam}>
-            <option value="">All in my scope</option>
-            {athletes.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
+          <AthleteSelect id="va" name="athlete" athletes={athletes} current={athleteParam} empty="All in my scope" />
         </div>
         <div>
           <label htmlFor="vf" className="block text-xs font-medium text-ink-3">

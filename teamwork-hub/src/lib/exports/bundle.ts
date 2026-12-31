@@ -19,6 +19,7 @@ import {
   memberships,
   metricDefinitions,
   metricValues,
+  movementScreens,
   organizations,
   people,
   customFieldDefs,
@@ -216,6 +217,7 @@ export async function buildExport(tx: Tx, v: Viewer, scope: ExportScope): Promis
   if (rights.health) {
     datasets.questionnaire_responses = await tx.select().from(questionnaireResponses).where(and(eq(questionnaireResponses.orgId, orgId), aFilter(questionnaireResponses.athleteId)));
     datasets.body_reports = await tx.select().from(bodyRegionReports).where(and(eq(bodyRegionReports.orgId, orgId), aFilter(bodyRegionReports.athleteId)));
+    datasets.movement_screens = await tx.select().from(movementScreens).where(and(eq(movementScreens.orgId, orgId), aFilter(movementScreens.athleteId)));
     datasets.wearable_observations = await tx.select().from(wearableObservations).where(and(eq(wearableObservations.orgId, orgId), aFilter(wearableObservations.athleteId)));
   }
 

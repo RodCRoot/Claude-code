@@ -1,3 +1,4 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { ActionForm, SubmitButton } from "@/components/forms";
@@ -191,13 +192,7 @@ async function SetupView() {
             <ActionForm action={recordTestAction} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-4">
                 <Field label="Athlete" htmlFor="rt-a" required>
-                  <Select id="rt-a" name="athleteId" required>
-                    {athletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
+                  <AthleteSelect id="rt-a" name="athleteId" athletes={athletes} required />
                 </Field>
                 <Field label="Test" htmlFor="rt-t" required>
                   <Select id="rt-t" name="testTypeId" required>

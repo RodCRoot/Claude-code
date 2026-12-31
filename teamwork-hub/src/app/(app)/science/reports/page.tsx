@@ -1,6 +1,7 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, Select, StatusBadge, Table, Td, Th } from "@/components/ui";
+import { Card, CardBody, CardHeader, EmptyState, Field, Input, PageHeader, StatusBadge, Table, Td, Th } from "@/components/ui";
 import { db } from "@/db";
 import { requireStaff } from "@/lib/auth/viewer";
 import { can } from "@/lib/authz/policy";
@@ -63,13 +64,7 @@ export default async function ReportsPage() {
             <CardBody>
               <ActionForm action={createReportAction} className="space-y-3">
                 <Field label="Athlete" htmlFor="nr-a" required>
-                  <Select id="nr-a" name="athleteId" required>
-                    {athletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
+                  <AthleteSelect id="nr-a" name="athleteId" athletes={athletes} required />
                 </Field>
                 <Field label="Period start" htmlFor="nr-s" required>
                   <Input id="nr-s" type="date" name="periodStart" defaultValue={addDaysYmd(today, -27)} required />

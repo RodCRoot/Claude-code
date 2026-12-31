@@ -1,8 +1,9 @@
+import { AthleteSelect } from "@/components/athlete-select";
 import Link from "next/link";
 import { db } from "@/db";
 import { CheckinAlertsCard } from "@/components/checkins/alerts-card";
 import { CheckinTrends, MethodTag } from "@/components/checkins/trends";
-import { Badge, ButtonLink, Callout, Card, CardBody, CardHeader, EmptyState, Input, PageHeader, Select, Table, Td, Th, buttonClass } from "@/components/ui";
+import { Badge, ButtonLink, Callout, Card, CardBody, CardHeader, EmptyState, Input, PageHeader, Table, Td, Th, buttonClass } from "@/components/ui";
 import { getOrg, requireViewer } from "@/lib/auth/viewer";
 import { can, isStaff, type Viewer } from "@/lib/authz/policy";
 import { checkinSettings } from "@/lib/checkins/settings";
@@ -131,13 +132,7 @@ async function StaffView({ v, sp, tz }: { v: Viewer; sp: Awaited<SP>; tz: string
                 <label htmlFor="athlete" className="block text-sm font-medium text-ink-2">
                   Athlete
                 </label>
-                <Select id="athlete" name="id" defaultValue="">
-                  {athletes.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </Select>
+                <AthleteSelect id="athlete" name="id" athletes={athletes} required />
                 <button type="submit" className={buttonClass("primary", "md", "min-h-11 w-full")}>
                   Open trends
                 </button>

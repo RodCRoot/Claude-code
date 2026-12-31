@@ -14,6 +14,7 @@ import type { ReportContent } from "@/lib/science/reports";
 import { fmt, fmtDate } from "@/lib/time";
 import { ReportBody } from "../_components/report-view";
 import { ComparabilityNotice } from "../../science/_components/comparability-notice";
+import { MovementScreenCard } from "./movement-screen-card";
 import { EngagementPanels } from "./engagement-panels";
 
 export const metadata = { title: "Athlete progress" };
@@ -140,6 +141,7 @@ export default async function AthletePerformancePage({ params }: { params: Promi
             )}
           </CardBody>
         </Card>
+        {canSeeHealth ? <MovementScreenCard v={v} athleteId={athleteId} /> : null}
         {canSeeHealth && s.health ? (
           <Card className="lg:col-span-2">
             <CardHeader title="Wellness & body map" kicker="Visible only with health access" />
