@@ -57,7 +57,7 @@ Study links below were read through PubMed.
 - Shoulder work: 28% lower risk of shoulder problems in elite handball ([study](https://doi.org/10.1136/bjsports-2016-096226)).
 - Calf raises: our judgement. We found no prevention study.
 
-**The conditioning block** is 10 seconds at a moderate pace, 60 seconds easy, 6 rounds, based on Joel Jamieson's free tempo interval articles. To see if it works, retest with a heart rate strap. For other kinds of intervals, including resting by heart rate, see [CONDITIONING.md](CONDITIONING.md).
+**The conditioning block** is 10 seconds at a moderate pace, 60 seconds easy, 6 rounds, based on Joel Jamieson's free tempo interval articles. To see if it works, retest with a heart rate strap. For HICT on the spin bike, sled or step ups, and for other intervals, see [CONDITIONING.md](CONDITIONING.md).
 
 **Conditioning goes last.** In adults, adding it did not hurt strength or size but took a little off explosive gains, mostly in the same session ([review](https://doi.org/10.1007/s40279-021-01587-7)).
 

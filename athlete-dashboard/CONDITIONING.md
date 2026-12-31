@@ -1,4 +1,4 @@
-# Conditioning tests with one heart rate strap
+# Conditioning tests and training with one heart rate strap
 
 Many of the ideas here come from coach Joel Jamieson: his free articles, and his 2009 book *Ultimate MMA Conditioning*. This page is our short summary in our own words. For the full methods, buy the book. The app is not made or approved by him.
 
@@ -32,7 +32,7 @@ The book is about preparing adult fighters. These ideas carry over:
 
 ### How his methods map to the app
 
-Open **Conditioning test**, pick **Intervals**, then pick a **Kind**.
+This is **training, not testing.** It gives no score and is never compared. Open **Conditioning**, pick **Intervals and HICT** under Training, then pick a **Kind**.
 
 | Kind in the app | His method | What the book says | What we start with |
 |---|---|---|---|
@@ -40,6 +40,25 @@ Open **Conditioning test**, pick **Intervals**, then pick a **Kind**.
 | Power bursts | Alactic power intervals | 7 to 10 seconds all out, rest 2 to 5 minutes and to 120 bpm or lower, 5 to 6 reps | 8 seconds, at least 2 minutes and down to 120, 5 rounds |
 | Repeat bursts, weeks 1 to 3 | Explosive repeat | 8 to 10 seconds with 60 off, then 10 to 12 with 40 off, then 12 to 14 with 30 off. 6 to 10 sets | 10 and 60, 12 and 40, 14 and 30. 6 rounds |
 | Easy tempo | From his later articles, not the book | | 10 seconds and 60 off, 8 rounds |
+
+### HICT with what we have: spin bike, sleds, step ups
+
+HICT stands for high intensity continuous training. **Heavy and slow, without stopping.** The resistance makes it hard, not the speed. The goal is to help the strong, fast muscle fibers last longer.
+
+| Kind in the app | How to do it |
+|---|---|
+| HICT, spin bike | Resistance as heavy as they can keep turning at 20 to 30 rpm. The best match to the book |
+| HICT, step ups | Slow and steady, switching legs. Add weight, not speed. Also in the book |
+| HICT, heavy sled | Slow, heavy marching. Take weight off before they have to stop. The book uses sleds for short intervals, so using one here is our idea |
+| HICT, rotate all three | 3 minutes at each, 15 seconds to switch. Our idea for a group that has to share |
+
+- **How long:** the book uses 10 to 20 minutes a set, 1 or 2 sets, once or twice a week, on its own day or with light work. We start at 10 minutes and one set. New to it: 5 minutes. Add 1 or 2 minutes a week before adding weight.
+- **Heart rate:** the book keeps most adult fighters in the 150s to low 160s. The app starts the limit at 160 and says **Slow down** when they go over. Change it for the person. The strap reads one person at a time.
+- **Without the strap:** they should breathe hard but stay in control. If they have to stop, it is too heavy.
+- **Not the day before a game or testing.** Heavy, slow leg work can leave legs tired.
+- **Stop for knee or back pain.** For athletes 13 and under, use the easy tempo kind first.
+
+The 5 minute start, the weekly step up, the rotation and the day-before rule are ours, not from the book. We have not found a study of this exact method.
 
 The book uses loaded squat jumps for repeat bursts. We suggest a sled or bike instead, because jumping while tired under a load is a poor trade for most of our athletes.
 
@@ -50,7 +69,7 @@ The book uses loaded squat jumps for repeat bursts. We suggest a sled or bike in
 ### What we left out for kids and most members
 
 - **Going to full exhaustion.** His lactic methods use 20 second to 2 minute all-out efforts. That suits a fighter close to a fight.
-- **20 minutes at the heaviest bike setting, and sessions of 60 to 90 minutes.** Too much on top of team practice for most.
+- **Two or three 20 minute HICT sets, and sessions of 60 to 90 minutes.** Too much on top of team practice for most.
 - **His lifting marks** (squat 1.5 to 2 times bodyweight, and others). They are for fighters. We keep our own 1.4 front squat goal.
 - **Rating people by resting heart rate.** He looks for low to mid 50s in fighters. Kids normally run higher, so do not use that for them.
 
@@ -70,7 +89,7 @@ The book uses loaded squat jumps for repeat bursts. We suggest a sled or bike in
 - **Age formulas miss.** Across youth studies, 220 minus age read about 12 beats too high ([Cicone 2019](https://doi.org/10.1080/02701367.2019.1615605)). In kids 7 to 17, both common formulas missed by about 8 to 10 beats on average ([Mahon 2010](https://doi.org/10.1080/02701367.2010.10599707)). In older adults, 220 minus age tends to read too low ([Tanaka 2001](https://doi.org/10.1016/s0735-1097(00)01054-8)).
 - **Safety.** Exercise screening looks at how active a person is now, symptoms or known disease, and how hard they plan to go ([Riebe 2015](https://doi.org/10.1249/MSS.0000000000000664)). Sudden hard exercise can briefly raise heart risk in unfit people who are prone to it ([Franklin 2020](https://doi.org/10.1161/CIR.0000000000000749)).
 
-## The four tests we use
+## The three tests we use, and the training timer
 
 1. **Fixed pace, 4 minutes. Start here.** Result: average heart rate in the last minute. We call 5 beats or more a change.
 2. **Heart rate recovery.** One hard effort, then sit still. Result: beats dropped in 60 seconds. We call 10 beats or more a change, because this test is noisy.
@@ -79,7 +98,7 @@ The book uses loaded squat jumps for repeat bursts. We suggest a sled or bike in
    - **6 minutes,** as in the book, or **12 minutes,** for distance.
 
    We could not find Joel Jamieson's written rules for the Go Test. The book has a close cousin: a 1 minute all-out effort on an air bike, with heart rate and the 1 minute drop. So the 2 minutes and the air bike come from Teamwork, and there are no published scores here to rank anyone against.
-4. **Intervals.** Six ready-made kinds, or your own numbers, resting by the clock or by heart rate. This is training, not a score.
+**Training timer: intervals and HICT.** Ten ready-made kinds, HICT included, or your own numbers, resting by the clock or by heart rate. This is training, not a score.
 
 The 10 beat and 5% cutoffs are our own starting points, not study rules. Change them in `COND` in `index.html`. Test times and words are in `PROTOCOLS`. One odd result proves nothing, so test again.
 
@@ -99,7 +118,7 @@ The app does not check anyone's heart health.
 1. Wet the pads. Wear it snug on the skin, just below the chest muscles. Wipe it between people.
 2. Close other apps that use the strap. Many straps talk to only one or two devices at once.
 3. Use Chrome or Edge on Windows, Mac or Android. iPhone and iPad browsers do not support it ([Mozilla](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API)). There you can type numbers from a watch.
-4. Tap **Conditioning test**, pick the athlete and test, then **Connect strap**. Expect to pick the strap again after reloading the page.
+4. Tap **Conditioning**, pick the athlete and the test or training, then **Connect strap**. Expect to pick the strap again after reloading the page.
 5. Keep it the same each time: machine, pace, minutes, time of day, sitting or standing. Heat, poor sleep and stress raise heart rate.
 6. If the signal drops, the app reconnects and leaves a gap. If there is no reading within 3 seconds of the 60 second mark, it says "not captured".
 
