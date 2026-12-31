@@ -80,7 +80,7 @@ CHECKINS = {
         "block": ("Which training block is this? (optional)", "text", 0, 60), "enjoy": ("How much did you enjoy this block?", "scale", 1, 5), "better": ("Is this block making you better?", "scale", 1, 5),
         "level": ("How hard was the training?", "scale", 0, 2), "loved": ("Which exercises did you love?", "text", 0, 300), "hated": ("Which exercises did you not like?", "text", 0, 300),
         "helping": ("Which exercises do you feel are helping you most?", "text", 0, 300), "next": ("What would you like more of next block?", "text", 0, 300)},
-    "parent": {                                     # filled in by a parent, for athletes under 18
+    "parent": {                                     # filled in by a parent, for athletes under 18 or still in high school
         "who": ("Your name (parent or guardian)", "text", 0, 60),
         "sleep": ("On a school night, about how many hours do they sleep?", "number", 0, 16),
         "bed": ("How many of the last 7 nights did they get to bed on time?", "number", 0, 7),
@@ -97,7 +97,7 @@ CHECKINS = {
 CHOICES = {"health": ["No", "It bothered me, but I did it all", "I cut back", "I missed training"], "level": ["Too easy", "About right", "Too hard"],
            "sweets": ["Hardly ever", "A few times a week", "About once a day", "Several times a day"], "help": ["Nothing right now", "Bedtime", "Screens", "Protein and meals", "Sweets and sugary drinks", "Effort or attitude"]}      # 0, 1, 2..., when the words come without the number
 FOCUS = ("jump", "speed", "strength", "muscle", "engine", "healthy", "lean")   # same keys as FOCUS in index.html
-PARENT_AGE = 18                                     # parent answers are kept only for athletes younger than this
+PARENT_AGE = 18                                     # parent answers are kept for athletes younger than this, and for 18 and 19 year olds still in high school
 CHECKIN_AGE = 13                                    # younger than this needs checkin_ok = yes in athletes.csv
 # ---------------------------------------------------------------------------------------------------
 
@@ -106,6 +106,11 @@ today = lambda: datetime.now(TZ).date()
 ATHLETE_NAME = "Your athlete's full name"            # the name question on the parent form
 ASK = {squash(q[0]): (kind, key) for kind, qs in CHECKINS.items() for key, q in qs.items()}
 school_year = lambda d: d.year + (d.month >= 7)     # the year this school year ends; everyone moves up on July 1
+def parent_ok(p):
+    """Same rule as homeOk in index.html. A graduation year guessed from the birthday does not count."""
+    senior = p["age"] < 20 and "gradYear" in p and not p.get("gradEstimated") and grade_group(p["gradYear"])[0] <= 12
+    return p["age"] < PARENT_AGE or senior
+
 def grade_group(grad):
     grade = 12 - (grad - school_year(today()))
     return grade, next(g for g, last in GRADE_GROUPS if grade <= last)
@@ -583,8 +588,8 @@ class Sync:
             if aid and source == "zenplanner" and pid and self.zen_ids.get(aid, pid) != pid:
                 aid = None                                          # same name, different ZenPlanner person
             if aid and kind == "checkin" and json.loads(data)["kind"] == "parent":
-                if people[aid]["age"] < PARENT_AGE: rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
-                else: barred.append((rid,)); grown.add(people[aid]["name"])      # an adult: not shown and not kept
+                if parent_ok(people[aid]): rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
+                else: barred.append((rid,)); grown.add(people[aid]["name"])      # an adult out of high school: not shown and not kept
             elif aid and kind == "checkin" and not people[aid].get("checkinOk", people[aid]["age"] >= CHECKIN_AGE):
                 barred.append((rid,))                               # no parent OK, or someone said no: not shown and not kept
                 if "checkinOk" not in people[aid]: ask.add(people[aid]["name"])
@@ -593,7 +598,7 @@ class Sync:
                 k = (source, person, "Name matches more than one athlete" if len(hits) > 1 else "Name or ID not matched to the roster")
                 n, latest = lost.get(k, (0, "")); lost[k] = (n + 1, max(latest, d))
         self.db.executemany("delete from raw where rowid=?", barred)
-        for name in sorted(grown): self.flag("checkin", name, "", f"Parent answers removed, athlete is {PARENT_AGE} or older", "Delete them from the inbox file and the Google sheet too")
+        for name in sorted(grown): self.flag("checkin", name, "", f"Parent answers removed, athlete is {PARENT_AGE} or older", "Still in high school? Add grad_year and run this again. If not, delete the answers from the inbox file and the Google sheet too")
         for name in sorted(ask): self.flag("checkin", name, "", "Parent OK needed", "Ask a parent, then enter yes or no under checkin_ok in athletes.csv")
         for (source, person, why), (n, latest) in sorted(lost.items()):
             self.flag(source, person, latest, f"{why} ({n} rows held back)", "Add to athletes.csv, or add this spelling to the athlete's aliases")

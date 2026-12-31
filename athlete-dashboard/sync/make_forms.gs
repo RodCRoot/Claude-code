@@ -53,7 +53,7 @@ var BLOCK = [
   ['What would you like more of next block?', 'text', 300]
 ];
 
-// For parents of athletes under 18.
+// For parents of athletes under 18 or still in high school.
 var ATHLETE_NAME = "Your athlete's full name";
 var PARENT_NOTE = 'Help us help your athlete. About 2 minutes, and your best guess is fine. Only Teamwork coaches read this. ' +
   "We do not tell your athlete what you wrote, unless someone's safety is at risk. Coaches may not see it right away, so call us if something cannot wait. In an emergency call 911, or call or text 988 in a crisis.";

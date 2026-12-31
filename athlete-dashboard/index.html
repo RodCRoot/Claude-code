@@ -1918,10 +1918,11 @@ function ckClick(b) {
 }
 
 /* ============================ parents ============================
-   What a parent sees at home, for athletes under 18. Coaches only. The athlete never sees it, and the words to use never give a parent away.
+   What a parent sees at home, for athletes under 18 or still in high school. Coaches only. The athlete never sees it, and the words to use never give a parent away.
    Food advice adds food. It never bans food or mentions weight: strict food rules at home go along with disordered eating. Sources: PARENTS.md. */
 const HOME = { age: 18, days: 60, bed: 4, screens: 4, protein: 2, sweets: 3, gap: 1.5, families: 5 };   // starting points, not study numbers. bed: fewer nights than this. protein: this many times a day or fewer.
-const homeOk = a => isN(a.age) && a.age < HOME.age;
+// A senior who is already 18 or 19 counts until July 1 after graduation, when the grade moves past 12. That needs a real graduation year, not one guessed from the birthday.
+const homeOk = a => isN(a.age) && (a.age < HOME.age || (a.age < 20 && !a.gradEstimated && isN(a.gradYear) && gradeOf(a) <= 12));
 const HOME_TIPS = {
   sleep:   { topic: 'Bedtime', ask: 'Ask “What time were your lights out last night?” Pick one bedtime goal for the week.', tip: 'Pick a school night bedtime together and stick to it for two weeks.' },
   screens: { topic: 'Phones at night', ask: 'Ask “Where does your phone sleep?” Dare them to charge it outside the bedroom for 5 nights.', tip: 'Charge all phones outside the bedrooms at night. Yours too.' },

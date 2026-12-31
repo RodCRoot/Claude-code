@@ -1,6 +1,6 @@
 # Parent check-in
 
-A 2 minute form for parents of athletes under 18, about once a month. It tells coaches what happens at home, and gives parents a way to see progress and help.
+A 2 minute form for parents of athletes who are under 18 or still in high school, about once a month. It tells coaches what happens at home, and gives parents a way to see progress and help.
 
 ## What we ask, and why
 
@@ -49,6 +49,7 @@ On the phone with a parent? Use **Enter a parent's answers** in **From home**.
 
 - Coaches only. Never on the parent report, gym TV, shared page or Hub files.
 - **Close Coach only before an athlete looks at the screen.** `dashboard.html` has no password, so do not send it out.
-- Under 18 only. Once an athlete turns 18, the sync drops the answers from the page and its database. Delete the Google sheet and inbox copies by hand.
+- Under 18, or still in high school. Seniors who are 18 or 19 stay in until July 1 after they graduate, as long as `grad_year` is filled in on the roster. After that the sync drops the answers from the page and its database. Delete the Google sheet and inbox copies by hand.
+- An 18 year old is legally an adult. Tell them their parent gets this form, and stop if they say no.
 - If a roster says `no` to athlete check-ins, a parent can still fill in this form. It is their own.
 - If two parents answer on the same day, the later one replaces the first.

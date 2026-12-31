@@ -217,7 +217,10 @@ class SyncTest(unittest.TestCase):
         self.assertEqual([c["date"] for c in a["pat-sample"]["checkins"]], [iso(200), iso(2)])         # kept a year, and a "no" to athlete check-ins does not stop a parent
         self.assertEqual(a["jo-demo"]["checkins"], [dict(date=iso(2), kind="parent", who="Zebra Mom", sleep=6.5, bed=2, screens=7, protein=1, sweets=3, confidence=4, home=3, progress=5, change="Zebra change", help=1, call=True, note="Zebra note")]); self.assertEqual(self.reviews(), [x for x in self.reviews() if x["source"] != "checkin" and "check-in" not in x["problem"]])
         for f in (self.d / "out").iterdir(): self.assertEqual("Zebra" in f.read_text(), f.name in ("dashboard.html", "athletes.json"), f.name)
-        self.edit(0, age="18"); a = self.run_sync("--no-hawkin"); self.assertEqual(a["pat-sample"]["checkins"], []); self.assertTrue(any("18 or older" in x["problem"] and x["who"] == "Pat Sample" for x in self.reviews()))
+        Y = ts.school_year(ts.today()); self.edit(0, age="18", grad_year=str(Y)); self.assertEqual(len(self.run_sync("--no-hawkin")["pat-sample"]["checkins"]), 2)       # an 18 year old senior stays in
+        self.edit(0, grad_year=str(Y - 1)); self.assertEqual(self.run_sync("--no-hawkin")["pat-sample"]["checkins"], [])                                            # graduated
+        self.assertFalse(ts.parent_ok(dict(age=18, gradYear=Y, gradEstimated=True))); self.assertFalse(ts.parent_ok(dict(age=20, gradYear=Y)))
+        self.edit(0, grad_year=""); a = self.run_sync("--no-hawkin"); self.assertEqual(a["pat-sample"]["checkins"], []); self.assertTrue(any("18 or older" in x["problem"] and x["who"] == "Pat Sample" for x in self.reviews()))
 
     def test_questions_match_everywhere(self):
         root = Path(ts.__file__).resolve().parent; form, page = (root / "make_forms.gs").read_text(), (root.parent / "index.html").read_text()
