@@ -79,14 +79,31 @@ CHECKINS = {
     "block": {                                      # end of a training block
         "block": ("Which training block is this? (optional)", "text", 0, 60), "enjoy": ("How much did you enjoy this block?", "scale", 1, 5), "better": ("Is this block making you better?", "scale", 1, 5),
         "level": ("How hard was the training?", "scale", 0, 2), "loved": ("Which exercises did you love?", "text", 0, 300), "hated": ("Which exercises did you not like?", "text", 0, 300),
-        "helping": ("Which exercises do you feel are helping you most?", "text", 0, 300), "next": ("What would you like more of next block?", "text", 0, 300)}}
-CHOICES = {"health": ["No", "It bothered me, but I did it all", "I cut back", "I missed training"], "level": ["Too easy", "About right", "Too hard"]}      # 0, 1, 2..., when the words come without the number
+        "helping": ("Which exercises do you feel are helping you most?", "text", 0, 300), "next": ("What would you like more of next block?", "text", 0, 300)},
+    "parent": {                                     # filled in by a parent, for athletes under 18
+        "who": ("Your name (parent or guardian)", "text", 0, 60),
+        "sleep": ("On a school night, about how many hours do they sleep?", "number", 0, 16),
+        "bed": ("How many of the last 7 nights did they get to bed on time?", "number", 0, 7),
+        "screens": ("How many of the last 7 nights were they on a phone or screen in bed?", "number", 0, 7),
+        "protein": ("How many times a day do they eat protein, like meat, fish, eggs, dairy, tofu or beans?", "number", 0, 10),
+        "sweets": ("How often do they have sweets or sugary drinks?", "scale", 0, 3),
+        "confidence": ("How is their confidence lately?", "scale", 1, 5),
+        "home": ("How are their mood and energy at home?", "scale", 1, 5),
+        "progress": ("How much progress have you seen since they started with us?", "scale", 1, 5),
+        "change": ("What changes have you noticed, big or small?", "text", 0, 300),
+        "help": ("What should we back you up on?", "scale", 0, 5),
+        "call": ("Would you like a coach to call you?", "yesno", 0, 1),
+        "note": ("Anything else you want us to know? (optional)", "text", 0, 300)}}
+CHOICES = {"health": ["No", "It bothered me, but I did it all", "I cut back", "I missed training"], "level": ["Too easy", "About right", "Too hard"],
+           "sweets": ["Hardly ever", "A few times a week", "About once a day", "Several times a day"], "help": ["Nothing right now", "Bedtime", "Screens", "Protein and meals", "Sweets and sugary drinks", "Effort or attitude"]}      # 0, 1, 2..., when the words come without the number
 FOCUS = ("jump", "speed", "strength", "muscle", "engine", "healthy", "lean")   # same keys as FOCUS in index.html
+PARENT_AGE = 18                                     # parent answers are kept only for athletes younger than this
 CHECKIN_AGE = 13                                    # younger than this needs checkin_ok = yes in athletes.csv
 # ---------------------------------------------------------------------------------------------------
 
 squash = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 today = lambda: datetime.now(TZ).date()
+ATHLETE_NAME = "Your athlete's full name"            # the name question on the parent form
 ASK = {squash(q[0]): (kind, key) for kind, qs in CHECKINS.items() for key, q in qs.items()}
 school_year = lambda d: d.year + (d.month >= 7)     # the year this school year ends; everyone moves up on July 1
 def grade_group(grad):
@@ -185,7 +202,7 @@ class Sync:
         for path in sorted((self.dir / "inbox").rglob("*.csv")):
             with open(path, newline="", encoding="utf-8-sig", errors="replace") as fh:
                 cols = {squash(c) for c in next(csv.reader(fh), [])}
-            reader = (self.checkin_form if {"timestamp", "yourfullname"} <= cols and cols & set(ASK) else
+            reader = (self.checkin_form if "timestamp" in cols and cols & {"yourfullname", squash(ATHLETE_NAME)} and cols & set(ASK) else
                       self.checkin_rows if {"athlete", "date", "kind"} <= cols and "test" not in cols else
                       self.typed if {"athlete", "test", "date"} <= cols else
                       self.hawkin_csv if {"testid", "testtype", "timestamp"} <= cols else
@@ -268,14 +285,14 @@ class Sync:
                 missing = [q[0] for q in qs.values() if squash(q[0]) not in r]
                 if len(missing) == len(qs): continue
                 if missing and line == 2: self.flag(path.name, "", "", f"Question missing or reworded in the {kind} form: " + " / ".join(missing), "Put the exact wording back. See CHECKINS.md")
-                self.checkin(path, line, pick(r, "Your full name"), "", stamp(pick(r, "Timestamp")), kind, {k: pick(r, q[0]) for k, q in qs.items()})
+                self.checkin(path, line, pick(r, ATHLETE_NAME if kind == "parent" else "Your full name"), "", stamp(pick(r, "Timestamp")), kind, {k: pick(r, q[0]) for k, q in qs.items()})
 
     def checkin_rows(self, path):
         """The dashboard's own check-in download."""
         for line, r in read_csv(path):
             who, pid, kind = pick(r, "athlete"), pick(r, "athlete_id"), pick(r, "kind").lower()
             if kind in CHECKINS: self.checkin(path, line, who, pid, stamp(pick(r, "date")), kind, {k: pick(r, k) for k in CHECKINS[kind]})
-            elif who or pid or kind: self.bad_row(path, line, who, "kind must be daily, weekly or block")
+            elif who or pid or kind: self.bad_row(path, line, who, "kind must be daily, weekly, block or parent")
 
     def checkin_answers(self, path, asked):
         """TeamBuildr has one row per question, so put each athlete's day back together first."""
@@ -559,13 +576,16 @@ class Sync:
 
     def build(self):
         people, keys, ids = self.roster()
-        lost, rows, barred, ask = {}, {}, [], set()
+        lost, rows, barred, ask, grown = {}, {}, [], set(), set()
         for rid, source, person, pid, d, kind, data in self.db.execute("select rowid, source, person, person_id, date, kind, data from raw where date <= ? order by date, rowid", (today().isoformat(),)):
             hits = ids.get(pid) or ({pid} & set(people) if source in ("typed", "checkin") else set()) or keys.get(name_key(person), set())
             aid = next(iter(hits)) if len(hits) == 1 else None
             if aid and source == "zenplanner" and pid and self.zen_ids.get(aid, pid) != pid:
                 aid = None                                          # same name, different ZenPlanner person
-            if aid and kind == "checkin" and not people[aid].get("checkinOk", people[aid]["age"] >= CHECKIN_AGE):
+            if aid and kind == "checkin" and json.loads(data)["kind"] == "parent":
+                if people[aid]["age"] < PARENT_AGE: rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
+                else: barred.append((rid,)); grown.add(people[aid]["name"])      # an adult: not shown and not kept
+            elif aid and kind == "checkin" and not people[aid].get("checkinOk", people[aid]["age"] >= CHECKIN_AGE):
                 barred.append((rid,))                               # no parent OK, or someone said no: not shown and not kept
                 if "checkinOk" not in people[aid]: ask.add(people[aid]["name"])
             elif aid: rows.setdefault(aid, []).append((source, d, kind, json.loads(data)))
@@ -573,6 +593,7 @@ class Sync:
                 k = (source, person, "Name matches more than one athlete" if len(hits) > 1 else "Name or ID not matched to the roster")
                 n, latest = lost.get(k, (0, "")); lost[k] = (n + 1, max(latest, d))
         self.db.executemany("delete from raw where rowid=?", barred)
+        for name in sorted(grown): self.flag("checkin", name, "", f"Parent answers removed, athlete is {PARENT_AGE} or older", "Delete them from the inbox file and the Google sheet too")
         for name in sorted(ask): self.flag("checkin", name, "", "Parent OK needed", "Ask a parent, then enter yes or no under checkin_ok in athletes.csv")
         for (source, person, why), (n, latest) in sorted(lost.items()):
             self.flag(source, person, latest, f"{why} ({n} rows held back)", "Add to athletes.csv, or add this spelling to the athlete's aliases")
@@ -676,7 +697,8 @@ class Sync:
         table("sports.csv", ["sport", "athletes"], sorted(sports.items(), key=lambda x: (-x[1], x[0])))
         table("review.csv", ["source", "who", "date", "problem", "what to do"], self.review)
         keep = (today() - timedelta(days=120)).isoformat()          # the page needs recent days only; the database keeps everything
-        slim = [{**a, "attendance": [v for v in a["attendance"] if v["date"] >= keep], "recovery": [v for v in a["recovery"] if v["date"] >= keep], "checkins": [v for v in a["checkins"] if v["date"] >= keep]} for a in athletes]
+        keep_home = (today() - timedelta(days=400)).isoformat()     # parents answer about once a month, so a year shows the change
+        slim = [{**a, "attendance": [v for v in a["attendance"] if v["date"] >= keep], "recovery": [v for v in a["recovery"] if v["date"] >= keep], "checkins": [v for v in a["checkins"] if v["date"] >= (keep_home if v["kind"] == "parent" else keep)]} for a in athletes]
         moves = self.group_moves(athletes)
         table("age_groups.csv", ["athlete", "grad_year", "grade", "group_now", "moved_from", "moved_on"], moves)
         moved = sum(1 for m in moves if m[5])

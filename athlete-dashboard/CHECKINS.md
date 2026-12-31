@@ -44,7 +44,7 @@ Keep the exact wording. The sync finds answers by the question titles, listed in
 ## Three ways to collect them
 
 1. **Gym tablet.** Use the check-in screen in the dashboard, then download the check-ins file. Do not leave an athlete alone with the coach dashboard, because it shows everyone.
-2. **Google Form at home.** Paste `sync/make_forms.gs` into script.google.com and run `createCheckInForms` once. It logs all three links and a private responses sheet. It has not been tried on a real account yet, so send yourself a test answer first. Athletes type their name, so the link never shows the roster.
+2. **Google Form at home.** Paste `sync/make_forms.gs` into script.google.com and run `createCheckInForms` once. It logs all four links, one for parents ([PARENTS.md](PARENTS.md)), and a private responses sheet. It has not been tried on a real account yet, so send yourself a test answer first. Athletes type their name, so the link never shows the roster.
 3. **TeamBuildr.** Make a questionnaire with the same questions, word for word.
 
 ## Get the answers in

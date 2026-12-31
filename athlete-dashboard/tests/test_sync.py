@@ -210,6 +210,22 @@ class SyncTest(unittest.TestCase):
         cols = ["Timestamp", "Your full name", ts.CHECKINS["daily"]["sleep"][0]]; self.w("odd.csv", cols, [dict(zip(cols, [self.gform(1), "Jo Demo", "8"]))])
         self.assertEqual(self.run_sync("--no-hawkin")["jo-demo"]["checkins"], [dict(date=iso(1), kind="daily", sleep=8)]); self.assertTrue(any("missing or reworded" in x["problem"] for x in self.reviews()))
 
+    def test_parent_form(self):
+        qs = ts.CHECKINS["parent"]; A = dict(who="Zebra Mom", sleep="6.5 hours", bed="2", screens="7", protein="1", sweets="Several times a day", confidence="4", home="3", progress="5", change="Zebra change", help="Bedtime", call="Yes", note="Zebra note")
+        def form(name, who, n=2): self.w(name, ["Timestamp", ts.ATHLETE_NAME, *(q[0] for q in qs.values())], [{"Timestamp": self.gform(n), ts.ATHLETE_NAME: w, **{qs[k][0]: v for k, v in A.items()}} for w in who])
+        form("p.csv", ["pat sample", "Jo Demo"]); form("p2.csv", ["Pat Sample"], 200); self.edit(0, checkin_ok="no"); a = self.run_sync("--no-hawkin"); self.assertEqual(a, self.run_sync("--no-hawkin"))
+        self.assertEqual([c["date"] for c in a["pat-sample"]["checkins"]], [iso(200), iso(2)])         # kept a year, and a "no" to athlete check-ins does not stop a parent
+        self.assertEqual(a["jo-demo"]["checkins"], [dict(date=iso(2), kind="parent", who="Zebra Mom", sleep=6.5, bed=2, screens=7, protein=1, sweets=3, confidence=4, home=3, progress=5, change="Zebra change", help=1, call=True, note="Zebra note")]); self.assertEqual(self.reviews(), [x for x in self.reviews() if x["source"] != "checkin" and "check-in" not in x["problem"]])
+        for f in (self.d / "out").iterdir(): self.assertEqual("Zebra" in f.read_text(), f.name in ("dashboard.html", "athletes.json"), f.name)
+        self.edit(0, age="18"); a = self.run_sync("--no-hawkin"); self.assertEqual(a["pat-sample"]["checkins"], []); self.assertTrue(any("18 or older" in x["problem"] and x["who"] == "Pat Sample" for x in self.reviews()))
+
+    def test_questions_match_everywhere(self):
+        root = Path(ts.__file__).resolve().parent; form, page = (root / "make_forms.gs").read_text(), (root.parent / "index.html").read_text()
+        for kind, qs in ts.CHECKINS.items():
+            for q in qs.values(): self.assertIn(f"['{q[0]}'", form); self.assertIn(f"'{q[0]}'", page)
+        for k, words in ts.CHOICES.items(): text = "[" + ", ".join(f"'{w}'" for w in words) + "]"; self.assertIn(text, form); self.assertIn(text, page)
+        self.assertIn(f'"{ts.ATHLETE_NAME}"', form)
+
     def test_levels_and_focus(self):
         self.edit(0, level_power="3", level_squat="7", level_hinge="2", focus="Speed", focus_2="nonsense"); a = self.run_sync("--no-hawkin")["pat-sample"]
         self.assertEqual((a["levels"], a["focus"]), ({"power": 3, "hinge": 2}, {"first": "speed", "second": None}))

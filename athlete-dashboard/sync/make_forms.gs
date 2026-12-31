@@ -1,13 +1,13 @@
 /**
- * Teamwork athlete check-ins: makes the Daily, Weekly and End of block Google Forms and one private responses spreadsheet.
+ * Teamwork athlete check-ins: makes the Daily, Weekly, End of block and Parent Google Forms and one private responses spreadsheet.
  *
  * How to use it (once):
  *   1. Go to script.google.com, choose New project, delete what is there and paste in this whole file.
  *   2. Pick createCheckInForms next to Run, press Run and allow access.
- *   3. Open the Execution log. It shows the three links to send out and the private spreadsheet link.
+ *   3. Open the Execution log. It shows the four links to send out and the private spreadsheet link.
  * Every run makes NEW forms, so run it only once.
  *
- * NOT YET TESTED on a real Google account. Open all three links in a private window and send one test answer before sharing them.
+ * NOT YET TESTED on a real Google account. Open all four links in a private window and send one test answer before sharing them.
  *
  * Do not reword the questions. The weekly sync finds answers by the exact titles, which match CHECKINS in teamwork_sync.py.
  * The name is typed, not picked from a list, so the link never shows who trains here. Email addresses are not collected.
@@ -53,28 +53,58 @@ var BLOCK = [
   ['What would you like more of next block?', 'text', 300]
 ];
 
+// For parents of athletes under 18.
+var ATHLETE_NAME = "Your athlete's full name";
+var PARENT_NOTE = 'Help us help your athlete. About 2 minutes, and your best guess is fine. Only Teamwork coaches read this. ' +
+  "We do not tell your athlete what you wrote, unless someone's safety is at risk. Coaches may not see it right away, so call us if something cannot wait. In an emergency call 911, or call or text 988 in a crisis.";
+var PARENT = [
+  ['Your name (parent or guardian)', 'text', 60],
+  ['On a school night, about how many hours do they sleep?', 'number', 0, 16],
+  ['How many of the last 7 nights did they get to bed on time?', 'number', 0, 7],
+  ['How many of the last 7 nights were they on a phone or screen in bed?', 'number', 0, 7],
+  ['How many times a day do they eat protein, like meat, fish, eggs, dairy, tofu or beans?', 'number', 0, 10],
+  ['How often do they have sweets or sugary drinks?', 'choice', ['Hardly ever', 'A few times a week', 'About once a day', 'Several times a day']],
+  ['How is their confidence lately?', 'scale', 1, 5, 'Very low', 'Great'],
+  ['How are their mood and energy at home?', 'scale', 1, 5, 'Very low', 'Great'],
+  ['How much progress have you seen since they started with us?', 'scale', 1, 5, 'None yet', 'A lot'],
+  ['What changes have you noticed, big or small?', 'text', 300],
+  ['What should we back you up on?', 'choice', ['Nothing right now', 'Bedtime', 'Screens', 'Protein and meals', 'Sweets and sugary drinks', 'Effort or attitude']],
+  ['Would you like a coach to call you?', 'choice', ['No', 'Yes']],
+  ['Anything else you want us to know? (optional)', 'text', 300]
+];
+
+/** Run this one if you already made the athlete forms, so they are not made twice. */
+function createParentFormOnly() {
+  var sheet = SpreadsheetApp.create('Teamwork parent responses (private)');
+  sheet.setSpreadsheetTimeZone('America/Indiana/Indianapolis');
+  Logger.log('PARENT link to send: ' + buildForm_('Teamwork parent check-in', '', PARENT, sheet, PARENT_NOTE, ATHLETE_NAME).getPublishedUrl());
+  Logger.log('Answers, coaches only, do not share: ' + sheet.getUrl());
+}
+
 function createCheckInForms() {
   var sheet = SpreadsheetApp.create('Teamwork check-in responses (private)');
   sheet.setSpreadsheetTimeZone('America/Indiana/Indianapolis');
   var daily = buildForm_('Teamwork daily check-in', '', DAILY, sheet);
   var weekly = buildForm_('Teamwork weekly check-in', 'Think about the last 7 days.', WEEKLY, sheet);
   var block = buildForm_('Teamwork end of block review', '', BLOCK, sheet);
+  var parent = buildForm_('Teamwork parent check-in', '', PARENT, sheet, PARENT_NOTE, ATHLETE_NAME);
+  Logger.log('PARENT link to send: ' + parent.getPublishedUrl());
   Logger.log('DAILY link to send:  ' + daily.getPublishedUrl());
   Logger.log('WEEKLY link to send: ' + weekly.getPublishedUrl());
   Logger.log('BLOCK link to send:  ' + block.getPublishedUrl());
   Logger.log('Answers, coaches only, do not share: ' + sheet.getUrl());
 }
 
-function buildForm_(title, intro, questions, sheet) {
+function buildForm_(title, intro, questions, sheet, note, nameQuestion) {
   var form = FormApp.create(title);
-  form.setTitle(title).setDescription(FORM_NOTE);
+  form.setTitle(title).setDescription(note || FORM_NOTE);
   form.setCollectEmail(false).setLimitOneResponsePerUser(false).setAllowResponseEdits(false);
   form.setPublishingSummary(false);                     // athletes must never see each other's answers
   // These two are not offered on every account, so a failure here is logged and the rest still runs.
   try { form.setRequireLogin(false); } catch (e) { Logger.log('Sign-in setting not changed (normal on a personal account).'); }
   try { form.setPublished(true); } catch (e) { Logger.log('Could not publish "' + title + '" from here. If the link is closed, open the form and press Publish.'); }
 
-  form.addTextItem().setTitle(NAME_QUESTION).setHelpText('First and last name.').setRequired(true);
+  form.addTextItem().setTitle(nameQuestion || NAME_QUESTION).setHelpText('First and last name.').setRequired(true);
   if (intro) form.addSectionHeaderItem().setTitle(intro);
   questions.forEach(function (q) { addQuestion_(form, q); });
   form.setDestination(FormApp.DestinationType.SPREADSHEET, sheet.getId());
