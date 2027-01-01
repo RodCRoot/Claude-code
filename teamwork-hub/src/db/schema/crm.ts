@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -49,7 +50,11 @@ export const leads = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("leads_org_stage_idx").on(t.orgId, t.stage)],
+  (t) => [
+    index("leads_org_stage_idx").on(t.orgId, t.stage),
+    /** Spots new families hold in a session (`heldByLeads`), counted for every session on a calendar. */
+    index("leads_assessment_session_idx").on(t.assessmentSessionId).where(sql`${t.assessmentSessionId} is not null and ${t.convertedAt} is null`),
+  ],
 );
 
 export const threads = pgTable(

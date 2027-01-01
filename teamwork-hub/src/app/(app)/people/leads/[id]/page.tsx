@@ -22,7 +22,8 @@ import {
   Textarea,
 } from "@/components/ui";
 import { requireCap } from "@/lib/auth/viewer";
-import { getLead, upcomingAssessmentSessions } from "@/lib/crm/leads";
+import { requestedSessionOf } from "@/lib/public-schedule";
+import { getLead, sessionToBook, upcomingAssessmentSessions } from "@/lib/crm/leads";
 import { listStages } from "@/lib/crm/stages";
 import { DomainError } from "@/lib/messaging/errors";
 import { LeadGrowthCard } from "@/components/growth/lead-growth-card";
@@ -41,6 +42,7 @@ import {
   toggleTaskAction,
   updateLeadMarketingAction,
 } from "../actions";
+import { bookAction } from "@/app/(app)/schedule/actions";
 import { LeadListFields } from "@/app/(public)/inquire/_components/lead-list-fields";
 import { OTHER, interestDisplay, leadLists, leadPriority, leadSport, normalizeLeadInterest, normalizeLeadSource, sourceDisplay, utmFrom } from "@/lib/crm/lead-vocab";
 import { vocabOverrides } from "@/lib/zenplanner/vocab";
@@ -66,6 +68,16 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
   const stage = stages.find((s) => s.key === lead.stage);
   const inq = lead.inquiry as Record<string, unknown>;
   const closed = !!lead.convertedAt;
+  const asked = requestedSessionOf(inq);
+  const askedOption = asked && sessions.find((s) => s.id === asked.id);
+  const askedOpen = askedOption ? askedOption.capacity - askedOption.linkedLeads - askedOption.booked : 0;
+  const toBook = closed ? await sessionToBook(db, v, lead) : null;
+  // Ready to send once they have a time; staff can change it first.
+  const upcoming = !closed && d.assessment?.status === "scheduled" && d.assessment.startsAt > new Date() ? d.assessment : null;
+  const confirmText = upcoming
+    ? `Hi ${contactPerson.firstName}, ${contact ? `${person.firstName} is` : "you are"} set for ${upcoming.title} on ${fmt(upcoming.startsAt, "EEEE, MMM d")} at ${fmt(upcoming.startsAt, "h:mm a")}. Please reply if you need a different time.`
+    : "";
+  const askedPast = !!asked && new Date(asked.startsAt) <= new Date();
   const overrides = await vocabOverrides(db, v.orgId);
   const lists = leadLists(overrides);
   const nrmSource = normalizeLeadSource(lead.source, overrides);
@@ -103,12 +115,56 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
       <div className="mb-5 space-y-3">
         {converted || closed ? (
           <Callout tone="ok" title="Converted">
-            Converted {fmt(lead.convertedAt)} to an active athlete record. Onboarding follow-up task is created by the background worker.
+            Converted {fmt(lead.convertedAt)} to an active athlete record. An onboarding task is added for your team.
           </Callout>
         ) : null}
         {stage?.isLost ? (
           <Callout tone="bad" title="Lost">
             Reason: {lead.lostReason ?? "—"}
+          </Callout>
+        ) : null}
+        {toBook ? (
+          <Callout tone="warn" title={`${person.firstName} is not booked into ${toBook.title} yet`}>
+            <div data-testid="to-book">
+              <p>{fmt(toBook.startsAt, "EEEE, MMM d, h:mm a")}. Now that they are an athlete they need a booking to be on the roster.</p>
+              <ActionForm action={bookAction} className="mt-2">
+                <input type="hidden" name="sessionId" value={toBook.id} />
+                <input type="hidden" name="athleteId" value={lead.convertedAthleteId!} />
+                <SubmitButton>Book {person.firstName} in</SubmitButton>
+              </ActionForm>
+              <Link href={`/schedule/sessions/${toBook.id}`} className="mt-2 inline-block font-medium text-brand underline">
+                Open the session (comp or override)
+              </Link>
+            </div>
+          </Callout>
+        ) : null}
+        {asked && !closed && lead.assessmentSessionId !== asked.id ? (
+          <Callout tone={askedPast ? "warn" : "info"} title={`They asked for ${asked.title}`}>
+            <div data-testid="asked-for">
+              <p>
+                {fmt(new Date(asked.startsAt), "EEEE, MMM d, h:mm a")}
+                {asked.locationName ? `, ${asked.locationName}` : ""}.{" "}
+                {askedPast
+                  ? "That time has passed."
+                  : asked.kind === "assessment"
+                    ? askedOpen > 0
+                      ? `${askedOpen} open. Nothing is booked yet.`
+                      : "It is full or no longer on. Offer another time."
+                    : "Nothing is booked yet. Convert them to an athlete, then book them in from this page."}
+              </p>
+              {!askedPast && asked.kind === "assessment" && askedOpen > 0 ? (
+                <ActionForm action={scheduleAssessmentAction} className="mt-2">
+                  <input type="hidden" name="leadId" value={lead.id} />
+                  <input type="hidden" name="sessionId" value={asked.id} />
+                  <SubmitButton>Give them this time</SubmitButton>
+                </ActionForm>
+              ) : null}
+              {!askedPast && asked.kind !== "assessment" ? (
+                <Link href={`/schedule/sessions/${asked.id}`} className="mt-2 inline-block font-medium text-brand underline">
+                  Open the session
+                </Link>
+              ) : null}
+            </div>
           </Callout>
         ) : null}
         {d.possibleDuplicates.length && d.duplicateReview !== "resolved" ? (
@@ -232,10 +288,10 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
               <StableForm action={messageLeadAction} withMutationId className="space-y-3">
                 <input type="hidden" name="leadId" value={lead.id} />
                 <Field label="Subject" htmlFor="lm-subject">
-                  <Input id="lm-subject" name="subject" required maxLength={200} defaultValue="Scheduling your assessment" />
+                  <Input id="lm-subject" name="subject" required maxLength={200} key={`s-${confirmText ? lead.assessmentSessionId : "none"}`} defaultValue={confirmText ? "Your assessment time" : "Scheduling your assessment"} />
                 </Field>
                 <Field label={`Message to ${contactPerson.firstName}`} htmlFor="lm-body">
-                  <Textarea id="lm-body" name="body" required maxLength={5000} rows={3} />
+                  <Textarea id="lm-body" name="body" required maxLength={5000} rows={3} key={`b-${confirmText ? lead.assessmentSessionId : "none"}`} defaultValue={confirmText} />
                 </Field>
                 <FamilyStyleHint target="lm-body" subjectTarget="lm-subject" />
                 <fieldset className="flex flex-wrap gap-4 text-sm">

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import type { OrgCapability } from "@/lib/authz/policy";
-import { localDayBounds } from "@/lib/time";
+import { localDayBounds, todayLocal } from "@/lib/time";
 import { membershipAuditSweep } from "@/lib/member-ops/membership-audit";
 import { RETENTION_REPORTS } from "@/lib/retention/reports";
 import { GROWTH_REPORTS } from "@/lib/growth/reports";
@@ -237,10 +237,10 @@ export const REPORTS: ReportDef[] = [
       { key: "pending_minor", label: "Pending (not settled)", kind: "money" },
       { key: "balance_minor", label: "Balance", kind: "money" },
     ],
-    run: async (tx, orgId) => {
+    run: async (tx, orgId, { tz }) => {
       const rows = await q(
         tx,
-        sql`select i.number, pa.name as payer, i.due_date, greatest(0, current_date - i.due_date)::int as days_past_due, i.total_minor,
+        sql`select i.number, pa.name as payer, i.due_date, greatest(0, ${todayLocal(tz)}::date - i.due_date)::int as days_past_due, i.total_minor,
               coalesce((select sum(t.amount_minor) from transactions t where t.invoice_id = i.id and t.status = 'settled' and t.kind in ('charge','manual_payment')),0)::bigint as settled_minor,
               coalesce((select sum(t.amount_minor) from transactions t where t.invoice_id = i.id and t.status = 'pending'),0)::bigint as pending_minor
             from invoices i join payer_accounts pa on pa.id = i.payer_account_id

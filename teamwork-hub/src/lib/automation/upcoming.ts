@@ -1,12 +1,14 @@
 import { and, asc, eq, gt, inArray, notExists, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
-import { athletes, bookings, eventRegistrations, events, eventWaitlistEntries, guardianships, invoices, payerAuthorizations, paymentAttempts, people, scheduleSessions, serviceTypes } from "@/db/schema";
+import { athletes, bookings, eventRegistrations, events, eventWaitlistEntries, guardianships, invoices, leads, payerAuthorizations, paymentAttempts, people, scheduleSessions, serviceTypes } from "@/db/schema";
+import { leadSport } from "@/lib/crm/lead-vocab";
+import { leadNotLost } from "@/lib/crm/stages";
 import { eventSessionRows } from "@/lib/events/confirm";
 import { familyName } from "@/lib/growth/shop";
 import { formatMoney } from "@/lib/money";
 import { recipientForPerson, routeForAthlete, type MessagingSettings, type Recipient } from "@/lib/messaging/routing";
 import { fmt } from "@/lib/time";
-import type { Candidate, Scope } from "./engine";
+import { leadCandidate, type Candidate, type Scope } from "./engine";
 import type { RuleConditions } from "./rules";
 
 /** Triggers about something still ahead: a booked class, a camp sign-up, a spot offered from a waitlist. */
@@ -23,7 +25,42 @@ async function payers(tx: Tx, orgId: string, payerAccountId: string, right: "can
 }
 
 /** A booked session starts within the window. Bookings made inside the window need no reminder. */
-export async function sessionReminders({ tx, orgId, cond, scope, days, now, s, limit }: Ctx): Promise<Candidate[]> {
+export async function sessionReminders(x: Ctx): Promise<Candidate[]> {
+  // A queued message is re-checked with one id, so only that kind is looked up.
+  return [...(x.scope.leadId ? [] : await bookingReminders(x)), ...(x.scope.bookingId ? [] : await leadReminders(x))];
+}
+
+/** New families given a time, who have no booking yet. */
+async function leadReminders({ tx, orgId, cond, scope, days, now, s, limit }: Ctx): Promise<Candidate[]> {
+  const rows = await tx
+    .select({ l: leads, sess: scheduleSessions })
+    .from(leads)
+    .innerJoin(scheduleSessions, eq(scheduleSessions.id, leads.assessmentSessionId))
+    .innerJoin(serviceTypes, eq(serviceTypes.id, scheduleSessions.serviceTypeId))
+    .where(
+      and(
+        eq(leads.orgId, orgId),
+        sql`${leads.convertedAt} is null`,
+        leadNotLost,
+        eq(scheduleSessions.status, "scheduled"),
+        gt(scheduleSessions.startsAt, now),
+        sql`${scheduleSessions.startsAt} <= ${new Date(now.getTime() + days * 86_400_000)}`,
+        scope.leadId ? eq(leads.id, scope.leadId) : undefined,
+        cond.serviceKind ? sql`${serviceTypes.kind} = ${cond.serviceKind}` : undefined,
+      ),
+    )
+    .orderBy(asc(scheduleSessions.startsAt))
+    .limit(limit);
+  const out: Candidate[] = [];
+  for (const { l, sess } of rows) {
+    if (cond.sport && (leadSport(l) ?? "").toLowerCase() !== cond.sport.toLowerCase()) continue;
+    const c = await leadCandidate(tx, orgId, l, `start:${sess.id}:${sess.startsAt.toISOString()}`, { session_title: sess.title, session_time: fmt(sess.startsAt, WHEN, s.timezone) });
+    if (c) out.push(c);
+  }
+  return out;
+}
+
+async function bookingReminders({ tx, orgId, cond, scope, days, now, s, limit }: Ctx): Promise<Candidate[]> {
   const rows = await tx
     .select({ b: bookings, sess: scheduleSessions })
     .from(bookings)

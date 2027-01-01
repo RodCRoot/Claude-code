@@ -46,9 +46,9 @@ export async function paymentExceptionsSummary(tx: Tx, orgId: string) {
   const [r] = await rows<{ past_due: number; past_due_minor: number; failed_attempts: number; pending_txn: number; pending_minor: number; webhook_failures: number }>(
     tx,
     sql`select
-          (select count(*)::int from invoices where org_id = ${orgId} and status = 'open' and due_date < current_date) as past_due,
+          (select count(*)::int from invoices where org_id = ${orgId} and status = 'open' and due_date < ${todayLocal()}::date) as past_due,
           (select coalesce(sum(i.total_minor - coalesce((select sum(t.amount_minor) from transactions t where t.invoice_id = i.id and t.status = 'settled' and t.kind in ('charge','manual_payment')),0)),0)::bigint
-             from invoices i where i.org_id = ${orgId} and i.status = 'open' and i.due_date < current_date) as past_due_minor,
+             from invoices i where i.org_id = ${orgId} and i.status = 'open' and i.due_date < ${todayLocal()}::date) as past_due_minor,
           (select count(*)::int from payment_attempts where org_id = ${orgId} and status = 'failed' and created_at > now() - interval '14 days') as failed_attempts,
           (select count(*)::int from transactions where org_id = ${orgId} and status = 'pending') as pending_txn,
           (select coalesce(sum(amount_minor),0)::bigint from transactions where org_id = ${orgId} and status = 'pending') as pending_minor,

@@ -27,6 +27,12 @@ const SETUP_FORM_TARGETS = ["https://checkout.stripe.com"];
 export const TRAINING_SW_PATH = "/training-sw.js";
 export const WORKER_CSP = "default-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+/**
+ * The one page other websites may show in an iframe: the read-only public schedule. It has no forms
+ * and nothing signed-in, so framing it gives a hostile page nothing to trick a click out of.
+ */
+export const EMBED_PAGE = /^\/embed\/classes$/;
+
 export function buildCsp(opts: { nonce: string; pathname: string; isDev: boolean; https: boolean }): string {
   const { nonce, pathname, isDev, https } = opts;
   const formAction = ["'self'", ...(PAYMENT_PAGE.test(pathname) ? CHECKOUT_FORM_TARGETS : []), ...(METHOD_SETUP_PAGE.test(pathname) ? SETUP_FORM_TARGETS : [])];
@@ -48,8 +54,8 @@ export function buildCsp(opts: { nonce: string; pathname: string; isDev: boolean
     `frame-src 'none'`,
     `object-src 'none'`,
     `base-uri 'self'`,
-    `form-action ${formAction.join(" ")}`,
-    `frame-ancestors 'none'`,
+    `form-action ${EMBED_PAGE.test(pathname) ? "'none'" : formAction.join(" ")}`,
+    `frame-ancestors ${EMBED_PAGE.test(pathname) ? "*" : "'none'"}`,
     ...(https ? ["upgrade-insecure-requests"] : []),
   ];
   return directives.join("; ");
@@ -143,7 +149,7 @@ export function proxy(request: NextRequest) {
 
   const res = NextResponse.next({ request: { headers: requestHeaders } });
   if (csp) res.headers.set("Content-Security-Policy", csp);
-  res.headers.set("X-Frame-Options", "DENY");
+  if (!EMBED_PAGE.test(pathname)) res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(self)");

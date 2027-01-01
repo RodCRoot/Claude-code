@@ -337,6 +337,13 @@
       "when": 1798756726031,
       "tag": "0047_monthly_class_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798760804174,
+      "tag": "0048_lead_session_index",
+      "breakpoints": true
     }
   ]
 }

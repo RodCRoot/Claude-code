@@ -109,7 +109,7 @@ export default async function ConvertLeadPage({ params }: { params: Promise<{ id
         </Card>
 
         <Callout tone="info" title="On convert">
-          The lead moves to Won, <code>converted_at</code> is recorded, the follow-up task is closed, and a <code>crm.lead_converted</code> job queues the onboarding task. Every decision is written to the audit log.
+          The lead moves to Won, its follow-up task is closed, and an onboarding task is added for your team. The choices you make here are kept in the audit log.
         </Callout>
         <div className="flex flex-wrap items-center gap-3">
           <StableSubmit pendingText="Converting…" size="lg">

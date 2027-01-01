@@ -1,3 +1,4 @@
+import { todayLocal } from "@/lib/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { athletes, auditEvents, leads } from "@/db/schema";
@@ -217,7 +218,7 @@ describe("grouping by the normalised value", () => {
 
     // The scoreboard marketing page groups the same way, and spend typed as "website" lines up with it.
     const owner = await viewerFor(fresh, "rod");
-    const month = new Date().toISOString().slice(0, 7);
+    const month = todayLocal().slice(0, 7);
     await db.transaction((tx) => saveSpend(tx, owner, { month, channel: "website", amount: "100.00" }));
     const c = await scoreboardContext(db, owner, {});
     const mk = await marketingEconomics(db, owner, c, { months: 2 });

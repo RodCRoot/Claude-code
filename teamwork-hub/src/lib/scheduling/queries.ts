@@ -15,6 +15,7 @@ import {
 import { AuthzError, accessibleAthleteIds, athleteCapabilities, athleteScopeFilter, isStaff, type Viewer } from "@/lib/authz/policy";
 import { creditSummary } from "@/lib/credits";
 import { creditStateFor } from "./booking";
+import { heldByLeads } from "./common";
 import { resolveEntitlement } from "./eligibility";
 
 export type SessionFilters = { coachUserId?: string | null; serviceTypeId?: string | null; resourceId?: string | null; locationId?: string | null };
@@ -53,7 +54,7 @@ export async function listSessions(tx: Tx, v: Viewer, input: { from: Date; to: D
       serviceKind: serviceTypes.kind,
       color: serviceTypes.color,
       creditCost: serviceTypes.creditCost,
-      booked: sql<number>`(select count(*) from bookings b where b.session_id = ${scheduleSessions.id} and b.status in ('booked','attended','no_show'))::int`,
+      booked: sql<number>`(select count(*) from bookings b where b.session_id = ${scheduleSessions.id} and b.status in ('booked','attended','no_show'))::int + ${heldByLeads(sql`"schedule_sessions"."id"`)}::int`,
       waitlisted: sql<number>`(select count(*) from bookings b where b.session_id = ${scheduleSessions.id} and b.status = 'waitlisted')::int`,
     })
     .from(scheduleSessions)

@@ -183,5 +183,5 @@ const ROWS: [string, (d: Detail) => string | null | undefined][] = [
   ["Athlete", (d) => (d.athlete ? (d.athlete.active ? "yes" : "inactive") : "no")],
   ["Guardians", (d) => d.guardians.map((g) => `${g.guardian.firstName} ${g.guardian.lastName}`).join(", ")],
   ["Groups", (d) => d.groups.map((g) => g.name).join(", ")],
-  ["Added", (d) => fmtDate(d.person.createdAt.toISOString().slice(0, 10))],
+  ["Added", (d) => fmtDate(d.person.createdAt)],
 ];

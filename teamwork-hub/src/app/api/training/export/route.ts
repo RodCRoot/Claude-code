@@ -1,3 +1,4 @@
+import { todayLocal } from "@/lib/time";
 import { db } from "@/db";
 import { exportCsv } from "@/lib/training/reports";
 import { withViewer } from "@/lib/training/http";
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="training-${kind}-${new Date().toISOString().slice(0, 10)}.csv"`,
+        "Content-Disposition": `attachment; filename="training-${kind}-${todayLocal()}.csv"`,
         "Cache-Control": "no-store",
       },
     });

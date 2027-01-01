@@ -31,6 +31,7 @@ import { messagingSettings, recipientForPerson, routeForAthlete, type MessagingS
 import { systemSend } from "@/lib/messaging/threads";
 import { addDaysYmd, fmt, fmtDate, todayLocal } from "@/lib/time";
 import { renderTemplate } from "./templates";
+import { leadNotLost } from "@/lib/crm/stages";
 import { eventBills, sessionReminders, spotOffers } from "./upcoming";
 import { getRule, ruleConditions, TRIGGERS, type RuleConditions } from "./rules";
 
@@ -152,12 +153,11 @@ export async function findCandidates(
           relatedPersonId: a.personId,
         });
       }
-      if (trigger === "assessment_completed") {
-        const ls = await tx.select().from(leads).where(and(eq(leads.orgId, orgId), eq(leads.assessmentSessionId, sess.s.id), sql`${leads.convertedAt} is null`));
-        for (const l of ls) {
-          const c = await leadCandidate(tx, orgId, l, "completed", vars);
-          if (c) out.push({ ...c, entityType: "session", entityId: sess.s.id, period: `completed:lead:${l.id}` });
-        }
+      // New families given this session have no booking yet.
+      for (const l of await sessionLeads(tx, orgId, sess.s.id)) {
+        if (cond.sport && (leadSport(l) ?? "").toLowerCase() !== cond.sport.toLowerCase()) continue;
+        const c = await leadCandidate(tx, orgId, l, period, vars);
+        if (c) out.push({ ...c, entityType: "session", entityId: sess.s.id, period: `${period}:lead:${l.id}` });
       }
       return out;
     }
@@ -378,7 +378,15 @@ export async function findCandidates(
   }
 }
 
-async function leadCandidate(tx: Tx, orgId: string, l: typeof leads.$inferSelect, period: string, extra: Record<string, string>): Promise<Candidate | null> {
+/** Leads given this session, not converted and not lost: still expecting to come. */
+async function sessionLeads(tx: Tx, orgId: string, sessionId: string) {
+  return tx
+    .select()
+    .from(leads)
+    .where(and(eq(leads.orgId, orgId), eq(leads.assessmentSessionId, sessionId), sql`${leads.convertedAt} is null`, leadNotLost));
+}
+
+export async function leadCandidate(tx: Tx, orgId: string, l: typeof leads.$inferSelect, period: string, extra: Record<string, string>): Promise<Candidate | null> {
   const contact = await recipientForPerson(tx, orgId, l.contactPersonId ?? l.personId, "lead_contact");
   const [p] = await tx.select({ first: people.firstName, last: people.lastName }).from(people).where(eq(people.id, l.personId));
   if (!contact || !p) return null;
@@ -547,6 +555,28 @@ export async function notifySession(tx: Tx, kind: "session_cancelled" | "session
   if (!sess) return { skipped: "session not found" };
   const orgId = sess.orgId;
   const version = payload.version ?? sess.version;
+  // A new family has no login to see a notice in, and may not have agreed to texts or email, so a person follows up.
+  const when = fmt(sess.startsAt, "EEE MMM d, h:mm a", (await messagingSettings(tx, orgId)).timezone);
+  for (const l of await sessionLeads(tx, orgId, sess.id)) {
+    const [p] = await tx.select({ first: people.firstName, last: people.lastName }).from(people).where(eq(people.id, l.personId));
+    await tx
+      .insert(tasks)
+      .values({
+        orgId,
+        title: kind === "session_cancelled" ? `Find another time for ${p.first} ${p.last}` : `Tell ${p.first} ${p.last} their session changed`,
+        description: kind === "session_cancelled" ? `${sess.title} on ${when} was cancelled.` : `${sess.title} is now ${when}.`,
+        assigneeUserId: l.ownerUserId,
+        relatedPersonId: l.personId,
+        relatedType: "lead",
+        relatedId: l.id,
+        priority: "high",
+        source: "automation",
+        dedupeKey: `lead-session:${kind}:${l.id}:${sess.id}:v${version}`,
+        dueAt: new Date(now.getTime() + 4 * 3_600_000),
+        isDemo: l.isDemo,
+      })
+      .onConflictDoNothing();
+  }
   const [{ n }] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(automationRules)
@@ -557,6 +587,7 @@ export async function notifySession(tx: Tx, kind: "session_cancelled" | "session
   const s = await messagingSettings(tx, orgId);
   let sent = 0;
   for (const c of cands) {
+    if (c.leadId) continue; // handled by the task above
     for (const r of c.recipients) {
       const subject = kind === "session_cancelled" ? `Cancelled: ${c.vars.session_title}` : `Updated: ${c.vars.session_title}`;
       const body =

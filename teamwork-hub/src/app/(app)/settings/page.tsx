@@ -6,7 +6,9 @@ import { Badge, Card, CardBody, CardHeader, Field, Input, PageHeader, Select, Te
 import { SettingsTabs } from "@/components/settings-tabs";
 import { POLICY_FIELDS, PRORATION_LABELS, REFERENCE_PLANS, policyFromSettings } from "@/lib/membership-policy";
 import { RetentionSettingsPanel } from "@/components/retention/settings-panel";
-import { saveMembershipPolicyAction, saveOrgSettingsAction } from "./actions";
+import { env } from "@/lib/env";
+import { embedEnabled, embedSnippet } from "@/lib/public-schedule";
+import { saveMembershipPolicyAction, saveOrgSettingsAction, setScheduleEmbedAction } from "./actions";
 
 export const metadata = { title: "Settings" };
 
@@ -109,6 +111,21 @@ export default async function SettingsPage() {
           <SubmitButton size="lg">Save settings</SubmitButton>
         </div>
       </ActionForm>
+      <Card className="mt-6" id="schedule-embed">
+        <CardHeader title="Class schedule on your website" kicker={embedEnabled(org.settings) ? "On" : "Off"} />
+        <CardBody className="space-y-3 text-sm">
+          <p className="text-ink-2">Shows your public sessions and open spots on any website, always up to date. Visitors see no names. Asking for a time opens your inquiry form in a new tab.</p>
+          <ActionForm action={setScheduleEmbedAction}>
+            <input type="hidden" name="embed" value={embedEnabled(org.settings) ? "0" : "1"} />
+            <SubmitButton variant="secondary">{embedEnabled(org.settings) ? "Turn off" : "Turn on"}</SubmitButton>
+          </ActionForm>
+          {embedEnabled(org.settings) ? (
+            <Field label="Code to paste into your website" htmlFor="embed-code" hint="In your website editor, add an Embed or Custom HTML block and paste this in.">
+              <Textarea id="embed-code" readOnly rows={3} defaultValue={embedSnippet(env().APP_URL)} className="font-mono text-xs" />
+            </Field>
+          ) : null}
+        </CardBody>
+      </Card>
       <MembershipPolicyPanel settings={org.settings} />
       <RetentionSettingsPanel settings={org.settings} />
     </>

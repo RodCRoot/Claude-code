@@ -9,6 +9,7 @@ import { exercises } from "@/db/schema";
 import { AuthzError, type Viewer } from "@/lib/authz/policy";
 import { questionnairesForAthlete } from "@/lib/science/wellness";
 import { DEFAULT_TZ, addDaysYmd, localDayBounds, startOfWeekYmd, todayLocal } from "@/lib/time";
+import { capUsage } from "@/lib/scheduling/booking";
 import { engagementAccess, type EngagementAccess } from "./access";
 import { badgeDef, type BadgeDef } from "./badges";
 import { listGoals, type GoalView } from "./goals";
@@ -71,6 +72,8 @@ export type AthleteHome = {
     booked: number;
     /** The plan's classes per week, when the plan has a cap. */
     weeklyCap: number | null;
+    /** Used or booked this calendar month, when the plan counts by the month. */
+    monthlyCap: { used: number; limit: number } | null;
     /** Null without training access. */
     workoutsLogged: number | null;
     workoutsPlanned: number | null;
@@ -122,11 +125,12 @@ export async function athleteHome(tx: Tx, v: Viewer, athleteId: string, opts: { 
         from bookings b join schedule_sessions s on s.id = b.session_id
         where b.org_id = ${v.orgId} and b.athlete_id = ${athleteId} and s.starts_at >= ${from} and s.starts_at < ${to}`,
   );
-  const [plan] = await rows<{ cap: number | null }>(
+  const [plan] = await rows<{ cap: number | null; monthly: number | null }>(
     tx,
-    sql`select pv.classes_per_week as cap from memberships m join product_versions pv on pv.id = m.product_version_id
+    sql`select pv.classes_per_week as cap, pv.classes_per_month as monthly from memberships m join product_versions pv on pv.id = m.product_version_id
         where m.org_id = ${v.orgId} and m.athlete_id = ${athleteId} and m.status in ('active','trialing') order by m.start_date desc limit 1`,
   );
+  const monthlyCap = plan?.monthly && !plan.cap ? { used: (await capUsage(tx, { orgId: v.orgId, per: "month", athleteId, at: localDayBounds(today, tz).start, tz })).used, limit: plan.monthly } : null;
   const [wo] = access.canSeeTraining
     ? await rows<{ logged: number; planned: number }>(
         tx,
@@ -183,7 +187,7 @@ export async function athleteHome(tx: Tx, v: Viewer, athleteId: string, opts: { 
     upcomingCount: upcoming.length,
     canBook,
     engagement: state ? stripOf(state) : null,
-    week: { weekStart, attended: wk?.attended ?? 0, booked: wk?.booked ?? 0, weeklyCap: plan?.cap ?? null, workoutsLogged: wo?.logged ?? null, workoutsPlanned: wo?.planned ?? null },
+    week: { weekStart, attended: wk?.attended ?? 0, booked: wk?.booked ?? 0, weeklyCap: plan?.cap ?? null, monthlyCap, workoutsLogged: wo?.logged ?? null, workoutsPlanned: wo?.planned ?? null },
     prs,
     goals,
     wellness,

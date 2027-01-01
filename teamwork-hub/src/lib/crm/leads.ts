@@ -16,12 +16,14 @@ import {
   users,
 } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { assertCan, type Viewer } from "@/lib/authz/policy";
+import { assertCan, can, type Viewer } from "@/lib/authz/policy";
 import { DomainError } from "@/lib/messaging/errors";
+import { requestedSessionOf } from "@/lib/public-schedule";
+import { canRunSession, heldByLeads, lockSession } from "@/lib/scheduling/common";
 import { ageOn } from "@/lib/messaging/routing";
 import { localToUtc, todayLocal } from "@/lib/time";
 import type { PossibleDuplicate } from "./intake";
-import { listStages } from "./stages";
+import { leadNotLost, listStages } from "./stages";
 import { vocabOverrides } from "@/lib/zenplanner/vocab";
 import { KEEP, NO_SOURCE, leadPriority, leadSport, listChoice, normalizeLeadInterest, normalizeLeadSource, sourceDisplay, interestDisplay } from "./lead-vocab";
 
@@ -402,8 +404,8 @@ export async function upcomingAssessmentSessions(tx: Tx, orgId: string, now = ne
       startsAt: scheduleSessions.startsAt,
       capacity: scheduleSessions.capacity,
       serviceName: serviceTypes.name,
-      linkedLeads: sql<number>`(select count(*)::int from leads l where l.assessment_session_id = ${scheduleSessions.id} and l.converted_at is null)`,
-      booked: sql<number>`(select count(*)::int from bookings b where b.session_id = ${scheduleSessions.id} and b.status in ('booked','attended'))`,
+      linkedLeads: sql<number>`${heldByLeads(sql`"schedule_sessions"."id"`)}::int`,
+      booked: sql<number>`(select count(*)::int from bookings b where b.session_id = ${scheduleSessions.id} and b.status in ('booked','attended','no_show'))`,
     })
     .from(scheduleSessions)
     .innerJoin(serviceTypes, eq(serviceTypes.id, scheduleSessions.serviceTypeId))
@@ -419,11 +421,72 @@ export async function upcomingAssessmentSessions(tx: Tx, orgId: string, now = ne
     .limit(50);
 }
 
+export type SessionLead = { id: string; name: string; age: number | null; sport: string | null; goals: string | null };
+
+/**
+ * New families connected to a session: `given` hold a spot, `asked` picked it on the public schedule
+ * and are waiting for an answer. The coach running the session sees who is coming and why; who asked,
+ * and the lead itself, stay with people who manage leads. Contact details are never included.
+ */
+export async function leadsForSession(tx: Tx, v: Viewer, session: Pick<typeof scheduleSessions.$inferSelect, "id" | "coachUserId">): Promise<{ given: SessionLead[]; asked: SessionLead[] }> {
+  const manages = can(v, "crm.manage");
+  if (!manages && !canRunSession(v, session)) return { given: [], asked: [] };
+  const rows = await tx
+    .select({ lead: leads, first: people.firstName, last: people.lastName, dob: people.dateOfBirth })
+    .from(leads)
+    .innerJoin(people, eq(people.id, leads.personId))
+    .where(
+      and(
+        eq(leads.orgId, v.orgId),
+        sql`${leads.convertedAt} is null`,
+        leadNotLost,
+        manages ? sql`("leads"."assessment_session_id" = ${session.id}::uuid or "leads"."inquiry"->'requestedSession'->>'id' = ${session.id})` : eq(leads.assessmentSessionId, session.id),
+      ),
+    )
+    .orderBy(asc(leads.createdAt))
+    .limit(100);
+  const overrides = rows.length ? await vocabOverrides(tx, v.orgId) : {};
+  const today = todayLocal();
+  const view = (r: (typeof rows)[number]): SessionLead => ({
+    id: r.lead.id,
+    name: `${r.first} ${r.last}`,
+    age: leadAge(r.lead, r.dob, today),
+    sport: leadSport(r.lead, overrides),
+    goals: typeof r.lead.inquiry.goals === "string" ? r.lead.inquiry.goals : null,
+  });
+  return {
+    given: rows.filter((r) => r.lead.assessmentSessionId === session.id).map(view),
+    // Someone already given another time is not waiting on this one.
+    asked: rows.filter((r) => !r.lead.assessmentSessionId && requestedSessionOf(r.lead.inquiry)?.id === session.id).map(view),
+  };
+}
+
+/** A converted lead's upcoming session that still needs a booking: the assessment they were given, else the one they asked for. */
+export async function sessionToBook(tx: Tx, v: Viewer, lead: Lead, now = new Date()): Promise<{ id: string; title: string; startsAt: Date } | null> {
+  const id = lead.assessmentSessionId ?? requestedSessionOf(lead.inquiry)?.id;
+  if (!lead.convertedAthleteId || !id || !z.string().uuid().safeParse(id).success) return null;
+  const [s] = await tx
+    .select({ id: scheduleSessions.id, title: scheduleSessions.title, startsAt: scheduleSessions.startsAt })
+    .from(scheduleSessions)
+    .where(
+      and(
+        eq(scheduleSessions.id, id),
+        eq(scheduleSessions.orgId, v.orgId),
+        eq(scheduleSessions.status, "scheduled"),
+        gt(scheduleSessions.startsAt, now),
+        sql`not exists (select 1 from bookings b where b.session_id = "schedule_sessions"."id" and b.athlete_id = ${lead.convertedAthleteId}::uuid)`,
+      ),
+    );
+  return s ?? null;
+}
+
 export async function scheduleAssessment(tx: Tx, v: Viewer, leadId: string, sessionId: string | null, now = new Date()) {
   const lead = await loadLead(tx, v, leadId, true);
   if (lead.convertedAt) throw new DomainError("This lead was already converted.");
   let label = "cleared";
   if (sessionId) {
+    // Two people giving out the last spot at once: the second waits here, then sees it is taken.
+    if (z.string().uuid().safeParse(sessionId).success) await lockSession(tx, v.orgId, sessionId).catch(() => { throw new DomainError("Choose an upcoming assessment session."); });
     const options = await upcomingAssessmentSessions(tx, v.orgId, now);
     const s = options.find((o) => o.id === sessionId);
     if (!s) throw new DomainError("Choose an upcoming assessment session.");

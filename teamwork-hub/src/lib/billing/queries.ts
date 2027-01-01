@@ -45,7 +45,7 @@ export async function listInvoices(tx: Tx, v: Viewer, f: { status?: string; paye
         payerFilter(scope, invoices.payerAccountId),
         // Drafts are internal until issued.
         isBillingStaff(v) ? sql`true` : sql`${invoices.status} <> 'draft'`,
-        f.status && f.status !== "all" ? (f.status === "past_due" ? sql`${invoices.status} = 'open' and ${invoices.dueDate} < current_date` : eq(invoices.status, f.status as "open")) : sql`true`,
+        f.status && f.status !== "all" ? (f.status === "past_due" ? sql`${invoices.status} = 'open' and ${invoices.dueDate} < ${todayLocal()}::date` : eq(invoices.status, f.status as "open")) : sql`true`,
         f.payerAccountId ? eq(invoices.payerAccountId, f.payerAccountId) : sql`true`,
       ),
     )

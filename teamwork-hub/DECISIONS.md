@@ -440,6 +440,13 @@ Current behaviour first; each answer is a setting or a small change.
 - **The People download** has contact details, groups, tags and guardians. It has no health, payment or note data, and each download is audited.
 - **Merging duplicates** is for owners and admins because it widens who sees what. Nothing is deleted: the duplicate is archived with a pointer. A signature seals a form to the record it was signed on, so signed forms keep that name and count for the kept athlete. An opt-out from texts or email on either record wins. Public sharing choices (showcase, wins, news) never move; the merge asks for the records to be swapped instead. Different birthdays, a parent-child link, two working logins, or two spots in one class stop the merge.
 
+## New families asking for a time (2026-12-31)
+- **Asking books nothing.** A stranger could otherwise fill the schedule. Staff confirm, and the page says so before and after sending.
+- **A given assessment time holds a spot** against bookings, waitlist moves and the public count, until the family is converted or marked lost.
+- **Coaches** see the name, age, sport and goals of new families given a time in their own session. Contact details and unanswered requests stay with people who manage leads.
+- **A cancelled or moved session makes a task for a new family** instead of an automatic message, unless a rule for it is turned on: they have no login to see a notice in and may not have agreed to texts or email.
+- **Any website may show the schedule** once it is on, instead of keeping a list of allowed sites: the page has only what is already public, no forms and no sign-in, so there is nothing to protect by naming sites.
+
 ## Monthly class limits (2026-12-31)
 - A monthly limit counts the calendar month at the gym (the 1st to the last day), not the billing period. It counts booked, attended and no-show classes, like the weekly limit. **To confirm with Rod:** whether Zen Planner resets "classes every month" on the 1st or on the bill date.
 - A plan has a weekly or a monthly limit, not both. Staff can go past it with a reason; families cannot.

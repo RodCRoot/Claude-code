@@ -201,8 +201,10 @@ Costs: Twilio charges for the number, for each inbound call minute, for the forw
 - Inbound attachments/HTML are dropped (plain text only); quoted-history stripping is heuristic.
 - No drip sequences with multiple steps per rule; no A/B tests or link tracking for campaigns; campaign recipients are re-resolved at send time (the preview is a snapshot, not a frozen list).
 - Phone matching uses the last 10 digits (North American numbers); international numbers sharing those digits would collide.
-- No lead-capture embeds/landing-page builder beyond `/inquire`; no lead scoring, no attachments in messages.
-- Assessment scheduling links a lead to a session but does not create a booking (leads are not athletes until conversion).
+- No landing-page builder, and the inquiry form cannot be embedded (the schedule can: `/embed/classes`); no lead scoring, no attachments in messages.
+- Assessment scheduling links a lead to a session; it is not a booking (leads are not athletes until conversion). It does hold the spot: `heldByLeads` in `scheduling/common.ts` is part of every open-spot count, and booking refuses the seat. Converted and lost leads stop holding it, so the lead page asks staff to book a converted athlete.
+- Public sessions (`src/lib/public-schedule.ts`): `?session=<id>` on `/inquire` carries the chosen session; it is checked again on submit and stored as `inquiry.requestedSession`. Asking holds nothing. An id a stranger may not see (members only, private, cancelled, started, another org) is ignored and the inquiry is still taken.
+- `/embed/classes` is the only page other sites may frame (`EMBED_PAGE` in `src/proxy.ts`). Keep it free of forms and signed-in content. It is 404 until `settings.publicSchedule.embed` is on.
 
 ## Lead lists: Source, Interest, Priority and tracking
 

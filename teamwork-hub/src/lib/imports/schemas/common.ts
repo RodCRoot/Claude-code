@@ -1,3 +1,4 @@
+import { todayLocal } from "@/lib/time";
 import { asDT, asText, splitName, ageOn } from "../normalize";
 import type { FieldDef, FieldValue, IdentityInput, NormalizeCtx, NormalizedRow } from "../types";
 
@@ -34,7 +35,7 @@ export function identityFrom(
   }
   const dob = asText(f.dob);
   // Facility-local today: the UTC date is already tomorrow during a US evening.
-  const today = ctx.today ?? new Date().toISOString().slice(0, 10);
+  const today = ctx.today ?? todayLocal();
   return {
     sourceEntityType: opts.sourceEntityType,
     sourceId,

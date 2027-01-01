@@ -60,7 +60,7 @@ export default async function ProvidersPage() {
             <CardBody className="space-y-2 text-sm">
               <p>Currencies: {p.capabilities.currencies.join(", ")} · {p.capabilities.regions}</p>
               {p.name !== "manual" && !p.configured ? <NotConfigured provider={p.capabilities.label} envVars={p.missing}>Checkout, refunds and webhook verification are disabled. Nothing will be sent or charged.</NotConfigured> : null}
-              {p.capabilities.envVars.length ? <p className="flex flex-wrap gap-1 text-xs text-ink-3">Env vars: {p.capabilities.envVars.map((e) => <code key={e} className="break-all rounded bg-surface-2 px-1">{e}</code>)}</p> : null}
+              {p.capabilities.envVars.length ? <p className="flex flex-wrap gap-1 text-xs text-ink-3">Server settings: {p.capabilities.envVars.map((e) => <code key={e} className="break-all rounded bg-surface-2 px-1">{e}</code>)}</p> : null}
             </CardBody>
           </Card>
         ))}
@@ -136,11 +136,11 @@ export default async function ProvidersPage() {
           <CardHeader title="Zen Planner cutover plan (no double billing)" />
           <CardBody className="text-sm">
             <ol className="list-decimal space-y-1 pl-5">
-              <li>Imported memberships are <code>billing_provider = external_zenplanner</code>. Teamwork Hub never invoices, charges, renews or cancels them — Zen Planner keeps billing.</li>
+              <li>Imported memberships are marked as billed by Zen Planner. Teamwork Hub never invoices, charges, renews or cancels them.</li>
               <li>Connect Stripe (and optionally PayPal) in sandbox; verify webhooks end to end with test events.</li>
               <li>Pick a cutover date per member aligned to their Zen Planner billing date. Stop the Zen Planner recurring charge first, confirm it is stopped.</li>
               <li>Then switch that membership here to Teamwork invoicing (or a provider subscription) with its next bill date = the first date Zen Planner will no longer bill.</li>
-              <li>Card data cannot be exported by us; payers re-enter payment details on hosted checkout (or arrange a processor-to-processor PAN migration through Stripe’s migrations team — see docs).</li>
+              <li>Card data cannot be exported by us; payers re-enter payment details on hosted checkout (or ask Stripe’s migrations team to move saved cards from the old processor).</li>
             </ol>
           </CardBody>
         </Card>

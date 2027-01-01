@@ -372,7 +372,6 @@ function StageSettings({ stages }: { stages: LeadStage[] }) {
                     </SubmitButton>
                   </ActionForm>
                 </div>
-                <code className="w-full text-[11px] text-ink-3">key: {s.key}</code>
               </li>
             ))}
           </ul>

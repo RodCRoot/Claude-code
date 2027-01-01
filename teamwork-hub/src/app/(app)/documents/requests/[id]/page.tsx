@@ -168,9 +168,6 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
                           <details className="text-xs text-ink-3">
                             <summary className="cursor-pointer">Consent &amp; device</summary>
                             <p className="mt-1">{s.consentText}</p>
-                            <p className="mt-1 break-all">
-                              auth_method: <code>{s.authMethod}</code>
-                            </p>
                             <p className="mt-1 break-all">User agent: {s.userAgent ?? "not recorded"}</p>
                             <p className="mt-1">
                               Data hash <Hash value={s.dataHash} short />
@@ -428,7 +425,7 @@ function SignCard({
       <CardBody>
         {mode === "in_person" ? (
           <p className="mb-3 text-sm text-ink-3">
-            Check the signer’s identity in person (for example a photo ID), then hand them the device. They read the document, type their own full legal name, and check the consent box. Your account is recorded as the witness who attested their identity (<code>staff_witnessed_in_person</code>).
+            Check the signer’s identity in person (for example a photo ID), then hand them the device. They read the document, type their own full legal name, and check the consent box. Your account is recorded as the witness who attested their identity.
           </p>
         ) : null}
         {mode === "self" && stepUp?.required ? <StepUpPanel requestId={requestId} s={stepUp} tz={tz ?? "America/Indiana/Indianapolis"} /> : null}

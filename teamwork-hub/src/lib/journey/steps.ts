@@ -375,7 +375,7 @@ export async function assignStep(tx: Tx, v: Viewer, raw: { taskId: string; userI
         tx,
         sql`select 1 as ok from coach_assignments ca left join group_members gm on gm.group_id = ca.group_id
             where ca.org_id = ${v.orgId} and ca.coach_user_id = ${u.id} and coalesce(ca.athlete_id, gm.athlete_id) = ${step.athleteId}
-              and (ca.starts_on is null or ca.starts_on <= current_date) and (ca.ends_on is null or ca.ends_on >= current_date) limit 1`,
+              and (ca.starts_on is null or ca.starts_on <= ${todayLocal()}::date) and (ca.ends_on is null or ca.ends_on >= ${todayLocal()}::date) limit 1`,
       );
       if (!link) throw new UserError("That coach is not assigned to this athlete, so they could not open the step.");
     }

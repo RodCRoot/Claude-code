@@ -1,3 +1,4 @@
+import { todayLocal } from "@/lib/time";
 import { RENEWS_INTO_FIXED_TERM_FLAG, SINGLE_PAYMENT_FLAG, zpRenewalOutcome } from "@/lib/zenplanner/renewal";
 import { matchVocab, PROSPECT_STATUS_TO_STAGE, type VocabKey } from "@/lib/zenplanner/vocab";
 import { asText, parseDate, parseDateAndTime, parseMoneyMinor, parseNumber, parseTimeRange, syntheticId, zonedLocalToInstant } from "../normalize";
@@ -378,7 +379,7 @@ export const zpMembershipGrid: ImportSchemaDef = {
     const r = emptyRow();
     const flags: string[] = [];
     r.identity = identityFrom(f, ctx, { sourceEntityType: "member", needsAthlete: true }, r.errors);
-    const today = ctx.today ?? new Date().toISOString().slice(0, 10);
+    const today = ctx.today ?? todayLocal();
     const cancelDate = asText(f.cancel_date);
     const endDate = asText(f.end_date);
     const holdStart = asText(f.hold_start);
@@ -545,7 +546,7 @@ export const zpBillGrid: ImportSchemaDef = {
   ],
   normalize(f, _raw, ctx) {
     const r = emptyRow();
-    const today = ctx.today ?? new Date().toISOString().slice(0, 10);
+    const today = ctx.today ?? todayLocal();
     r.identity = identityFrom(f, ctx, { sourceEntityType: "member", needsAthlete: false }, r.errors);
     // Dates are read here, not by the generic typing step, so one odd cell never hides a usable date in another column.
     const dateOf = (key: string, label: string): string | null => {
@@ -678,7 +679,7 @@ export const zpAttendanceGrid: ImportSchemaDef = {
   ],
   normalize(fields, _raw, ctx) {
     const r = emptyRow();
-    const today = ctx.today ?? new Date().toISOString().slice(0, 10);
+    const today = ctx.today ?? todayLocal();
     // Email and Birth Date only help find the person when there is no Barcode; a bad value is dropped, never fatal.
     const emailText = asText(fields.email)?.toLowerCase() ?? null;
     const emailOk = emailText !== null && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailText);

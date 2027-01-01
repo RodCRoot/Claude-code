@@ -5,6 +5,7 @@ import { db } from "@/db";
 import type { Role } from "@/db/schema";
 import { requireViewer } from "@/lib/auth/viewer";
 import { formToObject, safeAction, type ActionState } from "@/lib/actions";
+import { setEmbedEnabled } from "@/lib/public-schedule";
 import { recheckIntegrations, updateOrgSettings } from "@/lib/settings";
 import { beginMfaEnrollment, changeRole, confirmMfaEnrollment, createResetToken, disableMfa, inviteUser, setUserDisabled } from "@/lib/auth/accounts";
 import { env } from "@/lib/env";
@@ -20,6 +21,14 @@ export const saveOrgSettingsAction = safeAction(async (_p: ActionState, fd: Form
   await db.transaction((tx) => updateOrgSettings(tx, v, { ...o, requireStaffMfa: on(fd, "requireStaffMfa"), minorsReceiveDirectMessages: on(fd, "minorsReceiveDirectMessages"), kioskPinOnly: on(fd, "kioskPinOnly") }));
   revalidatePath("/", "layout");
   return { ok: true, message: "Settings saved." };
+});
+
+export const setScheduleEmbedAction = safeAction(async (_p: ActionState, fd: FormData) => {
+  const v = await requireViewer();
+  const enable = fd.get("embed") === "1";
+  await db.transaction((tx) => setEmbedEnabled(tx, v, enable));
+  revalidatePath("/settings");
+  return { ok: true, message: enable ? "On. Paste the code below into your website." : "Off. Websites that used the code now show nothing." };
 });
 
 export const saveMembershipPolicyAction = safeAction(async (_p: ActionState, fd: FormData) => {

@@ -344,3 +344,15 @@ Families see how many classes they have used this week or month on My Reservatio
 Reports, the savings suggestion, the monthly recap and the membership check now read a plan's own weekly or monthly limit instead of guessing from its name. The kiosk offers the ready check for a second class when the first one was skipped. The membership audit page has browser tests.
 
 Checks (2026-12-31): 2,002 tests in 124 files. Full browser suite before the last small changes: 382 of 383 desktop and 379 of 383 phone passed, 3 skipped; the one failure at each size was the kiosk ready check, fixed since. The affected specs were then rerun at both sizes and passed; the whole suite was not rerun.
+
+## Checkpoint 27 — New families ask for a time (2026-12-31)
+One migration: `0048_lead_session_index` (one index). One new setting, off: Settings > Class schedule on your website.
+
+- **Fixed:** "Request this time" on the public schedule lost the chosen time; the form never read it. Now every open public session has a request button, and the choice reaches the form, the lead and the follow-up task.
+- **Fixed:** a time given to a new family did not count in the normal class counts, so the front desk or another family could take the same spot. The session page also showed nobody coming.
+- **Fixed:** after converting, nothing said the athlete still needed a booking. The lead page now does, with a button.
+- The public schedule no longer lists classes that started earlier today.
+- The schedule can be shown on the gym's own website.
+- Screens no longer show job names, database column names or commands to staff.
+- New families given a time are now included in class reminders and in "cancelled" and "changed" notices (rules stay off until turned on). They have no login, so a cancelled or moved session also gives the person who owns the lead a task. The lead page has a confirmation message ready to check and send.
+- **Fixed:** between 7 or 8 PM and midnight, bills due that day showed as past due (dashboard, invoice list, aging report), coach assignments could start or end a day early, and a receipt could show the next day's date. These read the database's UTC date; they now use the gym's date. `tests/gym-date.test.ts` pins the clock to 8 PM on New Year's Eve.

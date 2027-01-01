@@ -27,7 +27,7 @@ export default async function ScheduledJobsPage() {
       <SettingsTabs current="jobs" />
       {neverRan ? (
         <Callout tone="info" title="No scheduled job has run yet" className="mb-4">
-          Jobs are started by the background worker (see docs/DEPLOY.md). Until a worker is running, each page still brings its own data up to date when it is opened, and you can use Run now below.
+          They start on their own overnight. Until the first run, each page still brings its own data up to date when it is opened, and you can use Run now below. If this message is still here tomorrow, the part of the Hub that runs jobs is not started.
         </Callout>
       ) : null}
       <Card>

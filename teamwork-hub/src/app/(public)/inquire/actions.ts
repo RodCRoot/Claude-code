@@ -34,10 +34,14 @@ export const submitInquiry = domainAction(async (_prev: ActionState, fd: FormDat
     leadSource: str(fd, "leadSource"),
     leadInterest: str(fd, "leadInterest"),
     interestOther: str(fd, "interestOther"),
+    requestedSessionId: str(fd, "session"),
     utm: { source: str(fd, "utm_source"), campaign: str(fd, "utm_campaign"), medium: str(fd, "utm_medium"), term: str(fd, "utm_term") },
     consentEmail: bool(fd, "consentEmail"),
     consentSms: bool(fd, "consentSms"),
   };
-  await db.transaction((tx) => createLeadFromInquiry(tx, org.id, input, { ip, source: "web_inquiry", isDemo: org.isDemo }));
-  redirect("/inquire/thanks");
+  const { requestedSession } = await db.transaction((tx) => createLeadFromInquiry(tx, org.id, input, { ip, source: "web_inquiry", isDemo: org.isDemo }));
+  const q = new URLSearchParams();
+  if (requestedSession) q.set("session", requestedSession.id);
+  if (str(fd, "org")) q.set("org", str(fd, "org"));
+  redirect(`/inquire/thanks${q.size ? `?${q}` : ""}`);
 });

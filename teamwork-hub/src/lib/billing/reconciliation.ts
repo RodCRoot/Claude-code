@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/db";
 import { paymentAttempts, payouts, refunds } from "@/db/schema";
 import { formatMoney } from "@/lib/money";
-import { todayLocal } from "@/lib/time";
+import { todayLocal, fmtDate } from "@/lib/time";
 import { billingSettings, int } from "./util";
 import { classifyDecline, type DeclineCategory } from "./declines";
 
@@ -109,7 +109,7 @@ export async function paymentExceptions(tx: Tx, orgId: string, opts: { today?: s
       kind: "dispute_open",
       severity: "high",
       title: `Open dispute (${r.provider})`,
-      detail: `${formatMoney(int(r.amount_minor), String(r.currency))} — ${r.reason ?? r.status}${r.evidence_due_by ? `; evidence due ${new Date(r.evidence_due_by as string).toISOString().slice(0, 10)}` : ""}`,
+      detail: `${formatMoney(int(r.amount_minor), String(r.currency))} — ${r.reason ?? r.status}${r.evidence_due_by ? `; evidence due ${fmtDate(new Date(r.evidence_due_by as string))}` : ""}`,
       href: r.invoice_id ? `/billing/invoices/${r.invoice_id}` : "/billing/reconciliation",
       at: (r.evidence_due_by as Date) ?? null,
     });

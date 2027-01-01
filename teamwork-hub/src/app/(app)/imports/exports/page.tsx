@@ -110,7 +110,7 @@ export default async function ExportsPage() {
 
       {admin ? (
         <Callout tone="info" title="Database backups" className="mt-6">
-          Exports are for portability, not disaster recovery. Full backups use <code>pnpm backup</code> (pg_dump) plus a copy of the storage directory — see <code>docs/BACKUP-RESTORE.md</code>.
+          These files are for taking your data elsewhere. They are not a full backup. Backups of the whole database and the signed documents are set up with the hosting.
         </Callout>
       ) : null}
     </>

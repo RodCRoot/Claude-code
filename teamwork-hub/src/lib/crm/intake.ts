@@ -5,8 +5,10 @@ import type { Tx } from "@/db";
 import { commPreferences, leads, organizations, people, tasks, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { enqueue } from "@/lib/jobs";
+import { orgTimezone } from "@/lib/scheduling/common";
 import { DomainError } from "@/lib/messaging/errors";
 import { logConsentEvent } from "@/lib/messaging/preferences";
+import { publicSession, sessionWhen, type RequestedSession } from "@/lib/public-schedule";
 import { vocabOverrides } from "@/lib/zenplanner/vocab";
 import { listChoice, utmFrom } from "./lead-vocab";
 import { ensureStages } from "./stages";
@@ -44,6 +46,8 @@ export const inquirySchema = z
     interestOther: optional(120),
     /** A value from the Priority list (staff forms only). */
     priority: optional(20),
+    /** The public session they picked on the schedule. Anything a stranger may not see is ignored. */
+    requestedSessionId: optional(60),
     /** Tracking values from the page address (utm_source, utm_campaign, utm_medium, utm_term). */
     utm: z.object({ source: optional(200), campaign: optional(200), medium: optional(200), term: optional(200) }).optional(),
     consentEmail: z.boolean().default(false),
@@ -162,6 +166,11 @@ export async function createLeadFromInquiry(tx: Tx, orgId: string, input: Inquir
   const int = listChoice("interest", d.leadInterest, d.interestOther, overrides);
   const pri = listChoice("priority", d.priority, null, overrides);
   const utm = utmFrom(d.utm ?? null);
+  const picked = d.requestedSessionId ? await publicSession(tx, orgId, d.requestedSessionId, now) : null;
+  const requestedSession: RequestedSession | null = picked
+    ? { id: picked.id, title: picked.title, startsAt: picked.startsAt.toISOString(), kind: picked.kind, locationName: picked.locationName, fullWhenAsked: picked.open === 0 }
+    : null;
+  const askedFor = picked ? `${picked.title}, ${sessionWhen(picked, await orgTimezone(tx, orgId))}` : null;
   const [lead] = await tx
     .insert(leads)
     .values({
@@ -187,6 +196,7 @@ export async function createLeadFromInquiry(tx: Tx, orgId: string, input: Inquir
         interestOther: int.other,
         priority: pri.value,
         ...(utm ? { utm } : {}),
+        ...(requestedSession ? { requestedSession } : {}),
         submittedAt: now.toISOString(),
         ipHash,
         possibleDuplicates: dupes,
@@ -210,7 +220,7 @@ export async function createLeadFromInquiry(tx: Tx, orgId: string, input: Inquir
   await tx.insert(tasks).values({
     orgId,
     title: `Follow up with new lead: ${name}`,
-    description: `Contact ${d.contactFirstName} ${d.contactLastName}${d.email ? ` · ${d.email}` : ""}${d.phone ? ` · ${d.phone}` : ""}${dupes.length ? `\nPossible duplicate of existing people — review before converting.` : ""}`,
+    description: `Contact ${d.contactFirstName} ${d.contactLastName}${d.email ? ` · ${d.email}` : ""}${d.phone ? ` · ${d.phone}` : ""}${askedFor ? `\nAsked for: ${askedFor}` : ""}${dupes.length ? `\nPossible duplicate of existing people — review before converting.` : ""}`,
     dueAt: new Date(now.getTime() + 24 * 3_600_000),
     assigneeUserId: ownerUserId,
     relatedPersonId: athletePersonId,
@@ -232,5 +242,5 @@ export async function createLeadFromInquiry(tx: Tx, orgId: string, input: Inquir
     payload: { orgId, trigger: "lead_created", leadId: lead.id },
     dedupeKey: `automation.evaluate:lead_created:${lead.id}`,
   });
-  return { leadId: lead.id, possibleDuplicates: dupes };
+  return { leadId: lead.id, possibleDuplicates: dupes, requestedSession };
 }

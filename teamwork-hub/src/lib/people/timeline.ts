@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { todayLocal } from "@/lib/time";
 import type { Tx } from "@/db";
 import { athleteCapabilities, isStaff, AuthzError, type Viewer } from "@/lib/authz/policy";
 
@@ -91,7 +92,7 @@ export async function athleteTimeline(tx: Tx, v: Viewer, athleteId: string, opts
     for (const r of await q(
       tx,
       sql`select id, title, status, scheduled_date, completed_at, session_rpe from workouts
-          where athlete_id = ${athleteId} and (status in ('completed','skipped') or scheduled_date <= current_date)
+          where athlete_id = ${athleteId} and (status in ('completed','skipped') or scheduled_date <= ${todayLocal()}::date)
           order by scheduled_date desc limit ${limit}`,
     )) {
       events.push({

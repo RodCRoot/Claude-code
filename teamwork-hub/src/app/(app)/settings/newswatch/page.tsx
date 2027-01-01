@@ -37,7 +37,7 @@ export default async function NewsWatchSettingsPage() {
           <li>Searching by name sends that full name to the search service. Only athletes whose family opted in, and alumni staff put on the watch list, are ever searched.</li>
           <li>Nothing is posted outside this app. Public marketing stays a copy-and-post step for staff, with the family&apos;s separate consent.</li>
           <li>
-            The check runs as a nightly job. No background worker is deployed yet, so nothing is monitored on its own until the app is hosted with one. Until then use Run now on{" "}
+            The check runs each night. To see when it last ran, or to run it now, open{" "}
             <Link href="/settings/jobs" className="font-semibold text-brand underline">
               Scheduled jobs
             </Link>

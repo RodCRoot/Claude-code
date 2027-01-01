@@ -128,7 +128,7 @@ async function RequestsTab({ v, scope, manage, status }: { v: Viewer; scope: str
               </SubmitButton>
             </ActionForm>
             <p className="max-w-md text-xs text-ink-3">
-              Reminders are queued as <code>forms.reminder</code> jobs for the messaging service (at most one per request per day). The renewal check expires forms past their renewal period and issues new requests.
+              Reminders go through Messages, at most one per form per day. The renewal check expires forms that are past their renewal period and asks for new ones.
             </p>
           </CardBody>
         </Card>
@@ -295,7 +295,7 @@ async function StepUpSettingsCard({ v }: { v: Viewer }) {
       <CardBody className="space-y-3">
         <p className="text-sm text-ink-3">
           For the form kinds checked below, a signature is accepted only after the signer enters a one-time code emailed to the address on file (6 digits, 10 minutes, 5 attempts),
-          or completed MFA this session if allowed. Staff can instead verify identity in person and record the signature as witness (<code>staff_witnessed_in_person</code>). The method is
+          or completed MFA this session if allowed. Staff can instead verify identity in person and record the signature as witness. The method is
           stored with each signature and printed on the PDF.
         </p>
         {!email.configured ? (

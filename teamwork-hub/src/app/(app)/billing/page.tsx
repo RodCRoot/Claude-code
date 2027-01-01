@@ -111,7 +111,7 @@ async function StaffOverview({ orgId }: { orgId: string }) {
             <p className="text-xs text-ink-3">Zen Planner-billed memberships are shown for reference and are never invoiced here until cutover.</p>
             <ActionForm action={runRenewalsAction}>
               <SubmitButton variant="secondary" size="sm" pendingText="Running…">Run today&apos;s renewals now</SubmitButton>
-              <p className="mt-1 text-xs text-ink-3">Same as the daily <code>billing.generate_renewals</code> job; safe to re-run.</p>
+              <p className="mt-1 text-xs text-ink-3">This also happens on its own every day. Running it twice does not bill anyone twice.</p>
             </ActionForm>
           </div>
         </Widget>

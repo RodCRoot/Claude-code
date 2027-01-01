@@ -1,0 +1,1 @@
+CREATE INDEX "leads_assessment_session_idx" ON "leads" USING btree ("assessment_session_id") WHERE "leads"."assessment_session_id" is not null and "leads"."converted_at" is null;

@@ -203,7 +203,7 @@ export default async function TemplatePage({ params, searchParams }: { params: P
                   <SubmitButton pendingText="Issuing…" className="w-full">
                     Issue requests
                   </SubmitButton>
-                  <p className="text-xs text-ink-3">Athletes with an open request for this form are skipped. Families get a <code>forms.reminder</code> notification via messaging.</p>
+                  <p className="text-xs text-ink-3">Athletes with an open request for this form are skipped. Families are told through Messages.</p>
                 </ActionForm>
               </CardBody>
             </Card>

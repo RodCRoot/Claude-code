@@ -247,7 +247,7 @@ function StaffTools({ d, canManage, canRefund, reader }: { d: NonNullable<Awaite
             <ActionForm action={refundAction} className="space-y-3">
               <Field label="Payment" htmlFor="transactionId" required>
                 <Select id="transactionId" name="transactionId" required>
-                  {refundable.map(({ t }) => <option key={t.id} value={t.id}>{PROVIDER_LABEL[t.provider]} {formatMoney(t.amountMinor)} · {fmtDate(t.occurredAt.toISOString().slice(0, 10))}</option>)}
+                  {refundable.map(({ t }) => <option key={t.id} value={t.id}>{PROVIDER_LABEL[t.provider]} {formatMoney(t.amountMinor)} · {fmtDate(t.occurredAt)}</option>)}
                 </Select>
               </Field>
               <div className="grid gap-3 sm:grid-cols-2">

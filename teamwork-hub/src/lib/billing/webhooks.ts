@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/time";
 import { randomUUID } from "node:crypto";
 import { refundTaxMinor } from "./sales-tax";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -597,7 +598,7 @@ async function applyDispute(tx: Tx, provider: WebhookProvider, ev: Extract<Norma
   if (ev.phase === "created") {
     await billingTask(tx, charge.orgId, {
       title: `Payment disputed (${ev.reason ?? "no reason given"})`,
-      description: `Respond in the ${provider} dashboard${ev.evidenceDueBy ? ` before ${ev.evidenceDueBy.toISOString().slice(0, 10)}` : ""}. Credits are not auto-revoked.`,
+      description: `Respond in the ${provider} dashboard${ev.evidenceDueBy ? ` before ${fmtDate(ev.evidenceDueBy)}` : ""}. Credits are not auto-revoked.`,
       relatedType: "dispute",
       relatedId: charge.invoiceId,
       dedupeKey: `dispute:${ev.providerDisputeId}`,

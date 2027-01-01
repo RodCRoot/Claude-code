@@ -9,9 +9,9 @@ import { DomainError } from "@/lib/messaging/errors";
 export type AutomationRule = typeof automationRules.$inferSelect;
 
 export const TRIGGERS: { key: AutomationTrigger; label: string; help: string; daysLabel?: string; defaultDays?: number }[] = [
-  { key: "session_reminder", label: "Class reminder", help: "A booked class or appointment starts within N days. Bookings made inside that time get no reminder.", daysLabel: "Starts within (days)", defaultDays: 1 },
-  { key: "session_changed", label: "Session changed", help: "Time, coach or location of a booked session changed (sent by Schedule via notify.session_changed)." },
-  { key: "session_cancelled", label: "Session cancelled", help: "A booked session was cancelled (sent by Schedule via notify.session_cancelled)." },
+  { key: "session_reminder", label: "Class reminder", help: "A booked class or appointment starts within N days. Bookings made inside that time get no reminder. New families given an assessment time are reminded too.", daysLabel: "Starts within (days)", defaultDays: 1 },
+  { key: "session_changed", label: "Session changed", help: "Time, coach or location of a booked session changed. New families given that time are included, and staff get a task." },
+  { key: "session_cancelled", label: "Session cancelled", help: "A booked session was cancelled. New families given that time are included, and staff get a task." },
   { key: "assessment_completed", label: "Assessment completed", help: "An assessment session was marked completed; reaches linked leads and attendees." },
   { key: "form_missing", label: "Form missing", help: "A form request is still pending after N days.", daysLabel: "Pending for at least (days)", defaultDays: 3 },
   { key: "payment_failed", label: "Payment failed", help: "A payment attempt failed in the last N days; reaches people authorized on the payer account.", daysLabel: "Failed within the last (days)", defaultDays: 7 },

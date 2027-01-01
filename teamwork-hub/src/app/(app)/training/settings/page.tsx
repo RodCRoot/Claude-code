@@ -38,9 +38,7 @@ export default async function TrainingSettingsPage() {
           <CardBody>
             <ul className="space-y-1 text-sm">
               {Object.entries(METHOD_LABEL).map(([k, v]) => (
-                <li key={k}>
-                  <code>{k}</code> — {v}
-                </li>
+                <li key={k}>{v}</li>
               ))}
               <li>
                 Unit conversion is explicit only: 1 lb = {KG_PER_LB} kg. % loads are computed in the unit the max was recorded in.

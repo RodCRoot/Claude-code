@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db";
 import {
   athletes,
@@ -20,6 +20,14 @@ export type Session = typeof scheduleSessions.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type ServiceType = typeof serviceTypes.$inferSelect;
 export type CancellationPolicy = typeof cancellationPolicies.$inferSelect;
+
+/**
+ * Spots held by new families who were given this session but are not athletes yet (so they have no
+ * booking): leads not converted and not lost. Every count of open spots includes them, so the same
+ * spot is never promised twice. `sessionId` must be a value or a fully qualified column.
+ */
+export const heldByLeads = (sessionId: SQL) => sql`(select count(*) from leads hl where hl.assessment_session_id = ${sessionId} and hl.converted_at is null
+  and not exists (select 1 from lead_stages hs where hs.org_id = hl.org_id and hs.key = hl.stage and hs.is_lost))`;
 
 /** Statuses that occupy a spot in the session (count against capacity). */
 export const OCCUPYING: BookingStatus[] = ["booked", "attended", "no_show"];
@@ -108,7 +116,7 @@ export async function policyFor(tx: Tx, st: ServiceType): Promise<CancellationPo
 export async function occupancy(tx: Tx, sessionId: string): Promise<{ occupying: number; waitlisted: number }> {
   const res = await tx.execute(sql`
     select
-      count(*) filter (where status in ('booked','attended','no_show'))::int as occupying,
+      (count(*) filter (where status in ('booked','attended','no_show')) + ${heldByLeads(sql`${sessionId}::uuid`)})::int as occupying,
       count(*) filter (where status = 'waitlisted')::int as waitlisted
     from bookings where session_id = ${sessionId}`);
   const r = res.rows[0] as { occupying: number; waitlisted: number };

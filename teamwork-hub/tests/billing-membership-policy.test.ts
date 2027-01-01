@@ -6,6 +6,7 @@
  * family discount, restart nudges, decline classification and the Settings policy panel.
  * All people and data are synthetic.
  */
+import { athleteHome } from "@/lib/engagement/home";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import {
@@ -196,6 +197,9 @@ describe("weekly class caps", () => {
     const ov = await book(e, lastNight.id, "mason", { now, capOverride: { reason: "Coach asked" } });
     const [a] = await db().select().from(auditEvents).where(and(eq(auditEvents.entityId, ov.booking.id), eq(auditEvents.action, "booking.create")));
     expect(a.summary).toContain("monthly limit 3x overridden: Coach asked");
+    // The athlete's home page shows the same count for that month.
+    const home = await db().transaction(async (tx) => athleteHome(tx, await rod(), ctx.athletes.mason, { today: "2026-11-10" }));
+    expect(home.week).toMatchObject({ weeklyCap: null, monthlyCap: { used: 4, limit: 3 } });
   });
 
   it("a plan has a weekly or a monthly limit, never both, and a limited plan is not unlimited", async () => {

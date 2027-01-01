@@ -508,10 +508,10 @@ async function loadContext(tx: Tx, orgId: string, ids: string[]) {
     tx,
     sql`select distinct x.athlete_id, u.id, u.display_name as name from (
           select ca.athlete_id, ca.coach_user_id from coach_assignments ca
-            where ca.org_id = ${orgId} and ca.athlete_id is not null and (ca.starts_on is null or ca.starts_on <= current_date) and (ca.ends_on is null or ca.ends_on >= current_date)
+            where ca.org_id = ${orgId} and ca.athlete_id is not null and (ca.starts_on is null or ca.starts_on <= ${todayLocal()}::date) and (ca.ends_on is null or ca.ends_on >= ${todayLocal()}::date)
           union
           select gm.athlete_id, ca.coach_user_id from coach_assignments ca join group_members gm on gm.group_id = ca.group_id
-            where ca.org_id = ${orgId} and (ca.starts_on is null or ca.starts_on <= current_date) and (ca.ends_on is null or ca.ends_on >= current_date)) x
+            where ca.org_id = ${orgId} and (ca.starts_on is null or ca.starts_on <= ${todayLocal()}::date) and (ca.ends_on is null or ca.ends_on >= ${todayLocal()}::date)) x
         join users u on u.id = x.coach_user_id where x.athlete_id in (${idList}) order by u.display_name`,
   )) {
     coaches.set(r.athlete_id, [...(coaches.get(r.athlete_id) ?? []), { id: r.id, name: r.name }]);

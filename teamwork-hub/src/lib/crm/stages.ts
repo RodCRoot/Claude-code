@@ -104,3 +104,6 @@ export async function deleteStage(tx: Tx, v: Viewer, id: string) {
   await tx.delete(leadStages).where(eq(leadStages.id, id));
   await audit(tx, actor(v), "crm.stage_deleted", "lead_stage", id, { before: s });
 }
+
+/** SQL condition over `leads`: the lead is not in a stage marked lost. */
+export const leadNotLost = sql`not exists (select 1 from lead_stages ls where ls.org_id = "leads"."org_id" and ls.key = "leads"."stage" and ls.is_lost)`;

@@ -373,7 +373,7 @@ function WeekCard({ home }: { home: AthleteHome }) {
           </p>
           {w.weeklyCap ? <ProgressBar done={w.attended} total={w.weeklyCap} size="lg" className="mt-2" /> : null}
           <p className="mt-1.5 text-xs text-ink-3">
-            {w.weeklyCap ? `Your plan includes ${w.weeklyCap} a week. ` : ""}
+            {w.weeklyCap ? `Your plan includes ${w.weeklyCap} a week. ` : w.monthlyCap ? `${w.monthlyCap.used} of ${w.monthlyCap.limit} classes used or booked this month. ` : ""}
             {w.booked ? `${w.booked} more reserved this week.` : w.attended ? "" : "Nothing reserved for the rest of this week yet."}
           </p>
         </div>

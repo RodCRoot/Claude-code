@@ -31,7 +31,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         </div>
         <div className="text-right text-sm">
           <div className="text-lg font-semibold">{paid ? "Receipt" : d.staff ? "Invoice" : "Bill"} {inv.number}</div>
-          <div>Issued {fmtDate(inv.issuedAt ? inv.issuedAt.toISOString().slice(0, 10) : null)}</div>
+          <div>Issued {fmtDate(inv.issuedAt)}</div>
           {paid ? <div>Paid {fmt(inv.paidAt)}</div> : <div>Due {fmtDate(inv.dueDate)}</div>}
         </div>
       </header>

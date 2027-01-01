@@ -13,6 +13,7 @@ import { requireStaff } from "@/lib/auth/viewer";
 import { SessionFeedbackSummaryLine } from "@/components/retention/session-feedback-summary";
 import { SessionReadinessStrip } from "@/components/checkins/session-strip";
 import { can } from "@/lib/authz/policy";
+import { leadsForSession, type SessionLead } from "@/lib/crm/leads";
 import { listCoaches } from "@/lib/scheduling/availability";
 import { canRunSession } from "@/lib/scheduling/common";
 import { rosterAlerts } from "@/lib/scheduling/roster-alerts";
@@ -43,6 +44,29 @@ const OVERRIDES = [
   { flag: "capOverride", reason: "capOverrideReason", label: "Past the class limit" },
 ];
 
+function SessionLeads({ title, rows, links }: { title: string; rows: SessionLead[]; links: boolean }) {
+  return (
+    <div className="not-first:mt-3">
+      <h2 className="kicker">{title}</h2>
+      <ul className="mt-1 divide-y divide-edge text-sm">
+        {rows.map((r) => (
+          <li key={r.id} className="py-2">
+            {links ? (
+              <Link href={`/people/leads/${r.id}`} className="font-semibold underline-offset-2 hover:underline">
+                {r.name}
+              </Link>
+            ) : (
+              <span className="font-semibold">{r.name}</span>
+            )}
+            <span className="text-ink-3">{[r.age != null ? `, ${r.age} yrs` : "", r.sport ? `, ${r.sport}` : ""].join("")}</span>
+            {r.goals ? <p className="mt-0.5 line-clamp-2 text-xs text-ink-2">{r.goals}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
   const v = await requireStaff();
   const { id } = await params;
@@ -64,7 +88,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const waitlist = d.roster.filter((r) => r.booking.status === "waitlisted");
   const gone = d.roster.filter((r) => r.booking.status === "cancelled" || r.booking.status === "late_cancelled");
   const count = (st: string) => d.roster.filter((r) => r.booking.status === st).length;
-  const occupying = count("booked") + count("attended") + count("no_show");
+  const newFamilies = await leadsForSession(db, v, s);
+  const leadLinks = can(v, "crm.manage");
+  const occupying = newFamilies.given.length + count("booked") + count("attended") + count("no_show");
   const coaches = manager ? await listCoaches(db, v.orgId) : [];
   const rooms = manager
     ? await db.select({ id: resources.id, name: resources.name }).from(resources).where(and(eq(resources.orgId, v.orgId), eq(resources.active, true))).orderBy(asc(resources.name))
@@ -156,6 +182,12 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <Card>
+            {newFamilies.given.length || newFamilies.asked.length ? (
+              <div className="border-b border-edge px-4 py-3" data-testid="new-families">
+                {newFamilies.given.length ? <SessionLeads title={cancelled ? "New families who need another time" : "New families coming"} rows={newFamilies.given} links={leadLinks} /> : null}
+                {newFamilies.asked.length ? <SessionLeads title="Asked for this time, waiting for an answer" rows={newFamilies.asked} links={leadLinks} /> : null}
+              </div>
+            ) : null}
             <CardHeader title="Roster" kicker="Attendance" action={
                 runner && !cancelled && count("booked") > 0 && (nearStart || ended) ? (
                   <ActionForm action={attendanceRestAction}>

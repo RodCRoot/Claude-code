@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { automationRules, bookings, eventRegistrations, jobs, messageDeliveries, messages, messageTemplates, paymentAttempts, scheduleSessions, type AutomationTrigger } from "@/db/schema";
-import { dispatch, evaluate, findCandidates, previewRule, type Candidate } from "@/lib/automation/engine";
+import { automationRules, bookings, eventRegistrations, jobs, messageDeliveries, messages, messageTemplates, paymentAttempts, scheduleSessions, tasks, type AutomationTrigger } from "@/db/schema";
+import { dispatch, evaluate, findCandidates, notifySession, previewRule, type Candidate } from "@/lib/automation/engine";
 import { setRuleEnabled, TRIGGERS, updateRule } from "@/lib/automation/rules";
 import { addStarters, STARTERS } from "@/lib/automation/starters";
 import { renderTemplate, updateTemplate } from "@/lib/automation/templates";
@@ -11,10 +11,13 @@ import { recordManualPayment } from "@/lib/billing/invoices";
 import { createEvent, setEventStatus } from "@/lib/events/events";
 import { cancelEventRegistration, registerForEvent } from "@/lib/events/registration";
 import { joinEventWaitlist } from "@/lib/events/waitlist";
+import { createLeadFromInquiry } from "@/lib/crm/intake";
+import { changeStage, scheduleAssessment } from "@/lib/crm/leads";
 import { bookSession, cancelBooking } from "@/lib/scheduling";
+import { cancelSession } from "@/lib/scheduling/sessions";
 import { addDaysYmd, todayLocal } from "@/lib/time";
 import { closeTestDb, seedOrg, testDb, viewerFor } from "./helpers/db";
-import { DAY, giveCredits, HOUR, mkSession } from "./scheduling-helpers";
+import { DAY, giveCredits, HOUR, mkServiceType, mkSession } from "./scheduling-helpers";
 
 const T = todayLocal();
 let ctx: Awaited<ReturnType<typeof seedOrg>>;
@@ -76,6 +79,46 @@ describe("class reminder", () => {
     const late = await db.transaction((tx) => bookSession(tx, erin, { sessionId: soon.id, athleteId: ctx.athletes.maya }));
     expect((await find("session_reminder")).some((x) => x.entityId === late.booking.id)).toBe(false);
     expect((await db.select().from(bookings).where(eq(bookings.id, late.booking.id)))[0].status).toBe("booked");
+  });
+});
+
+describe("new families given a time", () => {
+  it("are reminded once, and a cancellation makes a task because they have no login", async () => {
+    const erin = await viewerFor(ctx, "erin");
+    const st = await mkServiceType(ctx, { kind: "assessment", name: "Lead reminder assessment" });
+    const s = await mkSession(ctx, { serviceTypeId: st.id, coach: null, startsInMs: 3 * DAY, title: "First assessment", capacity: 3 });
+    const make = (n: string) =>
+      db.transaction(async (tx) => {
+        const r = await createLeadFromInquiry(tx, ctx.orgId, { inquiringFor: "child", contactFirstName: "Robin", contactLastName: n, email: `${n.toLowerCase()}@example.test`, athleteFirstName: "Kit", athleteLastName: n, athleteAge: 12, consentEmail: true });
+        await scheduleAssessment(tx, erin, r.leadId, s.id);
+        return r.leadId;
+      });
+    const [coming, gone] = [await make("Comingfam"), await make("Gonefam")];
+    await db.transaction((tx) => changeStage(tx, erin, gone, { stage: "lost", lostReason: "Moved" }));
+
+    const rule = await enable("session_reminder");
+    const before = new Date(s.startsAt.getTime() - 20 * HOUR);
+    const mine = async (now: Date) => (await find("session_reminder", now)).filter((c) => c.leadId);
+    expect(await mine(new Date())).toHaveLength(0);
+    const [c, ...rest] = await mine(before);
+    expect(rest).toHaveLength(0); // the lost family is left alone
+    expect(c).toMatchObject({ leadId: coming, entityType: "lead", vars: { session_title: "First assessment", athlete_first_name: "Kit" } });
+    expect(to(c)).toEqual(["Robin"]);
+    await run("session_reminder", before);
+    await run("session_reminder", new Date(before.getTime() + HOUR));
+    expect(await db.$count(jobs, like(jobs.dedupeKey, `auto:${rule.id}:lead:${coming}:%`))).toBe(1);
+    const sent = (await deliver(rule.id, before)).filter((r) => r.messageId);
+    expect(sent.length).toBeGreaterThan(0);
+    const [m] = await db.select().from(messages).where(like(messages.clientMutationId, `auto:${rule.id}:lead:${coming}:%`));
+    expect(m.body).toContain("Kit has First assessment");
+
+    // Cancelled, with no rule on: nobody is messaged, and the person who owns the lead gets one task.
+    await db.transaction((tx) => cancelSession(tx, erin, { sessionId: s.id, reason: "Coach is out" }));
+    for (let i = 0; i < 2; i++) await db.transaction((tx) => notifySession(tx, "session_cancelled", { sessionId: s.id, version: 2 }));
+    const todo = await db.select().from(tasks).where(like(tasks.dedupeKey, `lead-session:session_cancelled:%:${s.id}:%`));
+    expect(todo.map((t) => t.title)).toEqual(["Find another time for Kit Comingfam"]);
+    expect(todo[0]).toMatchObject({ relatedType: "lead", relatedId: coming, priority: "high" });
+    expect(await mine(before)).toHaveLength(0);
   });
 });
 
