@@ -60,6 +60,9 @@ test("a family asks for a time and staff give it to them", async ({ page }) => {
   await page.getByRole("button", { name: "Give them this time" }).click();
   await expect(page.getByTestId("asked-for")).toHaveCount(0);
   await expect(page.locator("p", { hasText: "Scheduled:" })).toContainText(TITLE);
+  // A confirmation is written for staff to check; nothing is sent until they press the button.
+  await expect(page.locator("#lm-subject")).toHaveValue("Your assessment time");
+  await expect(page.locator("#lm-body")).toHaveValue(new RegExp(`^Hi Pat, Kit is set for ${TITLE} on `));
 
   // The session shows who is coming and counts the spot as taken.
   const lead = page.url();

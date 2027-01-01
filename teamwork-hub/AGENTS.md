@@ -31,7 +31,7 @@ Package manager: **pnpm** (npm 10 crashes on vitest's peer graph). Run `pnpm ins
 - `src/lib/audit.ts` — `audit(tx, actor, action, entityType, entityId, {summary, before, after})` for every meaningful mutation (append-only table).
 - `src/lib/jobs.ts` — transactional outbox (`enqueue` inside the business transaction, dedupe keys).
 - `src/lib/storage.ts` — object storage (`saveObject`), always served via an auth-checked route handler.
-- `src/lib/time.ts` — facility timezone helpers (America/Indiana/Indianapolis). Store instants as timestamptz; local calendar dates as `date` strings.
+- `src/lib/time.ts` — facility timezone helpers (America/Indiana/Indianapolis). Store instants as timestamptz; local calendar dates as `date` strings. In SQL, pass `todayLocal(tz)`; never `current_date`, which is the UTC date and is already tomorrow on a gym evening.
 - Domain logic goes in `src/lib/<module>/*.ts` as plain functions taking `(tx, viewer, input)` so it is testable without Next. Pages/actions stay thin.
 - Use DB transactions + row locks (`SELECT … FOR UPDATE`) or unique constraints for anything involving capacity, credits, or money.
 - Missing values are `null`, never `0`. Never invent prices/policies: make them configurable and label sample text.

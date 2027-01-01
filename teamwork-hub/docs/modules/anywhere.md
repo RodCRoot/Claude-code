@@ -320,7 +320,7 @@ No school's real dates are in the code, the seed, the tests or these docs. The d
 - The reminder fires once per event day. For athletes aged 13 to 17 the guardian is reminded although only the athlete can answer (open question for the owner).
 - The note for the coach on a check is treated as self-review text (`training.read`), not as a health answer (open question for the owner).
 - An attended Teamwork session is on the record even with no effort logged; a booking that was never marked attended is on the calendar but not on the record.
-- The workload board reads each athlete in turn. It is fine for a few hundred athletes; it has not been load tested.
+- The workload board reads all athletes in one set of queries; only athletes with a watch are read one at a time. It has not been load tested.
 - No CSV export of checks or of the activity record.
 - School calendars (section 12): no real school's feed has been read; a break longer than 121 days (a summer) must be typed as more than one entry or is read as its first day from a feed; the school-day rule knows nothing about a school's hours, half days or e-learning days.
 
